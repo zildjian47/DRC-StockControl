@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -27,15 +28,17 @@ class ItemPoImportController extends Controller
 
     public function index(Request $request): View
     {
-        $eligibleCount = Item::whereIn('type', self::ALLOWED_TYPES)->count();
-        $preview       = $request->session()->get(self::SESSION_KEY);
+        $eligibleCount   = Item::whereIn('type', self::ALLOWED_TYPES)->count();
+        $activePoCount   = Item::whereIn('type', self::ALLOWED_TYPES)->where('qty_po', '>', 0)->count();
+        $preview         = $request->session()->get(self::SESSION_KEY);
 
-        return view('items.po-import', compact('eligibleCount', 'preview'));
+        return view('items.po-import', compact('eligibleCount', 'activePoCount', 'preview'));
     }
 
     /**
      * Unduh Template Excel (.xlsx) pre-filled berisi seluruh item aktif bertipe
-     * FG, FG/KOMPONEN, dan TRANSIT. PPIC hanya mengisi kolom I (Qty PO Baru).
+     * FG, FG/KOMPONEN, dan TRANSIT. PPIC dapat mengisi kolom I (Qty PO Baru)
+     * dan/atau kolom J (WD Baru, opsional).
      */
     public function template(): StreamedResponse
     {
@@ -49,15 +52,15 @@ class ItemPoImportController extends Controller
         $spreadsheet->getProperties()
             ->setCreator('DRC Stock Control')
             ->setCompany('PT. Dian Raya Cipta')
-            ->setTitle('Template Update Qty PO Bulanan');
+            ->setTitle('Template Import Update Qty PO & Working Days');
 
         $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(10);
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Update Qty PO');
+        $sheet->setTitle('Update Qty PO & WD');
 
         // Judul & Panduan (Baris 1-3)
-        $sheet->setCellValueExplicit('A1', 'TEMPLATE IMPORT UPDATE QTY PO BULANAN — DRC STOCK CONTROL', DataType::TYPE_STRING);
-        $sheet->mergeCells('A1:I1');
+        $sheet->setCellValueExplicit('A1', 'TEMPLATE IMPORT UPDATE QTY PO & WORKING DAYS — DRC STOCK CONTROL', DataType::TYPE_STRING);
+        $sheet->mergeCells('A1:J1');
         $sheet->getStyle('A1')->applyFromArray([
             'font' => ['bold' => true, 'size' => 13, 'color' => ['rgb' => '0F1E33']],
         ]);
@@ -65,20 +68,20 @@ class ItemPoImportController extends Controller
 
         $sheet->setCellValueExplicit(
             'A2',
-            'PETUNJUK: Hanya isi kolom I (Qty PO Baru) dengan angka >= 0. Kosongkan baris yang tidak ingin diubah. Jangan ubah kolom ID / Part No.',
+            'Sumber Fitur: Master Item — Import PO & WD  ·  PETUNJUK: Isi kolom I (Qty PO Baru) dan/atau kolom J (WD Baru, opsional). Kosongkan sel yang tidak ingin diubah. Jangan ubah kolom ID / Part No.',
             DataType::TYPE_STRING
         );
-        $sheet->mergeCells('A2:I2');
+        $sheet->mergeCells('A2:J2');
         $sheet->getStyle('A2')->applyFromArray([
             'font' => ['italic' => true, 'size' => 9.5, 'color' => ['rgb' => '1E40AF']],
         ]);
 
         $sheet->setCellValueExplicit(
             'A3',
-            'Diunduh: ' . Carbon::now()->format('d M Y, H:i') . ' WIB  ·  Total Item Berlaku PO: ' . $items->count() . ' item (WD & Kanban tidak berubah lewat import ini).',
+            'Diunduh: ' . Carbon::now()->format('d M Y, H:i') . ' WIB  ·  Total Item Berlaku PO: ' . $items->count() . ' item (WD massal juga dapat diterapkan langsung di layar Pratinjau).',
             DataType::TYPE_STRING
         );
-        $sheet->mergeCells('A3:I3');
+        $sheet->mergeCells('A3:J3');
         $sheet->getStyle('A3')->applyFromArray([
             'font' => ['size' => 9.5, 'color' => ['rgb' => '475569']],
         ]);
@@ -91,10 +94,11 @@ class ItemPoImportController extends Controller
             'C' => 'Part Name',
             'D' => 'Tipe',
             'E' => 'Perusahaan',
-            'F' => 'WD',
+            'F' => 'WD Lama',
             'G' => 'Kanban',
             'H' => 'Qty PO Lama',
             'I' => 'Qty PO Baru',
+            'J' => 'WD Baru',
         ];
 
         foreach ($headers as $col => $text) {
@@ -107,7 +111,7 @@ class ItemPoImportController extends Controller
             'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'horizontal' => Alignment::HORIZONTAL_CENTER],
             'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '0F1E33']]],
         ]);
-        $sheet->getStyle('I5')->applyFromArray([
+        $sheet->getStyle('I5:J5')->applyFromArray([
             'font'      => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
             'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '15803D']],
             'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'horizontal' => Alignment::HORIZONTAL_CENTER],
@@ -127,13 +131,14 @@ class ItemPoImportController extends Controller
             $sheet->setCellValueExplicit("G{$row}", (float) $it->qty_kanban, DataType::TYPE_NUMERIC);
             $sheet->setCellValueExplicit("H{$row}", (float) $it->qty_po, DataType::TYPE_NUMERIC);
             $sheet->setCellValue("I{$row}", null);
+            $sheet->setCellValue("J{$row}", null);
 
             $sheet->getStyle("A{$row}:H{$row}")->applyFromArray([
                 'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F8FAFC']],
                 'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
                 'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
             ]);
-            $sheet->getStyle("I{$row}")->applyFromArray([
+            $sheet->getStyle("I{$row}:J{$row}")->applyFromArray([
                 'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F0FDF4']],
                 'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'horizontal' => Alignment::HORIZONTAL_RIGHT],
                 'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '86EFAC']]],
@@ -143,19 +148,32 @@ class ItemPoImportController extends Controller
             $sheet->getStyle("D{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
             $sheet->getStyle("F{$row}:H{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
             $sheet->getStyle("G{$row}:I{$row}")->getNumberFormat()->setFormatCode('#,##0.##');
+            $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->getStyle("J{$row}")->getNumberFormat()->setFormatCode('#,##0');
 
             $sheet->getRowDimension($row)->setRowHeight(20);
             $row++;
         }
 
-        $widths = ['A' => 8, 'B' => 18, 'C' => 32, 'D' => 14, 'E' => 16, 'F' => 8, 'G' => 11, 'H' => 15, 'I' => 16];
+        $widths = [
+            'A' => 8,
+            'B' => 18,
+            'C' => 32,
+            'D' => 14,
+            'E' => 16,
+            'F' => 11,
+            'G' => 11,
+            'H' => 15,
+            'I' => 16,
+            'J' => 12,
+        ];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
 
         $sheet->freezePane('A6');
 
-        $filename = 'Template_Update_QtyPO_' . Carbon::now()->format('Ymd') . '.xlsx';
+        $filename = 'DRC_Template-ImportPoWd_' . Carbon::now()->format('d-m-Y') . '.xlsx';
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = new Xlsx($spreadsheet);
@@ -169,7 +187,7 @@ class ItemPoImportController extends Controller
 
     /**
      * Parsing file .xlsx unggahan PPIC & susun layar Preview perbandingan
-     * Qty PO Lama vs Qty PO Baru serta dampak Std Day 1 sebelum disimpan.
+     * Qty PO Lama vs Baru, WD Lama vs Baru (opsional), serta dampak Std Day 1 sebelum disimpan.
      */
     public function preview(Request $request): RedirectResponse
     {
@@ -191,22 +209,24 @@ class ItemPoImportController extends Controller
 
         $sheet      = $spreadsheet->getActiveSheet();
         $highestRow = $sheet->getHighestDataRow();
-        $highestCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::columnIndexFromString($sheet->getHighestDataColumn());
+        $highestCol = Coordinate::columnIndexFromString($sheet->getHighestDataColumn());
 
         // Cari baris header (mendukung template resmi di baris 5 maupun sheet sederhana di baris 1)
         $headerRow = null;
         $colId     = null;
         $colPartNo = null;
         $colNewPo  = null;
+        $colNewWd  = null;
 
         $scanMax = min(10, $highestRow);
         for ($r = 1; $r <= $scanMax; $r++) {
             $foundId     = null;
             $foundPartNo = null;
             $foundNewPo  = null;
+            $foundNewWd  = null;
 
             for ($c = 1; $c <= $highestCol; $c++) {
-                $colLetter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($c);
+                $colLetter = Coordinate::stringFromColumnIndex($c);
                 $label     = mb_strtolower(trim((string) $sheet->getCell("{$colLetter}{$r}")->getValue()), 'UTF-8');
                 $label     = preg_replace('/\s+/', ' ', $label);
 
@@ -216,14 +236,17 @@ class ItemPoImportController extends Controller
                     $foundPartNo = $colLetter;
                 } elseif (in_array($label, ['qty po baru', 'qty_po_baru', 'qty po', 'qty_po'], true)) {
                     $foundNewPo = $colLetter;
+                } elseif (in_array($label, ['wd baru', 'wd_baru', 'working days baru', 'working_days_baru'], true)) {
+                    $foundNewWd = $colLetter;
                 }
             }
 
-            if ($foundNewPo !== null && ($foundId !== null || $foundPartNo !== null)) {
+            if (($foundNewPo !== null || $foundNewWd !== null) && ($foundId !== null || $foundPartNo !== null)) {
                 $headerRow = $r;
                 $colId     = $foundId;
                 $colPartNo = $foundPartNo;
                 $colNewPo  = $foundNewPo;
+                $colNewWd  = $foundNewWd;
                 break;
             }
         }
@@ -232,7 +255,7 @@ class ItemPoImportController extends Controller
             $spreadsheet->disconnectWorksheets();
             return back()->with(
                 'error',
-                'Header tabel tidak dikenali. Gunakan Template Excel resmi (memuat kolom ID / Part No dan kolom "Qty PO Baru").'
+                'Header tabel tidak dikenali. Gunakan Template Excel resmi (memuat kolom ID / Part No dan kolom "Qty PO Baru" / "WD Baru").'
             );
         }
 
@@ -252,29 +275,47 @@ class ItemPoImportController extends Controller
         for ($r = $headerRow + 1; $r <= $highestRow; $r++) {
             $rawId     = $colId ? trim((string) $sheet->getCell("{$colId}{$r}")->getValue()) : '';
             $rawPartNo = $colPartNo ? trim((string) $sheet->getCell("{$colPartNo}{$r}")->getValue()) : '';
-            $cellPo    = $sheet->getCell("{$colNewPo}{$r}");
 
-            // Lindungi pembacaan sel formula rusak (mis. =1/0 atau #REF!) agar tidak memicu HTTP 500
-            try {
-                $rawPoVal = $cellPo->getCalculatedValue();
-            } catch (Throwable $e) {
-                $errors[] = [
-                    'row'     => $r,
-                    'ref'     => $rawPartNo ?: ($rawId !== '' ? ('ID #' . $rawId) : "Baris {$r}"),
-                    'message' => 'Formula pada kolom Qty PO Baru tidak valid atau menghasilkan error Excel.',
-                ];
-                continue;
+            // Lindungi pembacaan sel formula rusak pada kolom Qty PO Baru
+            $rawPoVal = null;
+            if ($colNewPo !== null) {
+                try {
+                    $rawPoVal = $sheet->getCell("{$colNewPo}{$r}")->getCalculatedValue();
+                } catch (Throwable $e) {
+                    $errors[] = [
+                        'row'     => $r,
+                        'ref'     => $rawPartNo ?: ($rawId !== '' ? ('ID #' . $rawId) : "Baris {$r}"),
+                        'message' => 'Formula pada kolom Qty PO Baru tidak valid atau menghasilkan error Excel.',
+                    ];
+                    continue;
+                }
+            }
+
+            // Lindungi pembacaan sel formula rusak pada kolom WD Baru (opsional)
+            $rawWdVal = null;
+            if ($colNewWd !== null) {
+                try {
+                    $rawWdVal = $sheet->getCell("{$colNewWd}{$r}")->getCalculatedValue();
+                } catch (Throwable $e) {
+                    $errors[] = [
+                        'row'     => $r,
+                        'ref'     => $rawPartNo ?: ($rawId !== '' ? ('ID #' . $rawId) : "Baris {$r}"),
+                        'message' => 'Formula pada kolom WD Baru tidak valid atau menghasilkan error Excel.',
+                    ];
+                    continue;
+                }
             }
 
             $rawPoStr = $rawPoVal === null ? '' : trim((string) $rawPoVal);
+            $rawWdStr = $rawWdVal === null ? '' : trim((string) $rawWdVal);
 
             // Lewati baris kosong total
-            if ($rawId === '' && $rawPartNo === '' && $rawPoStr === '') {
+            if ($rawId === '' && $rawPartNo === '' && $rawPoStr === '' && $rawWdStr === '') {
                 continue;
             }
 
-            // Jika kolom Qty PO Baru dikosongkan -> lewati aman (tidak diubah)
-            if ($rawPoStr === '') {
+            // Jika kolom Qty PO Baru & WD Baru sama-sama dikosongkan -> lewati aman
+            if ($rawPoStr === '' && $rawWdStr === '') {
                 $blankSkipped++;
                 continue;
             }
@@ -326,17 +367,17 @@ class ItemPoImportController extends Controller
                 $errors[] = [
                     'row'     => $r,
                     'ref'     => '-',
-                    'message' => 'Kolom ID dan Part No kosong padahal Qty PO Baru terisi.',
+                    'message' => 'Kolom ID dan Part No kosong padahal Qty PO Baru / WD Baru terisi.',
                 ];
                 continue;
             }
 
-            // 2. Tolak item bertipe RM / KOMPONEN (mengikuti BOM, bukan Qty PO)
+            // 2. Tolak item bertipe RM / KOMPONEN (mengikuti BOM, bukan Qty PO / WD)
             if (!in_array($item->type, self::ALLOWED_TYPES, true)) {
                 $errors[] = [
                     'row'     => $r,
                     'ref'     => $item->part_no ?: $item->part_name,
-                    'message' => "Item bertipe {$item->type} mengikuti perhitungan BOM, tidak menggunakan Qty PO.",
+                    'message' => "Item bertipe {$item->type} mengikuti perhitungan BOM, tidak menggunakan Qty PO / WD.",
                 ];
                 continue;
             }
@@ -352,52 +393,80 @@ class ItemPoImportController extends Controller
             }
             $seenItemIds[$item->id] = $r;
 
-            // 4. Validasi angka Qty PO Baru (>= 0 & <= kapasitas decimal(10,2))
-            $normalized = $this->parseNumericPo($rawPoVal);
-            if ($normalized === null || $normalized < 0) {
-                $errors[] = [
-                    'row'     => $r,
-                    'ref'     => $item->part_no ?: $item->part_name,
-                    'message' => "Nilai Qty PO Baru \"{$rawPoStr}\" tidak valid (wajib angka >= 0).",
-                ];
-                continue;
-            }
-
-            if ($normalized > Item::MAX_QTY) {
-                $errors[] = [
-                    'row'     => $r,
-                    'ref'     => $item->part_no ?: $item->part_name,
-                    'message' => "Nilai Qty PO Baru \"{$rawPoStr}\" melebihi batas maksimal 99.999.999,99.",
-                ];
-                continue;
-            }
-
-            $newQtyPo = round($normalized, 2);
+            // 4. Validasi angka Qty PO Baru (jika diisi)
             $oldQtyPo = round((float) $item->qty_po, 2);
-            $wd       = (int) $item->working_days;
-            $kanban   = (float) $item->qty_kanban;
+            $newQtyPo = $oldQtyPo;
 
-            $oldCalc = Item::calculatePoKanbanStd($oldQtyPo, $wd, $kanban);
-            $newCalc = Item::calculatePoKanbanStd($newQtyPo, $wd, $kanban);
+            if ($rawPoStr !== '') {
+                $normalized = $this->parseNumericPo($rawPoVal);
+                if ($normalized === null || $normalized < 0) {
+                    $errors[] = [
+                        'row'     => $r,
+                        'ref'     => $item->part_no ?: $item->part_name,
+                        'message' => "Nilai Qty PO Baru \"{$rawPoStr}\" tidak valid (wajib angka >= 0).",
+                    ];
+                    continue;
+                }
+
+                if ($normalized > Item::MAX_QTY) {
+                    $errors[] = [
+                        'row'     => $r,
+                        'ref'     => $item->part_no ?: $item->part_name,
+                        'message' => "Nilai Qty PO Baru \"{$rawPoStr}\" melebihi batas maksimal 99.999.999,99.",
+                    ];
+                    continue;
+                }
+
+                $newQtyPo = round($normalized, 2);
+            }
+
+            // 5. Validasi angka WD Baru (opsional, bilangan bulat 0..366)
+            $oldWd = (int) $item->working_days;
+            $newWd = $oldWd;
+
+            if ($rawWdStr !== '') {
+                $parsedWd = $this->parseIntegerWd($rawWdVal);
+                if ($parsedWd === null || $parsedWd < 0 || $parsedWd > 366) {
+                    $errors[] = [
+                        'row'     => $r,
+                        'ref'     => $item->part_no ?: $item->part_name,
+                        'message' => "Nilai WD Baru \"{$rawWdStr}\" tidak valid (wajib bilangan bulat antara 0 sampai 366).",
+                    ];
+                    continue;
+                }
+
+                $newWd = $parsedWd;
+            }
+
+            $kanban  = (float) $item->qty_kanban;
+            $oldCalc = Item::calculatePoKanbanStd($oldQtyPo, $oldWd, $kanban);
+            $newCalc = Item::calculatePoKanbanStd($newQtyPo, $newWd, $kanban);
 
             $rowPayload = [
-                'row'          => $r,
-                'item_id'      => $item->id,
-                'part_no'      => $item->part_no ?: '-',
-                'part_name'    => $item->part_name,
-                'type'         => $item->type,
-                'uom'          => $item->uom,
-                'company_code' => $item->company->company_code ?? 'INTERNAL',
-                'working_days' => $wd,
-                'qty_kanban'   => $kanban,
-                'old_qty_po'   => $oldQtyPo,
-                'new_qty_po'   => $newQtyPo,
-                'diff_qty_po'  => round($newQtyPo - $oldQtyPo, 2),
-                'old_std_1'    => $oldCalc['std_day_1'],
-                'new_std_1'    => $newCalc['std_day_1'],
+                'row'              => $r,
+                'item_id'          => $item->id,
+                'part_no'          => $item->part_no ?: '-',
+                'part_name'        => $item->part_name,
+                'type'             => $item->type,
+                'uom'              => $item->uom,
+                'company_code'     => $item->company->company_code ?? 'INTERNAL',
+                'working_days'     => $newWd,
+                'old_working_days' => $oldWd,
+                'new_working_days' => $newWd,
+                'diff_wd'          => $newWd - $oldWd,
+                'qty_kanban'       => $kanban,
+                'old_qty_po'       => $oldQtyPo,
+                'new_qty_po'       => $newQtyPo,
+                'diff_qty_po'      => round($newQtyPo - $oldQtyPo, 2),
+                'old_std_1'        => $oldCalc['std_day_1'],
+                'new_std_1'        => $newCalc['std_day_1'],
+                'change_source'    => 'excel',
             ];
 
-            if (abs($newQtyPo - $oldQtyPo) < 0.0001) {
+            $poChanged = abs($newQtyPo - $oldQtyPo) >= 0.0001;
+            $wdChanged = $newWd !== $oldWd;
+
+            if (!$poChanged && !$wdChanged) {
                 $unchanged[] = $rowPayload;
             } else {
                 $changes[] = $rowPayload;
@@ -407,21 +476,154 @@ class ItemPoImportController extends Controller
         $spreadsheet->disconnectWorksheets();
 
         $request->session()->put(self::SESSION_KEY, [
-            'token'         => (string) Str::uuid(),
-            'filename'      => $uploaded->getClientOriginalName(),
-            'uploaded_at'   => Carbon::now()->format('d M Y, H:i') . ' WIB',
-            'changes'       => $changes,
-            'unchanged'     => $unchanged,
-            'errors'        => $errors,
-            'blank_skipped' => $blankSkipped,
+            'token'           => (string) Str::uuid(),
+            'filename'        => $uploaded->getClientOriginalName(),
+            'uploaded_at'     => Carbon::now()->format('d M Y, H:i') . ' WIB',
+            'is_wd_only'      => false,
+            'bulk_wd_applied' => null,
+            'changes'         => $changes,
+            'unchanged'       => $unchanged,
+            'errors'          => $errors,
+            'blank_skipped'   => $blankSkipped,
         ]);
 
         return redirect()->route('items.po_import.index');
     }
 
     /**
-     * Eksekusi simpan perubahan Qty PO secara atomik (hanya memperbarui qty_po,
-     * std_day_1_po_wd, std_day_1, lalu menyegarkan status stok seluruh item termasuk RM/KOMPONEN via BOM).
+     * Terapkan perubahan Working Days (WD) massal ke layar Pratinjau —
+     * baik digabungkan di atas Pratinjau Import Excel yang sedang terbuka maupun
+     * langsung tanpa unggah Excel untuk bulan ketika hanya hari kerja yang berubah.
+     */
+    public function previewWd(Request $request): RedirectResponse
+    {
+        $request->validate([
+            'bulk_wd' => 'required|integer|min:1|max:366',
+        ], [
+            'bulk_wd.required' => 'Jumlah Working Days (WD) wajib diisi.',
+            'bulk_wd.integer'  => 'Working Days (WD) wajib bilangan bulat.',
+            'bulk_wd.min'      => 'Working Days (WD) minimal 1 hari.',
+            'bulk_wd.max'      => 'Working Days (WD) maksimal 366 hari.',
+        ]);
+
+        $bulkWd        = (int) $request->input('bulk_wd');
+        $includeZeroPo = $request->boolean('include_zero_po');
+        $applyOnActive = $request->boolean('apply_to_preview');
+        $existing      = $applyOnActive ? $request->session()->get(self::SESSION_KEY) : null;
+
+        // Kumpulkan nilai Qty PO & WD dari pratinjau Excel sebelumnya (jika sedang digabungkan)
+        $excelPoByItem  = [];
+        $excelRowByItem = [];
+        $excelErrors    = [];
+        $blankSkipped   = 0;
+        $baseFilename   = "Update Working Days Massal ({$bulkWd} Hari)";
+        $isWdOnly       = true;
+
+        if (is_array($existing) && empty($existing['is_wd_only'])) {
+            $isWdOnly     = false;
+            $baseFilename = (string) ($existing['filename'] ?? $baseFilename);
+            $excelErrors  = $existing['errors'] ?? [];
+            $blankSkipped = (int) ($existing['blank_skipped'] ?? 0);
+
+            foreach (array_merge($existing['changes'] ?? [], $existing['unchanged'] ?? []) as $row) {
+                $iid = (int) ($row['item_id'] ?? 0);
+                if ($iid > 0) {
+                    $excelPoByItem[$iid]  = (float) ($row['new_qty_po'] ?? $row['old_qty_po'] ?? 0);
+                    $excelRowByItem[$iid] = $row['row'] ?? null;
+                }
+            }
+        }
+
+        $eligibleItems = Item::with('company')
+            ->whereIn('type', self::ALLOWED_TYPES)
+            ->orderByRaw("CASE type WHEN 'FG' THEN 1 WHEN 'FG/KOMPONEN' THEN 2 ELSE 3 END")
+            ->orderBy('part_name')
+            ->get();
+
+        $changes   = [];
+        $unchanged = [];
+
+        foreach ($eligibleItems as $item) {
+            $oldQtyPo = round((float) $item->qty_po, 2);
+            $oldWd    = (int) $item->working_days;
+            $kanban   = (float) $item->qty_kanban;
+
+            $hasExcelPo = array_key_exists($item->id, $excelPoByItem);
+            $newQtyPo   = $hasExcelPo ? round((float) $excelPoByItem[$item->id], 2) : $oldQtyPo;
+
+            // Terapkan WD massal ke item yang memiliki PO > 0 (atau semua item eligible jika dicentang)
+            $qualifiesForBulkWd = $includeZeroPo || ($newQtyPo > 0);
+            $newWd              = $qualifiesForBulkWd ? $bulkWd : $oldWd;
+
+            $poChanged = abs($newQtyPo - $oldQtyPo) >= 0.0001;
+            $wdChanged = $newWd !== $oldWd;
+
+            // Lewati item yang tidak disentuh Excel dan juga tidak masuk cakupan WD massal
+            if (!$hasExcelPo && !$qualifiesForBulkWd) {
+                continue;
+            }
+
+            $oldCalc = Item::calculatePoKanbanStd($oldQtyPo, $oldWd, $kanban);
+            $newCalc = Item::calculatePoKanbanStd($newQtyPo, $newWd, $kanban);
+
+            $sourceTag = ($hasExcelPo && $qualifiesForBulkWd)
+                ? 'excel_and_wd'
+                : ($hasExcelPo ? 'excel' : 'bulk_wd');
+
+            $rowPayload = [
+                'row'              => $excelRowByItem[$item->id] ?? 'WD',
+                'item_id'          => $item->id,
+                'part_no'          => $item->part_no ?: '-',
+                'part_name'        => $item->part_name,
+                'type'             => $item->type,
+                'uom'              => $item->uom,
+                'company_code'     => $item->company->company_code ?? 'INTERNAL',
+                'working_days'     => $newWd,
+                'old_working_days' => $oldWd,
+                'new_working_days' => $newWd,
+                'diff_wd'          => $newWd - $oldWd,
+                'qty_kanban'       => $kanban,
+                'old_qty_po'       => $oldQtyPo,
+                'new_qty_po'       => $newQtyPo,
+                'diff_qty_po'      => round($newQtyPo - $oldQtyPo, 2),
+                'old_std_1'        => $oldCalc['std_day_1'],
+                'new_std_1'        => $newCalc['std_day_1'],
+                'change_source'    => $sourceTag,
+            ];
+
+            if ($poChanged || $wdChanged) {
+                $changes[] = $rowPayload;
+            } else {
+                $unchanged[] = $rowPayload;
+            }
+        }
+
+        $request->session()->put(self::SESSION_KEY, [
+            'token'           => (string) Str::uuid(),
+            'filename'        => $baseFilename,
+            'uploaded_at'     => Carbon::now()->format('d M Y, H:i') . ' WIB',
+            'is_wd_only'      => $isWdOnly,
+            'bulk_wd_applied' => [
+                'wd'              => $bulkWd,
+                'include_zero_po' => $includeZeroPo,
+            ],
+            'changes'         => $changes,
+            'unchanged'       => $unchanged,
+            'errors'          => $excelErrors,
+            'blank_skipped'   => $blankSkipped,
+        ]);
+
+        $scopeText = $includeZeroPo
+            ? 'seluruh item aktif FG, FG/KOMPONEN, & TRANSIT'
+            : 'seluruh item aktif FG, FG/KOMPONEN, & TRANSIT yang memiliki Qty PO > 0';
+
+        return redirect()->route('items.po_import.index')
+            ->with('success', "Pratinjau diperbarui: Working Days {$bulkWd} hari diterapkan ke {$scopeText}. Periksa tabel di bawah sebelum menyimpan.");
+    }
+
+    /**
+     * Eksekusi simpan perubahan Qty PO & Working Days secara atomik
+     * lalu menyegarkan status stok seluruh item (termasuk RM & KOMPONEN via BOM).
      */
     public function commit(Request $request): RedirectResponse
     {
@@ -430,14 +632,14 @@ class ItemPoImportController extends Controller
 
         if (!$preview || empty($preview['token']) || !hash_equals((string) $preview['token'], $token)) {
             return redirect()->route('items.po_import.index')
-                ->with('error', 'Sesi pratinjau import sudah kedaluwarsa. Unggah ulang file Excel Anda.');
+                ->with('error', 'Sesi pratinjau import sudah kedaluwarsa. Unggah ulang file Excel atau buat pratinjau ulang.');
         }
 
         $changes = $preview['changes'] ?? [];
         if (empty($changes)) {
             $request->session()->forget(self::SESSION_KEY);
             return redirect()->route('items.po_import.index')
-                ->with('error', 'Tidak ada perubahan Qty PO yang perlu disimpan.');
+                ->with('error', 'Tidak ada perubahan Qty PO maupun Working Days yang perlu disimpan.');
         }
 
         if (!empty($preview['errors']) && !$request->boolean('ignore_errors')) {
@@ -455,15 +657,19 @@ class ItemPoImportController extends Controller
                 }
 
                 $newQtyPo = min(Item::MAX_QTY, max(0, round((float) $row['new_qty_po'], 2)));
-                $calc     = Item::calculatePoKanbanStd(
+                $newWd    = isset($row['new_working_days'])
+                    ? max(0, min(366, (int) $row['new_working_days']))
+                    : (int) $item->working_days;
+
+                $calc = Item::calculatePoKanbanStd(
                     $newQtyPo,
-                    (int) $item->working_days,
+                    $newWd,
                     (float) $item->qty_kanban
                 );
 
-                // Hanya mengubah Qty PO dan hasil turunan Std Day (WD & Kanban tetap utuh)
                 $item->update([
                     'qty_po'          => $newQtyPo,
+                    'working_days'    => $newWd,
                     'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
                     'std_day_1'       => $calc['std_day_1'],
                 ]);
@@ -480,7 +686,7 @@ class ItemPoImportController extends Controller
         $request->session()->forget(self::SESSION_KEY);
 
         return redirect()->route('items.index')
-            ->with('success', "Berhasil memperbarui Qty PO pada {$updatedCount} item. Standar stok harian (Std Day 1/2/3) dan status seluruh item telah dihitung ulang.");
+            ->with('success', "Berhasil memperbarui Qty PO / Working Days pada {$updatedCount} item. Standar stok harian (Std Day 1/2/3) dan status seluruh item telah dihitung ulang.");
     }
 
     public function cancel(Request $request): RedirectResponse
@@ -488,7 +694,7 @@ class ItemPoImportController extends Controller
         $request->session()->forget(self::SESSION_KEY);
 
         return redirect()->route('items.po_import.index')
-            ->with('success', 'Pratinjau import Qty PO dibatalkan.');
+            ->with('success', 'Pratinjau import Qty PO & WD dibatalkan.');
     }
 
     private function parseNumericPo(mixed $raw): ?float
@@ -528,5 +734,26 @@ class ItemPoImportController extends Controller
         }
 
         return null;
+    }
+
+    private function parseIntegerWd(mixed $raw): ?int
+    {
+        if (is_int($raw)) {
+            return $raw;
+        }
+
+        if (is_float($raw)) {
+            if (!is_finite($raw) || abs($raw - round($raw)) > 0.00001) {
+                return null;
+            }
+            return (int) round($raw);
+        }
+
+        $str = trim((string) $raw);
+        if ($str === '' || !preg_match('/^\d+$/', $str)) {
+            return null;
+        }
+
+        return (int) $str;
     }
 }

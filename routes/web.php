@@ -54,7 +54,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     // =========================================================================
-    // GRUP 1: KHUSUS PPIC (Master Data, Kontrol Stok, Koreksi, Opname, User, Export, Import PO)
+    // GRUP 1: KHUSUS PPIC (Master Data, Kontrol Stok, Koreksi, Opname, User, Export, Import PO & WD)
     // =========================================================================
     Route::middleware('role:PPIC')->group(function () {
         // 1. Manufacture Process
@@ -63,13 +63,14 @@ Route::middleware(['auth', 'active'])->group(function () {
         // 2. Master Companies
         Route::resource('companies', CompanyController::class)->only(['index', 'store', 'update', 'destroy']);
 
-        // 3. Master Items & Archive (Soft Deletes) + AJAX Info Modal + Cetak Label QR + Import Qty PO
+        // 3. Master Items & Archive (Soft Deletes) + AJAX Info Modal + Cetak Label QR + Import PO & WD
         Route::get('/items/trashed', [ItemController::class, 'trashed'])->name('items.trashed');
         Route::get('/items/qr-print', [ItemController::class, 'qrPrint'])->name('items.qr_print');
 
         Route::get('/items/po-import', [ItemPoImportController::class, 'index'])->name('items.po_import.index');
         Route::get('/items/po-import/template', [ItemPoImportController::class, 'template'])->name('items.po_import.template');
         Route::post('/items/po-import/preview', [ItemPoImportController::class, 'preview'])->name('items.po_import.preview');
+        Route::post('/items/po-import/preview-wd', [ItemPoImportController::class, 'previewWd'])->name('items.po_import.preview_wd');
         Route::post('/items/po-import/commit', [ItemPoImportController::class, 'commit'])->name('items.po_import.commit');
         Route::post('/items/po-import/cancel', [ItemPoImportController::class, 'cancel'])->name('items.po_import.cancel');
 

@@ -14,13 +14,13 @@
                         <span>Export Excel</span>
                     </button>
                     <a href="{{ route('items.po_import.index') }}" class="btn"
-                       title="Import update Qty PO bulanan via Excel (.xlsx)">
+                       title="Import update Qty PO & Working Days (WD) bulanan via Excel (.xlsx)">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                             <polyline points="17 8 12 3 7 8"/>
                             <line x1="12" y1="3" x2="12" y2="15"/>
                         </svg>
-                        <span>Import Qty PO</span>
+                        <span>Import PO &amp; WD</span>
                     </a>
                     <button type="button" class="btn" @click="$dispatch('print-qr-smart')"
                             title="Cetak label QR item yang dicentang (atau seluruh item tampil jika belum ada yang dicentang)">
@@ -55,10 +55,23 @@
             'name' => $c->company_name,
             'type' => $c->type_company,
         ])->values();
+
+        $defaultUom = collect($uoms)->first() ?? 'PCS';
+        $reopenAdd  = $errors->any() && old('_modal') === 'add';
+        $oldAddPayload = [
+            'part_no'      => $reopenAdd ? strtoupper((string) old('part_no', '')) : '',
+            'part_name'    => $reopenAdd ? strtoupper((string) old('part_name', '')) : '',
+            'type'         => $reopenAdd ? (string) old('type', 'FG') : 'FG',
+            'uom'          => $reopenAdd ? (string) old('uom', $defaultUom) : $defaultUom,
+            'company_id'   => $reopenAdd ? (string) old('company_id', '') : '',
+            'qty_po'       => $reopenAdd ? (string) old('qty_po', '') : '',
+            'working_days' => $reopenAdd ? (string) old('working_days', '') : '',
+            'qty_kanban'   => $reopenAdd ? (string) old('qty_kanban', '') : '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="masterItemPage({{ $items->count() }}, {{ Js::from($companiesJs) }}, {{ $errors->any() ? 'true' : 'false' }}, {{ Js::from(route('items.qr_print')) }}, {{ Js::from(route('exports.items')) }})"
+         x-data="masterItemPage({{ $items->count() }}, {{ Js::from($companiesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('items.qr_print')) }}, {{ Js::from(route('exports.items')) }})"
          @open-add-item.window="addOpen = true; addError = ''; syncAddCompany()"
          @print-qr-smart.window="openQrPrint('smart')"
          @export-items.window="exportData()"
@@ -150,8 +163,8 @@
                             $std2     = $item->std_day_2;
                             $std3     = $item->std_day_3;
                             $hasHist  = $item->hasTransactionHistory();
-                            $compCode = $item->company->company_code ?? 'INTERNAL';
-                            $compType = $item->company->type_company ?? 'INTERNAL';
+                            $compCode = $item->company?->company_code ?? 'INTERNAL';
+                            $compType = $item->company?->type_company ?? 'INTERNAL';
                             $tyCls    = 'ty-' . ($item->type === 'FG/KOMPONEN' ? 'FGK' : $item->type);
 
                             $editPayload = [
@@ -187,7 +200,7 @@
                                 'type'        => $item->type,
                                 'uom'         => $item->uom,
                                 'company'     => $compCode,
-                                'stock'       => floatval($item->inventoryStock->current_stock ?? 0),
+                                'stock'       => floatval($item->inventoryStock?->current_stock ?? 0),
                                 'history'     => $txCount,
                                 'bom'         => $bomCount,
                                 'has_history' => $hasHist,
@@ -283,6 +296,7 @@
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
+                    <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
                         {{-- Panel kiri: pratinjau hidup --}}
                         <aside class="dlg-side hide-sm">
@@ -351,7 +365,7 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-[120px_minmax(0,1fr)] gap-4 items-start">
                                 <div>
                                     <label class="lbl" for="add_uom">Satuan (UOM)</label>
                                     <select id="add_uom" name="uom" x-model="addUom" required class="w-full h-9">
@@ -360,7 +374,7 @@
                                         @endforeach
                                     </select>
                                 </div>
-                                <div>
+                                <div class="min-w-0">
                                     <label class="lbl" for="add_company">Perusahaan</label>
                                     <select id="add_company" name="company_id" x-model="addCompanyId" required class="w-full h-9">
                                         <option value="">-- Pilih Perusahaan --</option>
@@ -368,22 +382,27 @@
                                             <option :value="c.id" x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
                                         </template>
                                     </select>
+                                    <p class="hint" x-text="companyGuide(addType)"></p>
                                 </div>
                             </div>
-                            <p class="hint" style="margin-top: -6px" x-text="companyGuide(addType)"></p>
 
-                            <div x-show="allowsPo(addType)" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div>
-                                    <label class="lbl" for="add_po">Qty PO Sebulan <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="add_po" type="number" step="0.01" min="0" name="qty_po" x-model="addPo" placeholder="0" class="num w-full h-9">
+                            <div x-show="allowsPo(addType)" class="space-y-2 pt-1 border-t border-slate-100">
+                                <div class="dlg-k">
+                                    Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
                                 </div>
-                                <div>
-                                    <label class="lbl" for="add_wd">Working Days (WD) <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="add_wd" type="number" min="0" name="working_days" x-model="addWd" placeholder="0" class="num w-full h-9">
-                                </div>
-                                <div>
-                                    <label class="lbl" for="add_kb">Qty per Kanban <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="add_kb" type="number" step="0.01" min="0" name="qty_kanban" x-model="addKb" placeholder="0" class="num w-full h-9">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                                    <div>
+                                        <label class="lbl" for="add_po">Qty PO Sebulan</label>
+                                        <input id="add_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="addPo" placeholder="0" class="num w-full h-9">
+                                    </div>
+                                    <div>
+                                        <label class="lbl" for="add_wd">Working Days (WD)</label>
+                                        <input id="add_wd" type="number" min="0" max="366" name="working_days" x-model="addWd" placeholder="0" class="num w-full h-9">
+                                    </div>
+                                    <div>
+                                        <label class="lbl" for="add_kb">Qty per Kanban</label>
+                                        <input id="add_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="addKb" placeholder="0" class="num w-full h-9">
+                                    </div>
                                 </div>
                             </div>
 
@@ -492,7 +511,7 @@
                                 </div>
                             </div>
 
-                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div class="grid grid-cols-1 sm:grid-cols-[120px_minmax(0,1fr)] gap-4 items-start">
                                 <div>
                                     <label class="lbl" for="edit_uom">Satuan (UOM)</label>
                                     <select id="edit_uom" name="uom" x-model="editData.uom" :disabled="editData.has_history" class="w-full h-9">
@@ -501,28 +520,34 @@
                                         @endforeach
                                     </select>
                                 </div>
-                                <div>
+                                <div class="min-w-0">
                                     <label class="lbl" for="edit_company">Perusahaan</label>
                                     <select id="edit_company" name="company_id" x-model="editData.company_id" :disabled="editData.has_history" class="w-full h-9">
                                         <template x-for="c in allowedCompanies(editData.type)" :key="c.id">
                                             <option :value="c.id" x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
                                         </template>
                                     </select>
+                                    <p class="hint" x-show="!editData.has_history" x-text="companyGuide(editData.type)"></p>
                                 </div>
                             </div>
 
-                            <div x-show="allowsPo(editData.type)" class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                                <div>
-                                    <label class="lbl" for="edit_po">Qty PO Sebulan <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="edit_po" type="number" step="0.01" min="0" name="qty_po" x-model="editData.qty_po" placeholder="0" class="num w-full h-9">
+                            <div x-show="allowsPo(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
+                                <div class="dlg-k">
+                                    Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
                                 </div>
-                                <div>
-                                    <label class="lbl" for="edit_wd">Working Days (WD) <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="edit_wd" type="number" min="0" name="working_days" x-model="editData.working_days" placeholder="0" class="num w-full h-9">
-                                </div>
-                                <div>
-                                    <label class="lbl" for="edit_kb">Qty per Kanban <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
-                                    <input id="edit_kb" type="number" step="0.01" min="0" name="qty_kanban" x-model="editData.qty_kanban" placeholder="0" class="num w-full h-9">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+                                    <div>
+                                        <label class="lbl" for="edit_po">Qty PO Sebulan</label>
+                                        <input id="edit_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="editData.qty_po" placeholder="0" class="num w-full h-9">
+                                    </div>
+                                    <div>
+                                        <label class="lbl" for="edit_wd">Working Days (WD)</label>
+                                        <input id="edit_wd" type="number" min="0" max="366" name="working_days" x-model="editData.working_days" placeholder="0" class="num w-full h-9">
+                                    </div>
+                                    <div>
+                                        <label class="lbl" for="edit_kb">Qty per Kanban</label>
+                                        <input id="edit_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="editData.qty_kanban" placeholder="0" class="num w-full h-9">
+                                    </div>
                                 </div>
                             </div>
 
@@ -616,7 +641,8 @@
     <x-material-info-modal />
 
     <script>
-        function masterItemPage(initialCount, companiesList, openInitially, qrPrintBase, exportBase) {
+        function masterItemPage(initialCount, companiesList, openInitially, oldAdd, qrPrintBase, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 fType: '',
@@ -628,14 +654,14 @@
                 exportBase: exportBase,
                 companiesList: companiesList,
                 addOpen: openInitially,
-                addType: 'FG',
-                addCompanyId: '',
-                addPartNo: '',
-                addPartName: '',
-                addUom: {{ Js::from(collect($uoms)->first() ?? 'PCS') }},
-                addPo: '',
-                addWd: '',
-                addKb: '',
+                addType: (oldAdd && oldAdd.type) ? oldAdd.type : 'FG',
+                addCompanyId: (oldAdd && oldAdd.company_id) ? oldAdd.company_id : '',
+                addPartNo: (oldAdd && oldAdd.part_no) ? oldAdd.part_no : '',
+                addPartName: (oldAdd && oldAdd.part_name) ? oldAdd.part_name : '',
+                addUom: (oldAdd && oldAdd.uom) ? oldAdd.uom : {{ Js::from($defaultUom) }},
+                addPo: (oldAdd && oldAdd.qty_po !== undefined) ? oldAdd.qty_po : '',
+                addWd: (oldAdd && oldAdd.working_days !== undefined) ? oldAdd.working_days : '',
+                addKb: (oldAdd && oldAdd.qty_kanban !== undefined) ? oldAdd.qty_kanban : '',
                 addError: '',
                 editOpen: false,
                 editError: '',
@@ -726,7 +752,9 @@
                     const k = parseFloat(kb) || 0;
                     if (w <= 0 || p <= 0) return ['0', '0', '0'];
                     const poWd = Math.round((p / w) * 100) / 100;
-                    const s1 = k > 0 ? Math.ceil(poWd / k) * k : Math.ceil(poWd);
+                    const s1 = k > 0
+                        ? Math.ceil(Math.round((poWd / k) * 1e6) / 1e6) * k
+                        : Math.ceil(Math.round(poWd * 1e6) / 1e6);
                     return [s1, s1 * 2, s1 * 3].map(v => (Math.round(v * 100) / 100).toLocaleString('id-ID'));
                 },
                 allowsPo(t) {
@@ -774,11 +802,20 @@
                     if (po !== '' && po !== null && (isNaN(Number(po)) || Number(po) < 0)) {
                         return 'Qty PO Sebulan tidak boleh minus.';
                     }
+                    if (po !== '' && po !== null && Number(po) > MAX_QTY) {
+                        return 'Qty PO Sebulan melebihi batas maksimal 99.999.999,99.';
+                    }
                     if (wd !== '' && wd !== null && (isNaN(Number(wd)) || Number(wd) < 0 || !Number.isInteger(Number(wd)))) {
                         return 'Working Days (WD) wajib bilangan bulat minimal 0.';
                     }
+                    if (wd !== '' && wd !== null && Number(wd) > 366) {
+                        return 'Working Days (WD) maksimal 366 hari.';
+                    }
                     if (kb !== '' && kb !== null && (isNaN(Number(kb)) || Number(kb) < 0)) {
                         return 'Qty per Kanban tidak boleh minus.';
+                    }
+                    if (kb !== '' && kb !== null && Number(kb) > MAX_QTY) {
+                        return 'Qty per Kanban melebihi batas maksimal 99.999.999,99.';
                     }
                     return '';
                 },

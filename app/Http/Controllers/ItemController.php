@@ -74,8 +74,8 @@ class ItemController extends Controller
     }
 
     /**
-     * Halaman cetak stiker QR Info Rak (satuan, centang massal, atau semua item aktif).
-     * URL QR otomatis mengikuti domain aktif saat dicetak (route item_cards.show).
+     * Halaman cetak stiker QR Info Rak (satuan, centang massal, atau semua item aktif)
+     * lengkap dengan pengaturan jumlah stiker per item & penambah item langsung dari daftar aktif.
      */
     public function qrPrint(Request $request)
     {
@@ -119,7 +119,8 @@ class ItemController extends Controller
                 ->with('error', 'Tidak ada item aktif yang cocok untuk dicetak.');
         }
 
-        $labels = $items->map(function ($it) {
+        $rawQtys = $request->input('qtys', []);
+        $formatLabel = function (Item $it, int $qty = 1): array {
             return [
                 'id'           => $it->id,
                 'part_no'      => $it->part_no ?: '-',
@@ -129,14 +130,28 @@ class ItemController extends Controller
                 'company_code' => $it->company->company_code ?? 'INTERNAL',
                 'company_type' => $it->company->type_company ?? 'INTERNAL',
                 'qr_url'       => route('item_cards.show', $it->id),
+                'qty'          => max(1, min(100, $qty)),
             ];
+        };
+
+        $labels = $items->map(function (Item $it) use ($rawQtys, $formatLabel) {
+            $qty = is_array($rawQtys) && isset($rawQtys[$it->id]) ? (int) $rawQtys[$it->id] : 1;
+            return $formatLabel($it, $qty);
         })->values();
 
+        $allActiveItems = Item::with('company')
+            ->orderBy('type')
+            ->orderBy('part_name')
+            ->get()
+            ->map(fn (Item $it) => $formatLabel($it, 1))
+            ->values();
+
         return view('items.qr-print', [
-            'labels'     => $labels,
-            'layout'     => $layout,
-            'currentUrl' => $request->getSchemeAndHttpHost(),
-            'isLocalUrl' => str_contains($request->getHost(), 'trycloudflare')
+            'labels'         => $labels,
+            'allActiveItems' => $allActiveItems,
+            'layout'         => $layout,
+            'currentUrl'     => $request->getSchemeAndHttpHost(),
+            'isLocalUrl'     => str_contains($request->getHost(), 'trycloudflare')
                 || str_contains($request->getHost(), 'ngrok')
                 || in_array($request->getHost(), ['127.0.0.1', 'localhost'], true)
                 || str_ends_with($request->getHost(), '.test'),
