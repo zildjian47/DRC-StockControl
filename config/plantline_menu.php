@@ -5,6 +5,7 @@ return [
         ['label' => 'Dashboard',          'route' => 'dashboard',                 'match' => 'dashboard',             'icon' => 'grid',     'roles' => ['PPIC']],
     ]],
     ['group' => 'Scan QR & History', 'items' => [
+        ['label' => 'Portal Scanner',     'route' => 'scanner.portal',            'match' => 'scanner.portal',        'icon' => 'scan',     'roles' => ['PPIC']],
         ['label' => 'Inbound',            'route' => 'inbounds.index',            'match' => 'inbounds.*',            'icon' => 'inb',      'roles' => ['PPIC']],
         ['label' => 'Material Out',       'route' => 'material_outs.index',       'match' => 'material_outs.*',       'icon' => 'out',      'roles' => ['PPIC']],
         ['label' => 'Material Return',    'route' => 'material_returns.index',    'match' => 'material_returns.*',    'icon' => 'undo',     'roles' => ['PPIC']],

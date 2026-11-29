@@ -13,6 +13,9 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $header ?? 'Mobile Scanner' }} · DRC Stock Control</title>
 
+    <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
+    <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
+
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -319,7 +322,7 @@
                 const el = document.getElementById(elementId);
                 if (!el || typeof Html5Qrcode === 'undefined') {
                     if (typeof onErrorMsg === 'function') {
-                        onErrorMsg('Pustaka kamera QR lokal belum termuat. Silakan ketik kode manual di bawah.');
+                        onErrorMsg('Pustaka kamera QR lokal belum termuat. Silakan muat ulang halaman.');
                     }
                     return false;
                 }
@@ -349,7 +352,7 @@
                     return true;
                 } catch (err) {
                     if (typeof onErrorMsg === 'function') {
-                        onErrorMsg('Kamera tidak dapat diakses. Aktifkan izin kamera browser atau ketik kode di bawah.');
+                        onErrorMsg('Kamera tidak dapat diakses. Aktifkan izin kamera pada browser Anda.');
                     }
                     return false;
                 }
