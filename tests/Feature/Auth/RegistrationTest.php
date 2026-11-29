@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -18,14 +19,26 @@ class RegistrationTest extends TestCase
 
     public function test_new_users_can_register(): void
     {
+        $requestedRole = User::STAFF_ROLES[0];
+
         $response = $this->post('/register', [
             'name' => 'Test User',
+            'username' => 'test.user',
             'email' => 'test@example.com',
+            'requested_role' => $requestedRole,
             'password' => 'password',
             'password_confirmation' => 'password',
         ]);
 
-        $this->assertAuthenticated();
-        $response->assertRedirect(route('dashboard', absolute: false));
+        $this->assertGuest();
+        $response->assertRedirect(route('login'));
+
+        $this->assertDatabaseHas('users', [
+            'username' => 'test.user',
+            'email' => 'test@example.com',
+            'role' => $requestedRole,
+            'requested_role' => $requestedRole,
+            'status' => User::STATUS_PENDING,
+        ]);
     }
 }
