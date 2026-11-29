@@ -33,7 +33,7 @@ class ExportController extends Controller
     }
 
     /**
-     * 1. Export Dashboard (Prioritas Stock / Detail Stock) & Inventory Stock — .xlsx & .pdf
+     * 1. Export Dashboard (Prioritas Stock 07:00 / Stock 07:00 / Detail Stock) & Inventory Stock — .xlsx & .pdf
      */
     public function stock(Request $request)
     {
@@ -41,6 +41,40 @@ class ExportController extends Controller
         $snapshotMode = (string) $request->query('snapshot_mode', 'now') === '07' ? '07' : 'now';
         $priorityOnly = $request->boolean('priority_only');
         $group        = trim((string) $request->query('group', ''));
+        $source       = trim((string) $request->query('source', ''));
+
+        if ($source === '') {
+            if ($priorityOnly) {
+                $source = 'dashboard_priority';
+            } elseif ($snapshotMode === '07') {
+                $source = 'dashboard_stock_07';
+            } else {
+                $source = 'inventory_stock';
+            }
+        }
+
+        [$filePrefix, $sourceLabel, $docTitle] = match ($source) {
+            'dashboard_priority'     => [
+                'DRC_Dashboard-PrioritasStock07',
+                'Dashboard — Prioritas Stock 07:00',
+                'Laporan Prioritas Stock 07:00 (Kritis & Rendah)',
+            ],
+            'dashboard_stock_07'     => [
+                'DRC_Dashboard-Stock07',
+                'Dashboard — Stock 07:00',
+                'Laporan Posisi Stock 07:00 (Dashboard)',
+            ],
+            'dashboard_detail_stock' => [
+                'DRC_Dashboard-DetailStock',
+                'Dashboard — Detail Stock',
+                'Laporan Detail Stock Produksi (Dashboard)',
+            ],
+            default                  => [
+                'DRC_InventoryStock',
+                'Inventory Stock',
+                'Laporan Posisi Inventory Stock Gudang',
+            ],
+        };
 
         $built    = $this->snapshot->buildAll();
         $filtered = $this->snapshot->applyFilters($built['items'], [
@@ -100,8 +134,7 @@ class ExportController extends Controller
         }
 
         $filterSummary = $this->buildFilterSummary($filterParts);
-        $stamp         = Carbon::now()->format('Ymd_His');
-        $filePrefix    = $priorityOnly ? 'DRC_PrioritasStock_07' : "DRC_Stock_{$snapshotMode}";
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
 
         if ($format === 'pdf') {
             $summary = [
@@ -113,14 +146,11 @@ class ExportController extends Controller
                 'overstock' => $filtered->filter(fn ($r) => ($snapshotMode === '07' ? $r['status_07'] : $r['status_stock']) === 'OVERSTOCK')->count(),
             ];
 
-            $pdfTitle = $priorityOnly
-                ? 'Laporan Prioritas Stock 07:00 (Kritis & Rendah)'
-                : ($snapshotMode === '07' ? 'Laporan Posisi Stock 07:00' : 'Laporan Posisi Stock Gudang');
-
             return $this->pdf->renderView(
                 'exports.pdf.stock-snapshot',
                 [
-                    'title'         => $pdfTitle,
+                    'title'         => $docTitle,
+                    'sourceLabel'   => $sourceLabel,
                     'filterSummary' => $filterSummary,
                     'cutoffLabel'   => $built['cutoff_label'],
                     'snapshotMode'  => $snapshotMode,
@@ -198,11 +228,12 @@ class ExportController extends Controller
         return $this->excel->downloadSingleSheet(
             "{$filePrefix}_{$stamp}.xlsx",
             $priorityOnly ? 'Prioritas Stock' : 'Posisi Stock',
-            $priorityOnly ? 'Laporan Prioritas Stock 07:00' : 'Laporan Posisi Stock & Snapshot 07:00',
+            $docTitle,
             $filterSummary,
             $columns,
             $rows,
-            $totals
+            $totals,
+            $sourceLabel
         );
     }
 
@@ -334,13 +365,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_LotTracer_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_LotTracer_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Lot Tracer',
             'Laporan Lot Tracer, WIP, & Top/End Coil',
             $this->buildFilterSummary($filterParts),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Lot Tracer'
         );
     }
 
@@ -403,13 +435,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_Inbound_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_Inbound_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Inbound',
             'Laporan Transaksi Inbound (Penerimaan Barang)',
             $this->buildTxFilterSummary($request),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Inbound'
         );
     }
 
@@ -483,13 +516,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_MaterialOut_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_MaterialOut_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Material Out',
             'Laporan Transaksi Material Out',
             $this->buildTxFilterSummary($request, $extraParts),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Material Out'
         );
     }
 
@@ -565,13 +599,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_MaterialReturn_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_MaterialReturn_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Material Return',
             'Laporan Transaksi Material Return',
             $this->buildTxFilterSummary($request, $extraParts),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Material Return'
         );
     }
 
@@ -634,13 +669,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_Production_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_Production_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Production',
             'Laporan Hasil Produksi',
             $this->buildTxFilterSummary($request),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Production'
         );
     }
 
@@ -703,13 +739,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_Delivery_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_Delivery_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Delivery',
             'Laporan Transaksi Delivery (Pengiriman Barang)',
             $this->buildTxFilterSummary($request),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Delivery'
         );
     }
 
@@ -772,13 +809,14 @@ class ExportController extends Controller
         ];
 
         return $this->excel->downloadSingleSheet(
-            'DRC_ReturnToSupplier_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_ReturnToSupplier_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Return to Supplier',
             'Laporan Return to Supplier',
             $this->buildTxFilterSummary($request),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Return to Supplier'
         );
     }
 
@@ -804,7 +842,8 @@ class ExportController extends Controller
             $filterParts[] = 'Kategori: ' . $request->query('adjustment_type');
         }
         $filterSummary = $this->buildTxFilterSummary($request, $filterParts);
-        $stamp         = Carbon::now()->format('Ymd_His');
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
+        $sourceLabel   = 'Stock Adjustment';
 
         if ($format === 'pdf') {
             $byType = $records->groupBy('adjustment_type')->map(fn ($grp, $key) => [
@@ -817,6 +856,7 @@ class ExportController extends Controller
                 'exports.pdf.stock-adjustments',
                 [
                     'title'         => 'Berita Acara Penyesuaian Stock (Stock Adjustment)',
+                    'sourceLabel'   => $sourceLabel,
                     'filterSummary' => $filterSummary,
                     'records'       => $records,
                     'byType'        => $byType,
@@ -879,7 +919,8 @@ class ExportController extends Controller
             $filterSummary,
             $columns,
             $rows,
-            $totals
+            $totals,
+            $sourceLabel
         );
     }
 
@@ -906,7 +947,8 @@ class ExportController extends Controller
             $filterParts[] = 'Penyebab NG: ' . $request->query('problem_reason');
         }
         $filterSummary = $this->buildTxFilterSummary($request, $filterParts);
-        $stamp         = Carbon::now()->format('Ymd_His');
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
+        $sourceLabel   = 'Form NG';
 
         $totalNgQty  = round((float) $records->sum('qty_ng'), 2);
         $rekapReason = $records->groupBy('problem_reason')
@@ -928,6 +970,7 @@ class ExportController extends Controller
                 'exports.pdf.production-ngs',
                 [
                     'title'         => 'Laporan Form NG / Temuan Reject QC',
+                    'sourceLabel'   => $sourceLabel,
                     'filterSummary' => $filterSummary,
                     'records'       => $records,
                     'rekapReason'   => $rekapReason,
@@ -1002,6 +1045,7 @@ class ExportController extends Controller
             [
                 'sheet_title'    => 'Detail NG',
                 'report_title'   => 'Laporan Detail Form NG (Production NG)',
+                'source_feature' => $sourceLabel,
                 'filter_summary' => $filterSummary,
                 'columns'        => $detailCols,
                 'rows'           => $detailRows,
@@ -1010,6 +1054,7 @@ class ExportController extends Controller
             [
                 'sheet_title'    => 'Rekap Penyebab',
                 'report_title'   => 'Rekapitulasi NG Berdasarkan Penyebab',
+                'source_feature' => $sourceLabel,
                 'filter_summary' => $filterSummary,
                 'columns'        => $rekapCols,
                 'rows'           => $rekapRows,
@@ -1024,6 +1069,11 @@ class ExportController extends Controller
     public function problemDelays(Request $request)
     {
         $format = strtolower((string) $request->query('format', 'xlsx'));
+        $source = trim((string) $request->query('source', ''));
+
+        [$filePrefix, $sourceLabel, $docTitle] = $source === 'dashboard_delay'
+            ? ['DRC_Dashboard-DelayDelivery', 'Dashboard — Grafik Delay Delivery', 'Laporan Analitik Delay Delivery (Dashboard)']
+            : ['DRC_DelayDelivery', 'Delay Delivery', 'Laporan Delay Delivery (Keterlambatan Pengiriman)'];
 
         $records = ProblemDelay::with(['company', 'item', 'user'])
             ->orderByDesc('incident_date')
@@ -1144,7 +1194,7 @@ class ExportController extends Controller
         }
 
         $filterSummary = $this->buildFilterSummary($filterParts);
-        $stamp         = Carbon::now()->format('Ymd_His');
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
         $totalCases    = $records->count();
 
         $rekapReason = $records->groupBy('problem_reason')
@@ -1164,7 +1214,8 @@ class ExportController extends Controller
             return $this->pdf->renderView(
                 'exports.pdf.problem-delays',
                 [
-                    'title'         => 'Laporan Delay Delivery (Keterlambatan Pengiriman)',
+                    'title'         => $docTitle,
+                    'sourceLabel'   => $sourceLabel,
                     'filterSummary' => $filterSummary,
                     'records'       => $records,
                     'rekapReason'   => $rekapReason,
@@ -1172,7 +1223,7 @@ class ExportController extends Controller
                     'exportedAt'    => Carbon::now()->format('d M Y, H:i') . ' WIB',
                     'exportedBy'    => $request->user()?->name ?? 'PPIC',
                 ],
-                "DRC_DelayDelivery_{$stamp}.pdf",
+                "{$filePrefix}_{$stamp}.pdf",
                 'a4',
                 'landscape'
             );
@@ -1223,10 +1274,11 @@ class ExportController extends Controller
             ];
         }
 
-        return $this->excel->downloadMultiSheet("DRC_DelayDelivery_{$stamp}.xlsx", [
+        return $this->excel->downloadMultiSheet("{$filePrefix}_{$stamp}.xlsx", [
             [
                 'sheet_title'    => 'Detail Delay',
-                'report_title'   => 'Laporan Detail Delay Delivery',
+                'report_title'   => $docTitle,
+                'source_feature' => $sourceLabel,
                 'filter_summary' => $filterSummary,
                 'columns'        => $detailCols,
                 'rows'           => $detailRows,
@@ -1235,6 +1287,7 @@ class ExportController extends Controller
             [
                 'sheet_title'    => 'Rekap Penyebab',
                 'report_title'   => 'Rekapitulasi Delay Berdasarkan Penyebab',
+                'source_feature' => $sourceLabel,
                 'filter_summary' => $filterSummary,
                 'columns'        => $rekapCols,
                 'rows'           => $rekapRows,
@@ -1329,12 +1382,14 @@ class ExportController extends Controller
         }
 
         return $this->excel->downloadSingleSheet(
-            'DRC_MasterItem_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_MasterItem_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Master Item',
             'Daftar Master Item Aktif & Standar Stok Harian',
             $this->buildFilterSummary($filterParts),
             $columns,
-            $rows
+            $rows,
+            null,
+            'Master Item'
         );
     }
 
@@ -1424,17 +1479,19 @@ class ExportController extends Controller
         }
 
         return $this->excel->downloadSingleSheet(
-            'DRC_BOM_' . Carbon::now()->format('Ymd_His') . '.xlsx',
+            'DRC_BOM_' . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Bill of Materials',
             'Daftar Resep Bill of Materials (BOM)',
             $this->buildFilterSummary($filterParts),
             $columns,
-            $rows
+            $rows,
+            null,
+            'Bill of Materials (BOM)'
         );
     }
 
     /**
-     * 14. Export Kartu Mutasi per Item (dari Modal Informasi Item) — .xlsx
+     * 14. Export Kartu Mutasi per Item (dari Modal Informasi Item) — .xlsx (dengan Saldo Akhir)
      */
     public function itemHistory(Request $request, Item $item)
     {
@@ -1446,6 +1503,7 @@ class ExportController extends Controller
         $startTime = trim((string) $request->query('start_time', ''));
         $endTime   = trim((string) $request->query('end_time', ''));
 
+        // getStockMutationHistory() menghitung running_balance di atas histori utuh sebelum filter diterapkan
         $history = collect($item->getStockMutationHistory())
             ->filter(function (array $h) use ($q, $startDate, $endDate, $startTime, $endTime) {
                 if ($q !== '') {
@@ -1499,6 +1557,7 @@ class ExportController extends Controller
             ['label' => 'Referensi', 'type' => 'text', 'width' => 30],
             ['label' => 'Petugas', 'type' => 'text', 'width' => 18],
             ['label' => 'Mutasi (+/-)', 'type' => 'number', 'width' => 14],
+            ['label' => 'Saldo Akhir', 'type' => 'number', 'width' => 14],
             ['label' => 'UOM', 'type' => 'center', 'width' => 9],
             ['label' => 'Status', 'type' => 'center', 'width' => 14],
             ['label' => 'Qty Awal', 'type' => 'number', 'width' => 12],
@@ -1517,6 +1576,7 @@ class ExportController extends Controller
                 $h['reference'] ?? '-',
                 $h['user_name'] ?? '-',
                 (float) ($h['qty_change'] ?? 0),
+                isset($h['running_balance']) ? (float) $h['running_balance'] : 0.0,
                 $h['uom'] ?? $item->uom,
                 $h['status'] ?? '-',
                 $h['qty_original'] !== null ? (float) $h['qty_original'] : '-',
@@ -1529,19 +1589,21 @@ class ExportController extends Controller
         $totals = [
             '', 'TOTAL', $history->count() . ' Mutasi', '', '', 'Netto Mutasi Filter:',
             round((float) $history->sum('qty_change'), 2),
+            '',
             $item->uom, '', '', '', '', '',
         ];
 
         $safeCode = preg_replace('/[^A-Za-z0-9\-_]+/', '_', $item->part_no ?: ('ITEM_' . $item->id));
 
         return $this->excel->downloadSingleSheet(
-            "DRC_KartuMutasi_{$safeCode}_" . Carbon::now()->format('Ymd_His') . '.xlsx',
+            "DRC_KartuMutasi_{$safeCode}_" . Carbon::now()->format('d-m-Y_Hi') . '.xlsx',
             'Kartu Mutasi',
             'Kartu Riwayat Mutasi Stock: ' . ($item->part_no ? $item->part_no . ' — ' : '') . $item->part_name,
             $this->buildFilterSummary($filterParts),
             $columns,
             $rows,
-            $totals
+            $totals,
+            'Informasi Item — Kartu Mutasi'
         );
     }
 

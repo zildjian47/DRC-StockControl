@@ -4,7 +4,7 @@
                        subtitle="{{ \Carbon\Carbon::now()->translatedFormat('l, d F Y') }} · Monitoring real-time">
             <x-slot name="actions">
                 <span class="btn-group">
-                    <a href="{{ route('exports.stock', ['format' => 'xlsx', 'snapshot_mode' => '07']) }}"
+                    <a href="{{ route('exports.stock', ['format' => 'xlsx', 'snapshot_mode' => '07', 'source' => 'dashboard_stock_07']) }}"
                        class="btn"
                        title="Export seluruh posisi Stock 07:00 ke Excel (.xlsx)">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -14,7 +14,7 @@
                         </svg>
                         <span>Stock 07:00 Excel</span>
                     </a>
-                    <a href="{{ route('exports.stock', ['format' => 'pdf', 'snapshot_mode' => '07']) }}"
+                    <a href="{{ route('exports.stock', ['format' => 'pdf', 'snapshot_mode' => '07', 'source' => 'dashboard_stock_07']) }}"
                        class="btn"
                        title="Export seluruh posisi Stock 07:00 ke PDF">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -211,12 +211,12 @@
                                     $pct = $lot->target_qty_estimasi > 0
                                         ? min(100, round(($lot->actual_qty_prod / $lot->target_qty_estimasi) * 100))
                                         : 0;
-                                    $uOut = $lot->targetItem->uom ?? 'PCS';
+                                    $uOut = $lot->targetItem?->uom ?? 'PCS';
                                 @endphp
                                 <tr>
                                     <td class="num font-semibold text-accent">{{ $lot->lot_number }}</td>
-                                    <td class="font-medium text-slate-900">{{ $lot->targetItem->part_name ?? '-' }}</td>
-                                    <td class="text-slate-600 text-xs">{{ $lot->process->process_name ?? '-' }}</td>
+                                    <td class="font-medium text-slate-900">{{ $lot->targetItem?->part_name ?? '-' }}</td>
+                                    <td class="text-slate-600 text-xs">{{ $lot->process?->process_name ?? '-' }}</td>
                                     <td>
                                         <div class="inline-flex items-center gap-2.5" style="width: 164px;">
                                             <span class="track"><i style="width:{{ $pct }}%"></i></span>
@@ -421,7 +421,7 @@
                         </select>
 
                         <button type="button"
-                                x-show="fCompany !== '{{ $defaultStockCompanyId }}' || fCategory !== 'FG_FGK' || fSharedMat !== ''" x-cloak
+                                x-show="fCompany !== effectiveDefaultCompanyId || fCategory !== 'FG_FGK' || fSharedMat !== ''" x-cloak
                                 @click="resetStockChart()"
                                 class="btn btn-sm">
                             Reset
@@ -939,6 +939,7 @@
                     params.set('format', format || 'xlsx');
                     params.set('snapshot_mode', '07');
                     params.set('priority_only', '1');
+                    params.set('source', 'dashboard_priority');
                     if (this.q.trim()) params.set('q', this.q.trim());
                     if (this.fGroup && this.fGroup !== 'ALL') params.set('group', this.fGroup);
                     if (this.fCompany) params.set('company_id', this.fCompany);
@@ -1001,6 +1002,7 @@
                 items: items || [],
                 sharedMaterials: sharedMaterials || [],
                 defaultCompanyId: defaultCompanyId || '',
+                effectiveDefaultCompanyId: defaultCompanyId || '',
                 exportBase: exportBase,
                 fCompany: defaultCompanyId || '',
                 fCategory: 'FG_FGK',
@@ -1011,6 +1013,7 @@
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
                     params.set('snapshot_mode', 'now');
+                    params.set('source', 'dashboard_detail_stock');
                     if (this.fCompany) params.set('company_id', this.fCompany);
                     if (this.fCategory) {
                         params.set('group', this.fCategory === 'KOMPONEN' ? 'KOMPONEN_BOM' : this.fCategory);
@@ -1024,6 +1027,7 @@
                     );
                     if (!hasDefault) {
                         this.fCompany = '';
+                        this.effectiveDefaultCompanyId = '';
                     }
                     this.syncHovered();
                 },
@@ -1053,15 +1057,9 @@
                     });
                 },
                 resetStockChart() {
-                    this.fCompany = this.defaultCompanyId || '';
+                    this.fCompany = this.effectiveDefaultCompanyId;
                     this.fCategory = 'FG_FGK';
                     this.fSharedMat = '';
-                    const hasDefault = this.items.some(
-                        it => ['FG', 'FG/KOMPONEN'].includes(it.type) && String(it.company_id) === String(this.fCompany)
-                    );
-                    if (!hasDefault) {
-                        this.fCompany = '';
-                    }
                     this.syncHovered();
                 },
                 tyClass(t) {
@@ -1185,6 +1183,7 @@
                 exportDelays(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
+                    params.set('source', 'dashboard_delay');
                     if (this.fYear) params.set('year', this.fYear);
                     if (this.fCompany) params.set('company_id', this.fCompany);
                     if (Array.isArray(this.selectedMonths) && this.selectedMonths.length > 0 && this.selectedMonths.length < 12) {

@@ -10,17 +10,18 @@ use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\PageSetup;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExcelExportService
 {
-    private const COLOR_NAVY      = '0F1E33';
-    private const COLOR_SUB_TEXT  = '475569';
-    private const COLOR_ZEBRA     = 'F8FAFC';
-    private const COLOR_TOTAL_BG  = 'E2E8F0';
-    private const COLOR_BORDER    = 'CBD5E1';
+    private const COLOR_NAVY     = '0F1E33';
+    private const COLOR_SUB_TEXT = '475569';
+    private const COLOR_ZEBRA    = 'F8FAFC';
+    private const COLOR_TOTAL_BG = 'E2E8F0';
+    private const COLOR_BORDER   = 'CBD5E1';
 
     /**
      * Unduh file .xlsx 1 sheet dengan tabel asli berformat (bukan CSV).
@@ -36,12 +37,14 @@ class ExcelExportService
         string $filterSummary,
         array $columns,
         array $rows,
-        ?array $totalsRow = null
+        ?array $totalsRow = null,
+        ?string $sourceFeature = null
     ): StreamedResponse {
         return $this->downloadMultiSheet($filename, [
             [
                 'sheet_title'    => $sheetTitle,
                 'report_title'   => $reportTitle,
+                'source_feature' => $sourceFeature,
                 'filter_summary' => $filterSummary,
                 'columns'        => $columns,
                 'rows'           => $rows,
@@ -56,6 +59,7 @@ class ExcelExportService
      * @param  array<int, array{
      *     sheet_title:string,
      *     report_title:string,
+     *     source_feature?:string|null,
      *     filter_summary?:string,
      *     columns:array<int, array{label:string, type?:string, width?:int}>,
      *     rows:array<int, array<int, mixed>>,
@@ -91,7 +95,8 @@ class ExcelExportService
                 $def['rows'] ?? [],
                 $def['totals_row'] ?? null,
                 $exportedAt,
-                $exportedBy
+                $exportedBy,
+                $def['source_feature'] ?? null
             );
         }
 
@@ -104,9 +109,9 @@ class ExcelExportService
             $writer->save('php://output');
             $spreadsheet->disconnectWorksheets();
         }, $safeName, [
-            'Content-Type'        => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-            'Cache-Control'       => 'max-age=0, no-cache, no-store, must-revalidate',
-            'Pragma'              => 'public',
+            'Content-Type'  => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'Cache-Control' => 'max-age=0, no-cache, no-store, must-revalidate',
+            'Pragma'        => 'public',
         ]);
     }
 
@@ -124,7 +129,8 @@ class ExcelExportService
         array $rows,
         ?array $totalsRow,
         string $exportedAt,
-        string $exportedBy
+        string $exportedBy,
+        ?string $sourceFeature = null
     ): void {
         $cleanTitle = preg_replace('/[\\\\\/\?\*\[\]\:]/', ' ', $sheetTitle) ?: 'Data';
         $sheet->setTitle(mb_substr(trim($cleanTitle), 0, 31));
@@ -132,7 +138,7 @@ class ExcelExportService
         $colCount = max(1, count($columns));
         $lastCol  = Coordinate::stringFromColumnIndex($colCount);
 
-        // Baris 1-3: Judul, Metadata, & Filter Aktif
+        // Baris 1-3: Judul, Metadata (termasuk Sumber Fitur), & Filter Aktif
         $sheet->setCellValueExplicit('A1', $reportTitle, DataType::TYPE_STRING);
         $sheet->mergeCells("A1:{$lastCol}1");
         $sheet->getStyle('A1')->applyFromArray([
@@ -147,8 +153,15 @@ class ExcelExportService
         ]);
         $sheet->getRowDimension(1)->setRowHeight(22);
 
-        $metaLine = "PT. Dian Raya Cipta  ·  Diekspor: {$exportedAt}  ·  Oleh: {$exportedBy}  ·  Total Baris: " . count($rows);
-        $sheet->setCellValueExplicit('A2', $metaLine, DataType::TYPE_STRING);
+        $metaParts = ['PT. Dian Raya Cipta'];
+        if ($sourceFeature !== null && trim($sourceFeature) !== '') {
+            $metaParts[] = 'Sumber Fitur: ' . trim($sourceFeature);
+        }
+        $metaParts[] = "Diekspor: {$exportedAt}";
+        $metaParts[] = "Oleh: {$exportedBy}";
+        $metaParts[] = 'Total Baris: ' . count($rows);
+
+        $sheet->setCellValueExplicit('A2', implode('  ·  ', $metaParts), DataType::TYPE_STRING);
         $sheet->mergeCells("A2:{$lastCol}2");
         $sheet->getStyle('A2')->applyFromArray([
             'font' => [
@@ -179,7 +192,7 @@ class ExcelExportService
             $type      = (string) ($col['type'] ?? 'text');
 
             $sheet->setCellValueExplicit("{$colLetter}{$headerRow}", $label, DataType::TYPE_STRING);
-            $maxLens[$i] = mb_strlen($label) + 3;
+            $maxLens[$i] = mb_strlen($label, 'UTF-8') + 4;
 
             $hAlign = match ($type) {
                 'number', 'int' => Alignment::HORIZONTAL_RIGHT,
@@ -236,7 +249,6 @@ class ExcelExportService
                 ],
             ]);
             $sheet->getRowDimension($currentRow)->setRowHeight(22);
-            $lastDataRow = $currentRow;
         } else {
             foreach ($rows as $rowIndex => $rowValues) {
                 foreach ($columns as $i => $col) {
@@ -260,7 +272,7 @@ class ExcelExportService
                         $sheet->setCellValueExplicit($coord, $strVal, DataType::TYPE_STRING);
                         $hAlign = $type === 'center' ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
                         $sheet->getStyle($coord)->getAlignment()->setHorizontal($hAlign);
-                        $len = mb_strlen($strVal);
+                        $len = mb_strlen($strVal, 'UTF-8');
                     }
 
                     if ($len > ($maxLens[$i] ?? 0)) {
@@ -291,8 +303,6 @@ class ExcelExportService
                 $sheet->getRowDimension($currentRow)->setRowHeight(19);
                 $currentRow++;
             }
-
-            $lastDataRow = $currentRow - 1;
 
             // Opsional Baris Total / Ringkasan
             if ($totalsRow !== null) {
@@ -340,21 +350,23 @@ class ExcelExportService
             }
         }
 
-        // Lebar Kolom Rapi + AutoFilter + Freeze Header
+        // Lebar Kolom Minimum Otomatis (menjamin seluruh teks judul header terbaca utuh) + Freeze Header
+        // AutoFilter bawaan sengaja dinonaktifkan agar panah filter tidak menutupi teks header
         foreach ($columns as $i => $col) {
-            $colLetter = Coordinate::stringFromColumnIndex($i + 1);
-            $width     = isset($col['width'])
-                ? (int) $col['width']
-                : min(46, max(10, (int) (($maxLens[$i] ?? 12) + 3)));
+            $colLetter   = Coordinate::stringFromColumnIndex($i + 1);
+            $labelLen    = mb_strlen((string) ($col['label'] ?? ''), 'UTF-8');
+            $minHdrWidth = max(7, $labelLen + 4);
+            $width       = isset($col['width'])
+                ? max((int) $col['width'], $minHdrWidth)
+                : min(46, max($minHdrWidth, (int) (($maxLens[$i] ?? 12) + 3)));
             $sheet->getColumnDimension($colLetter)->setWidth($width);
         }
 
-        $sheet->setAutoFilter("A{$headerRow}:{$lastCol}{$lastDataRow}");
         $sheet->freezePane('A' . ($headerRow + 1));
 
         $sheet->getPageSetup()
-            ->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)
-            ->setPaperSize(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::PAPERSIZE_A4)
+            ->setOrientation(PageSetup::ORIENTATION_LANDSCAPE)
+            ->setPaperSize(PageSetup::PAPERSIZE_A4)
             ->setFitToWidth(1)
             ->setFitToHeight(0);
     }

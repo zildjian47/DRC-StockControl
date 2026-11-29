@@ -77,10 +77,9 @@ class ItemCardController extends Controller
             'bomsAsInput.process',
         ]);
 
-        $info    = $item->material_info_payload;
-        $history = collect($info['history'] ?? [])
-            ->sortByDesc('timestamp')
-            ->values();
+        $info = $item->material_info_payload;
+        // Pertahankan urutan deterministik dari getStockMutationHistory() agar selaras dengan running_balance
+        $history = collect($info['history'] ?? [])->values();
 
         // Hitung Stock 07:00 lewat StockSnapshotService agar 100% identik dengan Dashboard & Export
         $currentStock = round((float) ($info['current_stock'] ?? 0), 2);

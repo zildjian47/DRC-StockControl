@@ -23,6 +23,11 @@
                         </svg>
                         <span>PDF</span>
                     </button>
+                    <a href="{{ route('item_cards.scanner') }}" class="btn btn-primary"
+                       title="Scan stiker QR rak untuk cek informasi stok, WIP, BOM, & riwayat mutasi">
+                        <x-icon name="scan" />
+                        <span>Scan QR Info Stok</span>
+                    </a>
                 </span>
             </x-slot>
         </x-page-header>
@@ -96,8 +101,8 @@
                     @forelse($stocks as $idx => $st)
                         @php
                             $itm      = $st->item;
-                            $compCode = $itm->company->company_code ?? 'INTERNAL';
-                            $compType = $itm->company->type_company ?? 'INTERNAL';
+                            $compCode = $itm->company?->company_code ?? 'INTERNAL';
+                            $compType = $itm->company?->type_company ?? 'INTERNAL';
                             $std1     = $itm->calculated_std_day_1;
                             $std2     = $itm->std_day_2;
                             $std3     = $itm->std_day_3;
@@ -185,6 +190,7 @@
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
                     params.set('snapshot_mode', 'now');
+                    params.set('source', 'inventory_stock');
                     if (this.q.trim()) params.set('q', this.q.trim());
                     if (this.fType) params.set('type', this.fType);
                     if (this.fCompType) params.set('company_type', this.fCompType);

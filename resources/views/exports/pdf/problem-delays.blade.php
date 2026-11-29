@@ -9,7 +9,7 @@
     <div class="pdf-footer">
         <table style="width:100%; border-collapse:collapse;">
             <tr>
-                <td>PT. Dian Raya Cipta · Laporan Delay Delivery</td>
+                <td>PT. Dian Raya Cipta · {{ $sourceLabel ?? 'Laporan Delay Delivery' }}</td>
                 <td style="text-align:right;"><span class="page-num"></span></td>
             </tr>
         </table>
@@ -31,7 +31,8 @@
     </table>
 
     <div class="filter-box">
-        <strong>Filter Aktif:</strong> {{ $filterSummary }}
+        <div><strong>Sumber Fitur:</strong> {{ $sourceLabel ?? 'Delay Delivery' }}</div>
+        <div><strong>Filter Aktif:</strong> {{ $filterSummary }}</div>
     </div>
 
     @php

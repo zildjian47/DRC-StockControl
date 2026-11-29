@@ -9,7 +9,7 @@
     <div class="pdf-footer">
         <table style="width:100%; border-collapse:collapse;">
             <tr>
-                <td>PT. Dian Raya Cipta · DRC Stock Control</td>
+                <td>PT. Dian Raya Cipta · {{ $sourceLabel ?? 'DRC Stock Control' }}</td>
                 <td style="text-align:right;"><span class="page-num"></span></td>
             </tr>
         </table>
@@ -31,7 +31,8 @@
     </table>
 
     <div class="filter-box">
-        <strong>Filter Aktif:</strong> {{ $filterSummary }}
+        <div><strong>Sumber Fitur:</strong> {{ $sourceLabel ?? 'Inventory Stock' }}</div>
+        <div><strong>Filter Aktif:</strong> {{ $filterSummary }}</div>
     </div>
 
     <table class="kpi-tbl">
@@ -79,17 +80,17 @@
         <thead>
             <tr>
                 <th class="text-center" style="width:3%;">No</th>
-                <th style="width:11%;">Part No</th>
-                <th style="width:19%;">Part Name</th>
+                <th style="width:10%;">Part No</th>
+                <th style="width:18%;">Part Name</th>
                 <th class="text-center" style="width:7%;">Tipe</th>
                 <th class="text-center" style="width:5%;">UOM</th>
                 <th style="width:8%;">Perusahaan</th>
                 <th class="text-right" style="width:7%;">Stock 07:00</th>
                 <th class="text-right" style="width:7%;">Current</th>
-                <th class="text-right" style="width:6%;">WIP</th>
-                <th class="text-right" style="width:6%;">Std 1</th>
-                <th class="text-right" style="width:6%;">Std 2</th>
-                <th class="text-right" style="width:6%;">Std 3</th>
+                <th class="text-right" style="width:5%;">WIP</th>
+                <th class="text-right" style="width:5%;">Std 1</th>
+                <th class="text-right" style="width:5%;">Std 2</th>
+                <th class="text-right" style="width:5%;">Std 3</th>
                 <th class="text-right" style="width:5%;">Ratio</th>
                 <th class="text-center" style="width:10%;">{{ $snapshotMode === '07' ? 'Status 07:00' : 'Status Kini' }}</th>
             </tr>

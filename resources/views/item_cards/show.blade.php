@@ -45,7 +45,7 @@
     $showPoBlock = $canViewPo && $poParams !== null && in_array($item->type, ['FG', 'FG/KOMPONEN', 'TRANSIT'], true);
 @endphp
 
-<x-scanner-layout :backUrl="route('items.index')">
+<x-scanner-layout :backUrl="route('inventory_stocks.index')">
     <x-slot name="header">Kartu Info Item</x-slot>
 
     {{-- BAR AKSI CEPAT ATAS --}}
@@ -376,9 +376,15 @@
                                         <div x-show="h.correction_notes" class="break-words" x-text="'Alasan: ' + h.correction_notes"></div>
                                     </div>
                                 </div>
-                                <div class="tl-qty num">
-                                    <span x-text="(h.qty_change >= 0 ? '+' : '') + h.qty_change"></span>
-                                    <small x-text="h.uom"></small>
+                                <div class="text-right flex-none">
+                                    <div class="tl-qty num">
+                                        <span x-text="(h.qty_change >= 0 ? '+' : '') + h.qty_change"></span>
+                                        <small x-text="h.uom"></small>
+                                    </div>
+                                    <div class="num text-[11px] font-medium text-slate-500 whitespace-nowrap mt-0.5"
+                                         x-show="h.running_balance !== undefined && h.running_balance !== null">
+                                        Saldo: <b class="text-slate-700" x-text="h.running_balance"></b> <span x-text="h.uom"></span>
+                                    </div>
                                 </div>
                             </div>
                         </template>

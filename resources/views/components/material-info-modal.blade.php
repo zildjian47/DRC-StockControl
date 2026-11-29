@@ -27,8 +27,9 @@
                 <x-icon name="alert" />
                 <span x-text="loadError"></span>
             </div>
-            <div>
+            <div class="flex items-center gap-2">
                 <button type="button" class="btn btn-sm btn-primary" @click="retryLoad()">Coba Lagi</button>
+                <button type="button" class="btn btn-sm" @click="window.location.reload()">Muat Ulang Halaman</button>
             </div>
         </div>
 
@@ -307,9 +308,15 @@
                                                 <div x-show="h.correction_notes" class="text-slate-600 break-words" x-text="'Alasan: ' + h.correction_notes"></div>
                                             </div>
                                         </div>
-                                        <div class="tl-qty num">
-                                            <span x-text="(h.qty_change >= 0 ? '+' : '') + h.qty_change"></span>
-                                            <small x-text="h.uom"></small>
+                                        <div class="text-right flex-none">
+                                            <div class="tl-qty num">
+                                                <span x-text="(h.qty_change >= 0 ? '+' : '') + h.qty_change"></span>
+                                                <small x-text="h.uom"></small>
+                                            </div>
+                                            <div class="num text-[11px] font-medium text-slate-500 whitespace-nowrap mt-0.5"
+                                                 x-show="h.running_balance !== undefined && h.running_balance !== null">
+                                                Saldo: <b class="text-slate-700" x-text="h.running_balance"></b> <span x-text="h.uom"></span>
+                                            </div>
                                         </div>
                                     </div>
                                 </template>
@@ -393,6 +400,10 @@
                                 'X-Requested-With': 'XMLHttpRequest'
                             }
                         });
+                        const contentType = String(res.headers.get('content-type') || '').toLowerCase();
+                        if (res.redirected || res.status === 401 || res.status === 419 || (res.ok && !contentType.includes('application/json'))) {
+                            throw new Error('Sesi login telah habis. Silakan muat ulang halaman untuk masuk kembali.');
+                        }
                         if (!res.ok) {
                             throw new Error(`Gagal memuat informasi item (HTTP ${res.status}).`);
                         }
@@ -523,23 +534,21 @@
                     return this.groupedOutputs.reduce((acc, g) => acc + g.items.length, 0);
                 },
                 get filteredHistory() {
-                    if (!this.info || !this.info.history) return [];
-                    return this.info.history
-                        .slice()
-                        .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0))
-                        .filter(h => {
-                            if (this.histSearch) {
-                                const q = this.histSearch.toLowerCase();
-                                const hit = [h.type_label, h.reference, h.user_name, h.status, h.corrected_by, h.correction_notes]
-                                    .some(v => String(v || '').toLowerCase().includes(q));
-                                if (!hit) return false;
-                            }
-                            if (this.histStartDate && h.date < this.histStartDate) return false;
-                            if (this.histEndDate && h.date > this.histEndDate) return false;
-                            if (this.histStartTime && h.time < this.histStartTime) return false;
-                            if (this.histEndTime && h.time > this.histEndTime) return false;
-                            return true;
-                        });
+                    if (!this.info || !Array.isArray(this.info.history)) return [];
+                    // Pertahankan urutan deterministik dari server agar selaras dengan running_balance
+                    return this.info.history.filter(h => {
+                        if (this.histSearch) {
+                            const q = this.histSearch.toLowerCase();
+                            const hit = [h.type_label, h.reference, h.user_name, h.status, h.corrected_by, h.correction_notes]
+                                .some(v => String(v || '').toLowerCase().includes(q));
+                            if (!hit) return false;
+                        }
+                        if (this.histStartDate && h.date < this.histStartDate) return false;
+                        if (this.histEndDate && h.date > this.histEndDate) return false;
+                        if (this.histStartTime && h.time < this.histStartTime) return false;
+                        if (this.histEndTime && h.time > this.histEndTime) return false;
+                        return true;
+                    });
                 },
                 get historyGroups() {
                     const out = [];
