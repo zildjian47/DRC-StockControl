@@ -13,6 +13,11 @@
                         </svg>
                         <span>Export Excel</span>
                     </button>
+                    <a href="{{ route('boms.trashed') }}" class="btn">
+                        <x-icon name="ban" />
+                        <span>BOM Nonaktif</span>
+                        <span class="count-chip">{{ $trashedGroupCount ?? 0 }}</span>
+                    </a>
                     <button type="button" class="btn btn-primary" @click="$dispatch('open-add-bom')">
                         <x-icon name="plus" />
                         <span>Input BOM</span>
@@ -41,10 +46,12 @@
             'uom'   => $i->uom,
             'type'  => $i->type,
         ])->values();
+
+        $reopenAdd = $errors->any() && old('_modal') === 'add';
     @endphp
 
     <div class="panel"
-         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ $errors->any() ? 'true' : 'false' }}, {{ Js::from(route('exports.boms')) }})"
+         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from(route('exports.boms')) }})"
          @open-add-bom.window="addOpen = true; addError = ''"
          @export-boms.window="exportData()"
          x-init="recalc()"
@@ -52,7 +59,7 @@
 
         <div class="panel-head">
             <div class="panel-title">
-                <span>Daftar Struktur BOM</span>
+                <span>Daftar Struktur BOM Aktif</span>
                 <span class="count-chip"><span x-text="visibleGroups"></span><span>KELOMPOK</span></span>
                 <span class="count-chip count-chip-sub"><span x-text="visibleRows">{{ $boms->count() }}</span><span>BARIS</span></span>
             </div>
@@ -97,7 +104,23 @@
                 </thead>
                 <tbody>
                     @forelse($groupedBoms as $idx => $grp)
-                        @php $bType = $grp['bom_type']; @endphp
+                        @php
+                            $bType      = $grp['bom_type'];
+                            $hasHistory = !empty($grp['has_history']);
+
+                            $delPayload = [
+                                'first_id'         => $grp['first_id'],
+                                'group_key'        => $grp['group_key'],
+                                'bom_type'         => $bType,
+                                'process_name'     => $grp['process_name'],
+                                'rows_count'       => $grp['rows']->count(),
+                                'has_history'      => $hasHistory,
+                                'lot_count'        => (int) ($grp['lot_count'] ?? 0),
+                                'active_lot_count' => (int) ($grp['active_lot_count'] ?? 0),
+                                'inputs_summary'   => $grp['inputs']->map(fn ($r) => $r['item']?->part_name ?? '-')->implode(', '),
+                                'outputs_summary'  => $grp['outputs']->map(fn ($r) => $r['item']?->part_name ?? '-')->implode(', '),
+                            ];
+                        @endphp
                         <tr data-bom-row
                             data-search="{{ $grp['search_index'] }}"
                             data-process="{{ $grp['process_id'] }}"
@@ -140,12 +163,12 @@
                                                         @if($inIt)
                                                             <span class="ty {{ $inTy }}">{{ $inIt->type }}</span>
                                                         @endif
-                                                        <span class="num text-[11.5px] font-bold text-accent truncate">{{ $inIt->part_no ?: '-' }}</span>
+                                                        <span class="num text-[11.5px] font-bold text-accent truncate">{{ $inIt?->part_no ?: '-' }}</span>
                                                     </div>
-                                                    <div class="text-xs font-semibold text-slate-900 truncate mt-0.5">{{ $inIt->part_name ?? '-' }}</div>
+                                                    <div class="text-xs font-semibold text-slate-900 truncate mt-0.5">{{ $inIt?->part_name ?? '-' }}</div>
                                                 </div>
                                             </div>
-                                            <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $inIt->uom ?? '' }}</span>
+                                            <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $inIt?->uom ?? '' }}</span>
                                         </div>
                                     @endforeach
                                 </div>
@@ -164,10 +187,10 @@
                                                     @if($outIt)
                                                         <span class="ty {{ $outTy }}">{{ $outIt->type }}</span>
                                                     @endif
-                                                    <span class="num text-xs font-bold text-accent">{{ $outIt->part_no ?: '-' }}</span>
-                                                    <span class="font-semibold text-slate-900 text-xs truncate">{{ $outIt->part_name ?? '-' }}</span>
+                                                    <span class="num text-xs font-bold text-accent">{{ $outIt?->part_no ?: '-' }}</span>
+                                                    <span class="font-semibold text-slate-900 text-xs truncate">{{ $outIt?->part_name ?? '-' }}</span>
                                                 </div>
-                                                <span class="count-chip count-chip-sub">OUTPUT: 1 {{ $outIt->uom ?? 'PCS' }}</span>
+                                                <span class="count-chip count-chip-sub">OUTPUT: 1 {{ $outIt?->uom ?? 'PCS' }}</span>
                                             </div>
                                             <div class="mt-1.5 flex flex-wrap gap-1.5">
                                                 @foreach($outRow['inputs'] as $u)
@@ -183,24 +206,22 @@
                             </td>
 
                             <td class="text-center">
-                                <form action="{{ route('boms.destroy', $grp['first_id']) }}" method="POST" class="inline"
-                                      @submit.prevent="$dispatch('open-confirm', { form: $el, title: 'Hapus Kelompok BOM', message: {{ Js::from('Hapus seluruh resep BOM pada kelompok ' . $grp['group_key'] . '?') }} })">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="act-btn danger" title="Hapus Kelompok BOM">
-                                        <x-icon name="trash" />
-                                    </button>
-                                </form>
+                                <button type="button"
+                                        class="act-btn {{ $hasHistory ? 'warn' : 'danger' }}"
+                                        title="{{ $hasHistory ? 'Nonaktifkan Kelompok BOM' : 'Hapus Permanen Kelompok BOM' }}"
+                                        @click="openDelete({{ Js::from($delPayload) }})">
+                                    <x-icon :name="$hasHistory ? 'ban' : 'trash'" />
+                                </button>
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="5"><div class="empty">Belum ada data BOM yang terdaftar.</div></td></tr>
+                        <tr><td colspan="5"><div class="empty">Belum ada data BOM aktif yang terdaftar.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
 
-        {{-- POP-UP MODAL INPUT BOM: ALUR NODE (Input -> Proses -> Output) --}}
+        {{-- POP-UP MODAL INPUT BOM: ALUR NODE (Input -> Proses -> Output, Rasio Selalu di Kanan) --}}
         <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="addOpen = false" @keydown.escape.window="addOpen = false">
             <div class="panel dlg w-full max-w-5xl" role="dialog" aria-label="Input Resep BOM Baru">
                 <div class="panel-head">
@@ -217,6 +238,7 @@
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
+                    <input type="hidden" name="_modal" value="add">
                     <input type="hidden" name="trigger_index" :value="triggerIndex">
 
                     <div class="dlg-main flex-1 min-h-0">
@@ -231,7 +253,7 @@
                              @resize.window="drawLinks()">
                             <svg class="flow3-links" x-ref="links" aria-hidden="true"></svg>
 
-                            {{-- KIRI: MATERIAL INPUT --}}
+                            {{-- KIRI: MATERIAL PEMBENTUK (INPUT) — MURNI PILIH ITEM & PENANDA TRIGGER/PENDAMPING --}}
                             <div class="fcol">
                                 <div class="fh3">
                                     <span>Material Pembentuk (Input)</span>
@@ -259,30 +281,6 @@
                                                 <option :value="it.id" x-text="it.label"></option>
                                             </template>
                                         </select>
-
-                                        {{-- Output hanya 1 (SINGLE / MULTI-INPUT): Qty Usage diisi di sini --}}
-                                        <div x-show="formOutputs.length === 1">
-                                            <div class="inp-calc">
-                                                <input type="text"
-                                                       :name="'inputs[' + iIdx + '][qty_usage]'"
-                                                       x-model="inp.qty_usage"
-                                                       :required="formOutputs.length === 1"
-                                                       aria-label="Qty Usage"
-                                                       placeholder="Qty Usage (contoh: 1/3, 0.7, 2)"
-                                                       class="num w-full h-9 text-xs font-semibold">
-                                                <span class="inp-calc-ic" title="Mendukung perhitungan kalkulator (+, -, *, /)">
-                                                    <x-icon name="calc" />
-                                                </span>
-                                            </div>
-                                            <div class="calc-preview" x-show="evalFormula(inp.qty_usage) !== null">
-                                                Hasil: <b x-text="evalFormula(inp.qty_usage)"></b>
-                                                <span x-text="(getItemUom(inp.item_id, true) ? getItemUom(inp.item_id, true) + ' ' : '') + 'per 1 ' + (getItemUom(formOutputs[0]?.item_id, false) || 'Output')"></span>
-                                            </div>
-                                            <div class="calc-err" x-show="String(inp.qty_usage || '').trim() !== '' && evalFormula(inp.qty_usage) === null" x-cloak>
-                                                <x-icon name="alert" />
-                                                <span>Format perhitungan tidak valid</span>
-                                            </div>
-                                        </div>
                                     </div>
                                 </template>
                             </div>
@@ -301,7 +299,7 @@
                                 </div>
                             </div>
 
-                            {{-- KANAN: TARGET OUTPUT --}}
+                            {{-- KANAN: TARGET OUTPUT — RASIO PEMAKAIAN SELALU DIISI DI SINI UNTUK SEMUA 4 TIPE BOM --}}
                             <div class="fcol">
                                 <div class="fh3">
                                     <span>Target Output</span>
@@ -325,9 +323,12 @@
                                             </template>
                                         </select>
 
-                                        {{-- Output lebih dari 1 (MULTI-OUTPUT / KOMBINASI): rasio tiap material diisi per output --}}
-                                        <div x-show="formOutputs.length > 1" class="grid gap-2 pt-1 border-t border-slate-100">
-                                            <div class="hasil">Rasio pemakaian material untuk output ini (isi 0 bila pendamping tidak dipakai):</div>
+                                        <div class="grid gap-2 pt-1 border-t border-slate-100">
+                                            <div class="hasil"
+                                                 x-text="formOutputs.length === 1
+                                                    ? ('Rasio pemakaian material per 1 ' + (getItemUom(out.item_id, false) || 'Output') + ':')
+                                                    : 'Rasio pemakaian material untuk output ini (isi 0 bila pendamping tidak dipakai):'"></div>
+
                                             <template x-for="(inp, iIdx) in formInputs" :key="'u-' + oIdx + '-' + iIdx">
                                                 <div>
                                                     <div class="flex items-center justify-between gap-1 mb-1">
@@ -341,9 +342,9 @@
                                                         <input type="text"
                                                                :name="'outputs[' + oIdx + '][usages][' + iIdx + ']'"
                                                                x-model="out.usages[iIdx]"
-                                                               :required="formOutputs.length > 1 && triggerIndex === iIdx"
+                                                               :required="formOutputs.length === 1 || triggerIndex === iIdx"
                                                                aria-label="Rasio pemakaian"
-                                                               placeholder="Contoh: 1/2, 0.7, atau 4"
+                                                               placeholder="Contoh: 1/3, 0.7, atau 2"
                                                                class="num w-full h-8 text-xs font-semibold">
                                                         <span class="inp-calc-ic" title="Mendukung perhitungan kalkulator (+, -, *, /)">
                                                             <x-icon name="calc" />
@@ -351,7 +352,7 @@
                                                     </div>
                                                     <div class="calc-preview" x-show="evalFormula(out.usages[iIdx]) !== null">
                                                         Hasil: <b x-text="evalFormula(out.usages[iIdx])"></b>
-                                                        <span x-text="getItemUom(inp.item_id, true)"></span>
+                                                        <span x-text="(getItemUom(inp.item_id, true) ? getItemUom(inp.item_id, true) + ' ' : '') + 'per 1 ' + (getItemUom(out.item_id, false) || 'Output')"></span>
                                                     </div>
                                                     <div class="calc-err" x-show="String(out.usages[iIdx] || '').trim() !== '' && evalFormula(out.usages[iIdx]) === null" x-cloak>
                                                         <x-icon name="alert" />
@@ -373,10 +374,85 @@
                 </form>
             </div>
         </div>
+
+        {{-- DIALOG NONAKTIFKAN / HAPUS PERMANEN KELOMPOK BOM (dua panel, panel kiri abu) --}}
+        <div x-show="delOpen" x-cloak class="modal-backdrop" @click.self="delOpen = false" @keydown.escape.window="delOpen = false">
+            <div class="panel dlg w-full max-w-2xl" role="dialog"
+                 :aria-label="delData.has_history ? 'Nonaktifkan Kelompok BOM' : 'Hapus Permanen Kelompok BOM'">
+                <div class="panel-head">
+                    <h3 class="panel-title" x-text="delData.has_history ? 'Nonaktifkan Kelompok BOM' : 'Hapus Permanen Kelompok BOM'"></h3>
+                    <button type="button" class="act-btn" @click="delOpen = false" aria-label="Tutup">
+                        <x-icon name="x" />
+                    </button>
+                </div>
+
+                <form :action="'{{ url('boms') }}/' + delData.first_id" method="POST" class="flex flex-col min-h-0 flex-1">
+                    @csrf
+                    @method('DELETE')
+                    <div class="dlg-split">
+                        <aside class="dlg-side">
+                            <div class="dlg-k">Kelompok BOM dipilih</div>
+                            <div class="sumc">
+                                <div class="num" style="font-weight: 600; color: var(--accent)" x-text="delData.group_key || '–'"></div>
+                                <div style="font-weight: 600" x-text="delData.process_name"></div>
+                                <div class="mt-1">
+                                    <span class="pill pill-info" x-text="delData.bom_type"></span>
+                                </div>
+                            </div>
+                            <div class="dlg-list">
+                                <div><span>Jumlah Baris</span><b class="num" x-text="delData.rows_count + ' baris'"></b></div>
+                                <div><span>Riwayat Lot</span><b class="num" x-text="delData.lot_count + ' Lot'"></b></div>
+                                <div x-show="delData.active_lot_count > 0">
+                                    <span>Lot ON PROGRESS</span>
+                                    <b class="num text-amber-700" x-text="delData.active_lot_count + ' Lot'"></b>
+                                </div>
+                            </div>
+                        </aside>
+
+                        <div class="dlg-main">
+                            <p style="margin: 0; color: var(--ink2); line-height: 1.5">
+                                <template x-if="delData.has_history">
+                                    <span x-text="'Kelompok BOM ' + delData.group_key + ' sudah pernah digunakan pada riwayat transaksi / Lot sehingga akan dinonaktifkan dan dipindahkan ke arsip BOM Nonaktif.'"></span>
+                                </template>
+                                <template x-if="!delData.has_history">
+                                    <span x-text="'Kelompok BOM ' + delData.group_key + ' belum pernah digunakan pada transaksi apa pun dan akan dihapus permanen.'"></span>
+                                </template>
+                            </p>
+
+                            <div class="sumc text-xs space-y-1">
+                                <div><span class="text-slate-500">Input:</span> <b class="text-slate-800" x-text="delData.inputs_summary || '-'"></b></div>
+                                <div><span class="text-slate-500">Output:</span> <b class="text-slate-800" x-text="delData.outputs_summary || '-'"></b></div>
+                            </div>
+
+                            <div class="dlg-k">Akibatnya</div>
+
+                            <ul class="cons" x-show="delData.has_history">
+                                <li class="k"><i></i><span>Histori mutasi, Lot lama, dan Lot ON PROGRESS tetap berjalan normal menggunakan rasio lama</span></li>
+                                <li class="k"><i></i><span>Anda dapat langsung membuat resep BOM baru yang lebih efisien untuk item yang sama</span></li>
+                                <li class="k"><i></i><span>Bisa diaktifkan kembali kapan saja dari daftar BOM Nonaktif</span></li>
+                                <li class="x"><i></i><span>Tidak muncul lagi di pilihan Material Out baru maupun perhitungan Std Day 1 aktif</span></li>
+                            </ul>
+                            <ul class="cons" x-show="!delData.has_history" x-cloak>
+                                <li class="x"><i></i><span>Seluruh baris resep pada kelompok BOM ini dihapus dan tidak bisa dikembalikan</span></li>
+                                <li class="k"><i></i><span>Tidak ada riwayat transaksi yang terpengaruh</span></li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <div class="panel-foot">
+                        <button type="button" class="btn" @click="delOpen = false">Batal</button>
+                        <button type="submit" class="btn"
+                                :class="delData.has_history ? 'btn-primary' : 'btn-crit'"
+                                x-text="delData.has_history ? 'Nonaktifkan BOM' : 'Hapus Permanen'"></button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 
     <script>
         function bomPage(initialGroups, initialRows, inputItemsList, outputItemsList, openInitially, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 fProcess: '',
@@ -390,8 +466,22 @@
                 inputItemsList: inputItemsList,
                 outputItemsList: outputItemsList,
                 triggerIndex: 0,
-                formInputs: [{ item_id: '', qty_usage: '1' }],
+                formInputs: [{ item_id: '' }],
                 formOutputs: [{ item_id: '', usages: { 0: '1' } }],
+
+                delOpen: false,
+                delData: {
+                    first_id: null,
+                    group_key: '',
+                    bom_type: 'SINGLE',
+                    process_name: '',
+                    rows_count: 0,
+                    has_history: false,
+                    lot_count: 0,
+                    active_lot_count: 0,
+                    inputs_summary: '',
+                    outputs_summary: ''
+                },
 
                 exportData() {
                     const params = new URLSearchParams();
@@ -400,6 +490,10 @@
                     if (this.fBomType) params.set('group_type', this.fBomType);
                     const qs = params.toString();
                     window.location.href = qs ? `${this.exportBase}?${qs}` : this.exportBase;
+                },
+                openDelete(d) {
+                    this.delData = Object.assign({}, d);
+                    this.delOpen = true;
                 },
                 init() {
                     this.$watch('addOpen', (open) => {
@@ -459,7 +553,7 @@
                 },
                 addInput() {
                     const newIdx = this.formInputs.length;
-                    this.formInputs.push({ item_id: '', qty_usage: '1' });
+                    this.formInputs.push({ item_id: '' });
                     this.formOutputs.forEach(o => {
                         if (!o.usages) o.usages = {};
                         if (o.usages[newIdx] === undefined) o.usages[newIdx] = '1';
@@ -488,16 +582,12 @@
                     this.$nextTick(() => this.drawLinks());
                 },
                 addOutput() {
-                    if (this.formOutputs.length === 1) {
-                        const firstUsages = {};
-                        this.formInputs.forEach((inp, idx) => {
-                            firstUsages[idx] = (inp.qty_usage !== undefined && String(inp.qty_usage).trim() !== '') ? inp.qty_usage : '1';
-                        });
-                        this.formOutputs[0].usages = firstUsages;
-                    }
+                    const firstUsages = (this.formOutputs[0] && this.formOutputs[0].usages) ? this.formOutputs[0].usages : {};
                     const usageInit = {};
-                    this.formInputs.forEach((inp, idx) => {
-                        usageInit[idx] = (inp.qty_usage !== undefined && String(inp.qty_usage).trim() !== '') ? inp.qty_usage : '1';
+                    this.formInputs.forEach((_, idx) => {
+                        usageInit[idx] = (firstUsages[idx] !== undefined && String(firstUsages[idx]).trim() !== '')
+                            ? String(firstUsages[idx])
+                            : '1';
                     });
                     this.formOutputs.push({ item_id: '', usages: usageInit });
                     this.$nextTick(() => this.drawLinks());
@@ -505,14 +595,6 @@
                 removeOutput(idx) {
                     if (this.formOutputs.length <= 1) return;
                     this.formOutputs.splice(idx, 1);
-                    if (this.formOutputs.length === 1) {
-                        const remaining = this.formOutputs[0];
-                        this.formInputs.forEach((inp, iIdx) => {
-                            if (remaining.usages && remaining.usages[iIdx] !== undefined && String(remaining.usages[iIdx]).trim() !== '') {
-                                inp.qty_usage = remaining.usages[iIdx];
-                            }
-                        });
-                    }
                     this.$nextTick(() => this.drawLinks());
                 },
                 getItemName(id, isInput) {
@@ -528,8 +610,16 @@
                 evalFormula(val) {
                     if (val === undefined || val === null || String(val).trim() === '') return null;
                     const expr = String(val).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!/^[0-9\.\+\-\*\/\(\)]+$/.test(expr)) return null;
-                    if (/[\+\-\*\/]{2,}/.test(expr)) return null;
+                    if (!/^[0-9.+\-*\/()]+$/.test(expr)) return null;
+                    if (
+                        /[+\-*\/]{2,}/.test(expr)
+                        || /\(\)/.test(expr)
+                        || /\d\(|\)\d|\)\(/.test(expr)
+                        || /^[+*\/]|[+\-*\/]$/.test(expr)
+                        || /\([+*\/]|[+\-*\/]\)/.test(expr)
+                    ) {
+                        return null;
+                    }
                     try {
                         const r = Function('return (' + expr + ')')();
                         return (typeof r === 'number' && isFinite(r) && r >= 0) ? Math.round(r * 100000000) / 100000000 : null;
@@ -569,10 +659,16 @@
                     }
 
                     if (this.formOutputs.length === 1) {
-                        for (let i = 0; i < this.formInputs.length; i++) {
-                            const val = this.evalFormula(this.formInputs[i].qty_usage);
+                        const out = this.formOutputs[0];
+                        for (let iIdx = 0; iIdx < this.formInputs.length; iIdx++) {
+                            const raw = out.usages ? out.usages[iIdx] : '';
+                            const val = this.evalFormula(raw);
                             if (val === null || val <= 0) {
                                 this.addError = 'Qty Usage pada setiap Material Input wajib berformat valid dan lebih besar dari 0.';
+                                return;
+                            }
+                            if (val > MAX_QTY) {
+                                this.addError = 'Qty Usage melebihi batas maksimal 99.999.999,99.';
                                 return;
                             }
                         }
@@ -588,10 +684,18 @@
                                         this.addError = 'Qty Usage untuk Material Trigger wajib valid dan lebih besar dari 0 pada setiap Target Output.';
                                         return;
                                     }
+                                    if (val > MAX_QTY) {
+                                        this.addError = 'Qty Usage Material Trigger melebihi batas maksimal 99.999.999,99.';
+                                        return;
+                                    }
                                 } else if (String(raw ?? '').trim() !== '') {
                                     const val = this.evalFormula(raw);
                                     if (val === null || val < 0) {
                                         this.addError = 'Format Qty Usage pada Material Pendamping tidak valid.';
+                                        return;
+                                    }
+                                    if (val > MAX_QTY) {
+                                        this.addError = 'Qty Usage Material Pendamping melebihi batas maksimal 99.999.999,99.';
                                         return;
                                     }
                                 }
@@ -629,4 +733,4 @@
             };
         }
     </script>
-</x-app-layout> 
+</x-app-layout>

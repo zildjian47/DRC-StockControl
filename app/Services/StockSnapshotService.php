@@ -73,9 +73,17 @@ class StockSnapshotService
             'bomsAsOutput.inputItem.inventoryStock',
         ])->orderBy('part_name')->get();
 
-        $allBomsFlat = Bom::with(['inputItem.inventoryStock', 'outputItem'])->get();
+        // BOM aktif: dipakai untuk Potensi Max, Shared RM, & filter Detail Stock
+        $activeBomsFlat = Bom::with(['inputItem.inventoryStock', 'outputItem'])->get();
 
-        $outputCountByInputId = $allBomsFlat
+        // BOM aktif + arsip (withTrashed): dipakai khusus untuk Lot WIP berjalan & mutasi pendamping pasca 07:00
+        $allBomsWithTrashed = Bom::withTrashed()
+            ->with(['inputItem.inventoryStock', 'outputItem'])
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $outputCountByInputId = $activeBomsFlat
             ->groupBy('input_item_id')
             ->map(fn ($rows) => $rows->pluck('output_item_id')->unique()->count())
             ->all();
@@ -106,7 +114,7 @@ class StockSnapshotService
                     ];
                 }
 
-                $ctx   = $this->resolveBomContext((int) $lr->material_item_id, $tId, $allBomsFlat, $lr->bom_group, (int) $lr->process_id);
+                $ctx   = $this->resolveBomContext((int) $lr->material_item_id, $tId, $allBomsWithTrashed, $lr->bom_group, (int) $lr->process_id);
                 $tb    = $ctx['trigger'];
                 $usage = ($tb && (float) $tb->qty_usage > 0) ? (float) $tb->qty_usage : 1.0;
                 $used  = (float) $lr->actual_qty_prod * $usage;
@@ -167,7 +175,7 @@ class StockSnapshotService
                 }
 
                 foreach ($lotRows as $mo) {
-                    $ctx = $this->resolveBomContext((int) $mo->material_item_id, (int) $mo->target_item_id, $allBomsFlat, $mo->bom_group);
+                    $ctx = $this->resolveBomContext((int) $mo->material_item_id, (int) $mo->target_item_id, $allBomsWithTrashed, $mo->bom_group);
                     $tb  = $ctx['trigger'];
                     if (!$tb || (float) $tb->qty_usage <= 0 || $ctx['companions']->isEmpty()) {
                         continue;
@@ -199,7 +207,7 @@ class StockSnapshotService
                 }
 
                 foreach ($batchRows as $mr) {
-                    $ctx = $this->resolveBomContext((int) $mr->material_item_id, (int) $mr->target_item_id, $allBomsFlat, $mr->bom_group);
+                    $ctx = $this->resolveBomContext((int) $mr->material_item_id, (int) $mr->target_item_id, $allBomsWithTrashed, $mr->bom_group);
                     $tb  = $ctx['trigger'];
                     if (!$tb || (float) $tb->qty_usage <= 0 || $ctx['companions']->isEmpty()) {
                         continue;
@@ -239,7 +247,7 @@ class StockSnapshotService
 
         // Daftar material pembentuk aktif untuk filter Detail Stock di Dashboard
         $sharedMaterialsList = [];
-        foreach ($allBomsFlat->groupBy('input_item_id') as $bRows) {
+        foreach ($activeBomsFlat->groupBy('input_item_id') as $bRows) {
             $inItm = $bRows->first()?->inputItem;
             if (!$inItm || $inItm->trashed()) {
                 continue;

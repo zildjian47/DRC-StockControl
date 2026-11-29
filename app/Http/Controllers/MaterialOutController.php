@@ -122,7 +122,12 @@ class MaterialOutController extends Controller
             return view('material_outs.scanner', compact('allScansData'));
         }
 
-        $allBoms = Bom::with(['process', 'inputItem.inventoryStock', 'outputItem'])->get();
+        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
+        $allBoms = Bom::withTrashed()
+            ->with(['process', 'inputItem.inventoryStock', 'outputItem'])
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         $materialOuts = MaterialOut::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy'])
             ->orderBy('date_time', 'desc')
@@ -278,6 +283,7 @@ class MaterialOutController extends Controller
                 ]);
             }
 
+            // Hanya BOM aktif (deleted_at IS NULL) yang diizinkan untuk transaksi Material Out baru
             $isTrigger = Bom::where('input_item_id', $item->id)
                 ->where('is_trigger', true)
                 ->exists();
@@ -303,7 +309,7 @@ class MaterialOutController extends Controller
             ]);
         }
 
-        // STEP 2: Validasi Target Output & muat grup BOM + stok pendamping + existing lots terbaru
+        // STEP 2: Validasi Target Output & muat grup BOM aktif + stok pendamping + existing lots terbaru
         $materialItem = Item::with(['company', 'inventoryStock'])->find((int) $request->query('material_item_id', 0));
         if (!$materialItem) {
             return response()->json([
@@ -453,6 +459,7 @@ class MaterialOutController extends Controller
             return back()->withInput()->with('error', 'Target Output wajib FG, KOMPONEN, atau FG/KOMPONEN (INTERNAL/CUSTOMER).');
         }
 
+        // Hanya BOM aktif yang boleh dipakai untuk transaksi Material Out baru
         $bomQuery = Bom::where('input_item_id', $materialItem->id)
             ->where('output_item_id', $targetItem->id)
             ->where('is_trigger', true);
@@ -605,7 +612,11 @@ class MaterialOutController extends Controller
             return back()->with('error', 'Tidak ada koreksi yang disimpan.');
         }
 
-        $allBoms   = Bom::all();
+        // Gunakan withTrashed() agar koreksi pada Lot berjalan yang BOM-nya telah diarsipkan tetap konsisten
+        $allBoms = Bom::withTrashed()
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
         $processed = 0;
 
         try {

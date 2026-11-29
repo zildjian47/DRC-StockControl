@@ -47,7 +47,7 @@ class Item extends Model
     }
 
     /**
-     * Pencarian item AKTIF (anti-bypass SoftDeletes) dari hasil scan QR maupun ketik manual.
+     * Pencarian item AKTIF (anti-bypass SoftDeletes) dari hasil scan QR maupun dropdown/kode manual.
      * Mendukung:
      * 1. URL QR Rak permanen (/item-card/{id}) — kebal ganti domain/tunnel
      * 2. Kode pendek ITEM:{id} / ITEM-{id}
@@ -218,7 +218,12 @@ class Item extends Model
         }
 
         if ($allLoaded) {
-            return $total > 0;
+            if ($total > 0) {
+                return true;
+            }
+
+            return $this->bomsAsOutput()->withTrashed()->exists()
+                || $this->bomsAsInput()->withTrashed()->exists();
         }
 
         return $this->inbounds()->exists()
@@ -234,8 +239,8 @@ class Item extends Model
             || $this->problemDelays()->exists()
             || $this->lotTracersAsMaterial()->exists()
             || $this->lotTracersAsTarget()->exists()
-            || $this->bomsAsOutput()->exists()
-            || $this->bomsAsInput()->exists();
+            || $this->bomsAsOutput()->withTrashed()->exists()
+            || $this->bomsAsInput()->withTrashed()->exists();
     }
 
     public static function calculatePoKanbanStd(float $qtyPo, int $workingDays, float $qtyKanban): array
@@ -281,6 +286,7 @@ class Item extends Model
             return round($poStd1, 2);
         }
 
+        // Hanya BOM aktif (deleted_at IS NULL) yang dipakai menghitung Std Day 1
         $bomRows = $this->relationLoaded('bomsAsInput')
             ? $this->bomsAsInput
             : $this->bomsAsInput()->with('outputItem')->get();
@@ -350,6 +356,8 @@ class Item extends Model
             $dt = Carbon::parse($inb->date_time);
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 1,
+                '_sort_id'     => (int) $inb->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -372,6 +380,8 @@ class Item extends Model
 
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 2,
+                '_sort_id'     => (int) $first->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -400,6 +410,8 @@ class Item extends Model
 
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 6,
+                '_sort_id'     => (int) $first->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -412,18 +424,24 @@ class Item extends Model
             ], $extractAudit($auditRow));
         }
 
-        // 4. Material Out & Return Pendamping — dikelompokkan per Lot (MO) & per return_batch (MR)
-        $companionBoms = Bom::with('outputItem')
+        // 4. Material Out & Return Pendamping — menggunakan withTrashed() agar histori BOM nonaktif tetap utuh
+        $companionBoms = Bom::withTrashed()
+            ->with('outputItem')
             ->where('input_item_id', $this->id)
             ->where('is_trigger', false)
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
             ->get();
 
         if ($companionBoms->isNotEmpty()) {
-            $compMoByLot   = [];
-            $compMrByBatch = [];
+            $compMoByLot    = [];
+            $compMrByBatch  = [];
+            $processedMoIds = [];
+            $processedMrIds = [];
 
             foreach ($companionBoms as $cb) {
-                $triggerQuery = Bom::where('process_id', $cb->process_id)
+                $triggerQuery = Bom::withTrashed()
+                    ->where('process_id', $cb->process_id)
                     ->where('output_item_id', $cb->output_item_id)
                     ->where('is_trigger', true);
 
@@ -431,7 +449,7 @@ class Item extends Model
                     $triggerQuery->where('bom_group', $cb->bom_group);
                 }
 
-                $triggerBom = $triggerQuery->first();
+                $triggerBom = $triggerQuery->orderByRaw('deleted_at IS NULL DESC')->first();
                 if (!$triggerBom || (float) $triggerBom->qty_usage <= 0) {
                     continue;
                 }
@@ -448,6 +466,11 @@ class Item extends Model
                     ->get();
 
                 foreach ($relatedMos as $mo) {
+                    if (isset($processedMoIds[$mo->id])) {
+                        continue;
+                    }
+                    $processedMoIds[$mo->id] = true;
+
                     $estOut = (float) $mo->qty / (float) $triggerBom->qty_usage;
                     if (abs($estOut - round($estOut)) < 0.001) {
                         $estOut = round($estOut);
@@ -473,6 +496,8 @@ class Item extends Model
                         $dt = Carbon::parse($mo->date_time);
                         $compMoByLot[$lotKey] = [
                             'timestamp'        => $dt->timestamp,
+                            '_sort_prio'       => 3,
+                            '_sort_id'         => (int) $mo->id,
                             'date'             => $dt->format('Y-m-d'),
                             'time'             => $dt->format('H:i'),
                             'datetime_fmt'     => $dt->format('d M Y, H:i'),
@@ -518,6 +543,11 @@ class Item extends Model
                     ->get();
 
                 foreach ($relatedMrs as $mr) {
+                    if (isset($processedMrIds[$mr->id])) {
+                        continue;
+                    }
+                    $processedMrIds[$mr->id] = true;
+
                     $estRet = (float) $mr->qty / (float) $triggerBom->qty_usage;
                     if (abs($estRet - round($estRet)) < 0.001) {
                         $estRet = round($estRet);
@@ -543,6 +573,8 @@ class Item extends Model
                         $dt = Carbon::parse($mr->date_time);
                         $compMrByBatch[$batchKey] = [
                             'timestamp'        => $dt->timestamp,
+                            '_sort_prio'       => 7,
+                            '_sort_id'         => (int) $mr->id,
                             'date'             => $dt->format('Y-m-d'),
                             'time'             => $dt->format('H:i'),
                             'datetime_fmt'     => $dt->format('d M Y, H:i'),
@@ -595,6 +627,8 @@ class Item extends Model
             $dt = Carbon::parse($prod->date_time);
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 4,
+                '_sort_id'     => (int) $prod->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -612,6 +646,8 @@ class Item extends Model
             $dt = Carbon::parse($ng->date_time);
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 5,
+                '_sort_id'     => (int) $ng->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -629,6 +665,8 @@ class Item extends Model
             $dt = Carbon::parse($del->date_time);
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 8,
+                '_sort_id'     => (int) $del->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -646,6 +684,8 @@ class Item extends Model
             $dt = Carbon::parse($ret->date_time);
             $events[] = array_merge([
                 'timestamp'    => $dt->timestamp,
+                '_sort_prio'   => 9,
+                '_sort_id'     => (int) $ret->id,
                 'date'         => $dt->format('Y-m-d'),
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
@@ -663,6 +703,8 @@ class Item extends Model
             $dt = Carbon::parse($adj->date_time);
             $events[] = [
                 'timestamp'        => $dt->timestamp,
+                '_sort_prio'       => 10,
+                '_sort_id'         => (int) $adj->id,
                 'date'             => $dt->format('Y-m-d'),
                 'time'             => $dt->format('H:i'),
                 'datetime_fmt'     => $dt->format('d M Y, H:i'),
@@ -679,7 +721,27 @@ class Item extends Model
             ];
         }
 
-        usort($events, fn ($a, $b) => $b['timestamp'] <=> $a['timestamp']);
+        // Urutkan terbaru → terlama (dengan tie-breaker urutan alur & ID bila terjadi pada detik yang sama)
+        usort($events, function (array $a, array $b): int {
+            if ($b['timestamp'] !== $a['timestamp']) {
+                return $b['timestamp'] <=> $a['timestamp'];
+            }
+            if (($b['_sort_prio'] ?? 0) !== ($a['_sort_prio'] ?? 0)) {
+                return ($b['_sort_prio'] ?? 0) <=> ($a['_sort_prio'] ?? 0);
+            }
+            return ($b['_sort_id'] ?? 0) <=> ($a['_sort_id'] ?? 0);
+        });
+
+        // Hitung Saldo Akhir (Running Balance) mundur dari current_stock pada seluruh histori utuh (sebelum filter)
+        $stockRow       = $this->relationLoaded('inventoryStock') ? $this->inventoryStock : $this->inventoryStock()->first();
+        $runningBalance = $stockRow ? round((float) $stockRow->current_stock, 2) : 0.0;
+
+        foreach ($events as &$ev) {
+            $ev['running_balance'] = abs($runningBalance) < 0.0001 ? 0.0 : round($runningBalance, 2);
+            $runningBalance        = round($runningBalance - (float) ($ev['qty_change'] ?? 0), 2);
+            unset($ev['_sort_prio'], $ev['_sort_id']);
+        }
+        unset($ev);
 
         return array_values($events);
     }

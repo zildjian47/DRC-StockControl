@@ -124,7 +124,12 @@ class MaterialReturnController extends Controller
             return view('material_returns.scanner', compact('allScansData'));
         }
 
-        $allBoms = Bom::with(['process', 'inputItem', 'outputItem'])->get();
+        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
+        $allBoms = Bom::withTrashed()
+            ->with(['process', 'inputItem', 'outputItem'])
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         $materialReturns = MaterialReturn::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy'])
             ->orderBy('date_time', 'desc')
@@ -280,7 +285,11 @@ class MaterialReturnController extends Controller
             'stock'        => $it->inventoryStock ? (float) $it->inventoryStock->current_stock : 0.0,
         ];
 
-        $allBoms = Bom::all();
+        // Gunakan withTrashed() agar Lot ON PROGRESS yang BOM-nya sudah diarsipkan tetap dapat diretur
+        $allBoms = Bom::withTrashed()
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         if ($step === 1) {
             $candidateLotNos = LotTracer::where('material_item_id', $item->id)
@@ -433,8 +442,13 @@ class MaterialReturnController extends Controller
             return back()->withInput()->with('error', 'Qty melebihi batas maksimal 99.999.999,99.');
         }
 
-        $allBoms = Bom::with('inputItem')->get();
-        $matUom  = '';
+        // Gunakan withTrashed() agar retur Lot berjalan yang BOM-nya sudah diarsipkan tetap mengembalikan stok pendamping dengan tepat
+        $allBoms = Bom::withTrashed()
+            ->with('inputItem')
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
+        $matUom = '';
 
         try {
             DB::transaction(function () use ($request, $qtyReturn, $allBoms, &$matUom) {
@@ -576,7 +590,11 @@ class MaterialReturnController extends Controller
             return back()->with('error', 'Tidak ada koreksi yang disimpan.');
         }
 
-        $allBoms   = Bom::all();
+        // Gunakan withTrashed() agar koreksi pada Lot berjalan yang BOM-nya telah diarsipkan tetap konsisten
+        $allBoms = Bom::withTrashed()
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
         $processed = 0;
 
         try {

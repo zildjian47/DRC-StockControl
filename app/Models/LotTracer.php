@@ -46,7 +46,7 @@ class LotTracer extends Model
     }
 
     /**
-     * Pasang konteks preload (siblings & daftar BOM) agar pemanggilan accessor pada loop
+     * Pasang konteks preload (siblings & daftar BOM termasuk arsip) agar pemanggilan accessor pada loop
      * (misal Export Lot Tracer / Kartu Info Item) bebas N+1 query.
      */
     public function setPreloadedContext(Collection $siblings, Collection $allBoms): self
@@ -58,7 +58,7 @@ class LotTracer extends Model
     }
 
     /**
-     * Preload seluruh sibling Lot & resep BOM dalam 2 query untuk koleksi LotTracer.
+     * Preload seluruh sibling Lot & resep BOM (termasuk arsip/nonaktif untuk histori Lot lama) dalam 2 query.
      */
     public static function preloadForCollection(Collection $lots, ?Collection $allBoms = null): void
     {
@@ -71,7 +71,7 @@ class LotTracer extends Model
             ->get()
             ->groupBy('lot_number');
 
-        $bomsPool = $allBoms ?? Bom::with('inputItem')->get();
+        $bomsPool = $allBoms ?? Bom::withTrashed()->with('inputItem')->get();
 
         foreach ($lots as $lot) {
             if ($lot instanceof self) {
@@ -128,7 +128,8 @@ class LotTracer extends Model
         }
 
         if (!empty($this->bom_group)) {
-            $byGroup = Bom::where('bom_group', $this->bom_group)
+            $byGroup = Bom::withTrashed()
+                ->where('bom_group', $this->bom_group)
                 ->where('output_item_id', $this->target_item_id)
                 ->where('input_item_id', $this->material_item_id)
                 ->where('is_trigger', true)
@@ -138,12 +139,14 @@ class LotTracer extends Model
             }
         }
 
-        return Bom::where('process_id', $this->process_id)
+        return Bom::withTrashed()
+            ->where('process_id', $this->process_id)
             ->where('output_item_id', $this->target_item_id)
             ->where('input_item_id', $this->material_item_id)
             ->where('is_trigger', true)
             ->first()
-            ?: Bom::where('output_item_id', $this->target_item_id)
+            ?: Bom::withTrashed()
+                ->where('output_item_id', $this->target_item_id)
                 ->where('input_item_id', $this->material_item_id)
                 ->where('is_trigger', true)
                 ->first();
@@ -248,7 +251,8 @@ class LotTracer extends Model
                     return true;
                 });
             } else {
-                $compBoms = Bom::with('inputItem')
+                $compBoms = Bom::withTrashed()
+                    ->with('inputItem')
                     ->where('process_id', $row->process_id)
                     ->where('output_item_id', $row->target_item_id)
                     ->where('is_trigger', false)

@@ -4,10 +4,11 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Bom extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     protected $fillable = [
         'bom_group',
@@ -49,6 +50,17 @@ class Bom extends Model
         $expr = preg_replace('/\s+/', '', $expr);
 
         if ($expr === '' || !preg_match('/^[0-9.+\-*\/()]+$/', $expr)) {
+            return null;
+        }
+
+        // Tolak operator berurutan, kurung kosong, perkalian implisit, atau posisi operator ilegal
+        if (
+            preg_match('/[+\-*\/]{2,}/', $expr)
+            || preg_match('/\(\)/', $expr)
+            || preg_match('/\d\(|\)\d|\)\(/', $expr)
+            || preg_match('/^[+*\/]|[+\-*\/]$/', $expr)
+            || preg_match('/\([+*\/]|[+\-*\/]\)/', $expr)
+        ) {
             return null;
         }
 
@@ -104,10 +116,13 @@ class Bom extends Model
                 }
                 $b = array_pop($stack);
                 $a = array_pop($stack);
-                if ($token === '+') $stack[] = $a + $b;
-                elseif ($token === '-') $stack[] = $a - $b;
-                elseif ($token === '*') $stack[] = $a * $b;
-                elseif ($token === '/') {
+                if ($token === '+') {
+                    $stack[] = $a + $b;
+                } elseif ($token === '-') {
+                    $stack[] = $a - $b;
+                } elseif ($token === '*') {
+                    $stack[] = $a * $b;
+                } elseif ($token === '/') {
                     if (abs($b) < 1e-12) {
                         return null;
                     }
@@ -121,7 +136,7 @@ class Bom extends Model
         }
 
         $res = (float) $stack[0];
-        return $res > 0 ? round($res, 8) : null;
+        return (is_finite($res) && $res > 0) ? round($res, 8) : null;
     }
 
     public static function formatDisplayInput($raw, float $numericVal): string

@@ -10,6 +10,7 @@ use App\Models\MaterialOut;
 use App\Models\MaterialReturn;
 use App\Models\Process;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -49,78 +50,41 @@ class BomController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $groupedBoms = $boms->groupBy(function ($b) {
-            return !empty($b->bom_group)
+        $groupedBoms = $this->buildGroupedBoms($boms, true);
+        $groups      = $groupedBoms;
+
+        $trashedGroupCount = Bom::onlyTrashed()
+            ->select('bom_group', 'process_id', 'output_item_id')
+            ->get()
+            ->groupBy(fn ($b) => !empty($b->bom_group)
                 ? $b->bom_group
-                : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id);
-        })->map(function ($rows, $groupKey) {
-            $first = $rows->first();
-            $uIn   = $rows->pluck('input_item_id')->unique()->count();
-            $uOut  = $rows->pluck('output_item_id')->unique()->count();
+                : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id))
+            ->count();
 
-            if (str_starts_with($groupKey, 'CB-') || ($uIn > 1 && $uOut > 1)) {
-                $bomType = 'KOMBINASI';
-            } elseif (str_starts_with($groupKey, 'MO-') || ($uIn === 1 && $uOut > 1)) {
-                $bomType = 'MULTI-OUTPUT';
-            } elseif (str_starts_with($groupKey, 'MI-') || ($uIn > 1 && $uOut === 1)) {
-                $bomType = 'MULTI-INPUT';
-            } else {
-                $bomType = 'SINGLE';
-            }
+        return view('boms.index', compact(
+            'boms',
+            'groupedBoms',
+            'groups',
+            'processes',
+            'outputItems',
+            'inputItems',
+            'trashedGroupCount'
+        ));
+    }
 
-            $inputsSummary = $rows->groupBy('input_item_id')->map(function ($inRows) {
-                $f = $inRows->first();
-                return [
-                    'item'       => $f->inputItem,
-                    'is_trigger' => (bool) $inRows->contains('is_trigger', true),
-                    'usages'     => $inRows->map(fn ($r) => [
-                        'output_part_no'    => $r->outputItem?->part_no ?: '-',
-                        'output_part_name'  => $r->outputItem?->part_name ?? '-',
-                        'output_uom'        => $r->outputItem?->uom ?? 'PCS',
-                        'qty_usage'         => (float) $r->qty_usage,
-                        'qty_usage_display' => $r->formatted_qty_usage,
-                    ])->values(),
-                ];
-            })->sortByDesc('is_trigger')->values();
+    public function trashed()
+    {
+        $processes = Process::orderBy('process_name', 'asc')->get();
 
-            $outputsSummary = $rows->groupBy('output_item_id')->map(function ($outRows) {
-                $f = $outRows->first();
-                return [
-                    'item'   => $f->outputItem,
-                    'inputs' => $outRows->map(fn ($r) => [
-                        'input_part_no'     => $r->inputItem?->part_no ?: '-',
-                        'input_part_name'   => $r->inputItem?->part_name ?? '-',
-                        'input_uom'         => $r->inputItem?->uom ?? '',
-                        'is_trigger'        => (bool) $r->is_trigger,
-                        'qty_usage'         => (float) $r->qty_usage,
-                        'qty_usage_display' => $r->formatted_qty_usage,
-                    ])->sortByDesc('is_trigger')->values(),
-                ];
-            })->values();
+        $boms = Bom::onlyTrashed()
+            ->with(['process', 'outputItem.company', 'inputItem.company'])
+            ->orderBy('deleted_at', 'desc')
+            ->orderBy('id', 'asc')
+            ->get();
 
-            $searchStr = strtolower(
-                $groupKey . ' ' .
-                $bomType . ' ' .
-                ($first->process?->process_name ?? '') . ' ' .
-                $rows->map(fn ($r) => ($r->inputItem?->part_no ?? '') . ' ' . ($r->inputItem?->part_name ?? '') . ' ' . ($r->outputItem?->part_no ?? '') . ' ' . ($r->outputItem?->part_name ?? ''))->implode(' ')
-            );
+        $groupedBoms = $this->buildGroupedBoms($boms, false);
 
-            return [
-                'group_key'    => $groupKey,
-                'bom_type'     => $bomType,
-                'first_id'     => $first->id,
-                'process_id'   => $first->process_id,
-                'process_name' => $first->process?->process_name ?? '-',
-                'rows'         => $rows,
-                'inputs'       => $inputsSummary,
-                'outputs'      => $outputsSummary,
-                'search_index' => $searchStr,
-            ];
-        })->values();
-
-        $groups = $groupedBoms;
-
-        return view('boms.index', compact('boms', 'groupedBoms', 'groups', 'processes', 'outputItems', 'inputItems'));
+        return view('boms.trashed', compact('boms', 'groupedBoms', 'processes'));
     }
 
     public function store(Request $request)
@@ -203,15 +167,21 @@ class BomController extends Controller
         $rowsToInsert = [];
 
         if ($outCount === 1) {
-            $outItemId = (int) $rawOutputs[0]['item_id'];
+            $outItemId  = (int) $rawOutputs[0]['item_id'];
+            $out0Usages = $rawOutputs[0]['usages'] ?? [];
+
             foreach ($rawInputs as $idx => $inData) {
                 $inItemId = (int) $inData['item_id'];
                 if ($inItemId === $outItemId) {
                     return back()->withInput()->with('error', 'Material Input dan Target Output tidak boleh item yang sama.');
                 }
 
-                $rawExpr = $inData['qty_usage'] ?? 0;
-                $qtyVal  = self::evaluateMath($rawExpr);
+                // Utamakan input rasio standar di sisi kanan (outputs[0][usages][idx]); fallback ke inputs[idx][qty_usage]
+                $rawExpr = (is_array($out0Usages) && array_key_exists($idx, $out0Usages) && trim((string) $out0Usages[$idx]) !== '')
+                    ? $out0Usages[$idx]
+                    : ($inData['qty_usage'] ?? 0);
+
+                $qtyVal = self::evaluateMath($rawExpr);
                 if ($qtyVal <= 0 || $qtyVal > Item::MAX_QTY) {
                     return back()->withInput()->with('error', 'Qty Usage pada setiap Material Input wajib valid (> 0 dan maksimal 99.999.999,99).');
                 }
@@ -240,11 +210,20 @@ class BomController extends Controller
                     }
 
                     $isTrigger = ($iIdx === $triggerIndex);
-                    $rawExpr   = $usagesMap[$iIdx] ?? ($inData['qty_usage'] ?? 0);
-                    $qtyVal    = self::evaluateMath($rawExpr);
+                    $rawExpr   = (is_array($usagesMap) && array_key_exists($iIdx, $usagesMap))
+                        ? $usagesMap[$iIdx]
+                        : ($inData['qty_usage'] ?? 0);
+
+                    $rawTrimmed = trim((string) $rawExpr);
+                    $isZeroText = $rawTrimmed === '' || (is_numeric(str_replace(',', '.', $rawTrimmed)) && (float) str_replace(',', '.', $rawTrimmed) == 0.0);
+                    $qtyVal     = $isZeroText ? 0.0 : self::evaluateMath($rawExpr);
 
                     if ($isTrigger && ($qtyVal <= 0 || $qtyVal > Item::MAX_QTY)) {
                         return back()->withInput()->with('error', 'Qty Usage untuk Material Trigger wajib valid (> 0 dan maksimal 99.999.999,99) pada setiap Target Output.');
+                    }
+
+                    if (!$isTrigger && !$isZeroText && $qtyVal <= 0) {
+                        return back()->withInput()->with('error', 'Format Qty Usage pada Material Pendamping tidak valid.');
                     }
 
                     if ($qtyVal > Item::MAX_QTY) {
@@ -288,6 +267,10 @@ class BomController extends Controller
                 ->where('output_item_id', $bom->output_item_id)
                 ->get();
 
+        $groupLabel = !empty($bom->bom_group)
+            ? $bom->bom_group
+            : ('LEGACY-' . $bom->process_id . '-' . $bom->output_item_id);
+
         $isUsed = false;
 
         if (!empty($bom->bom_group)) {
@@ -317,25 +300,282 @@ class BomController extends Controller
         }
 
         if ($isUsed) {
-            return back()->with('error', 'Resep BOM tidak dapat dihapus karena sudah digunakan pada riwayat Lot Tracer atau transaksi produksi.');
+            DB::transaction(function () use ($bom) {
+                if (!empty($bom->bom_group)) {
+                    Bom::where('bom_group', $bom->bom_group)->delete();
+                } else {
+                    Bom::where('process_id', $bom->process_id)
+                        ->where('output_item_id', $bom->output_item_id)
+                        ->delete();
+                }
+                InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+            });
+
+            return redirect()->route('boms.index')
+                ->with('success', "Kelompok resep BOM ({$groupLabel}) dinonaktifkan dan dipindahkan ke arsip BOM Nonaktif. Histori & Lot lama tetap terjaga.");
         }
 
         DB::transaction(function () use ($bom) {
             if (!empty($bom->bom_group)) {
-                Bom::where('bom_group', $bom->bom_group)->delete();
+                Bom::where('bom_group', $bom->bom_group)->forceDelete();
             } else {
                 Bom::where('process_id', $bom->process_id)
                     ->where('output_item_id', $bom->output_item_id)
-                    ->delete();
+                    ->forceDelete();
             }
             InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
         });
 
-        return redirect()->route('boms.index')->with('success', 'Kelompok resep BOM berhasil dihapus.');
+        return redirect()->route('boms.index')
+            ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil dihapus permanen.");
+    }
+
+    public function restore(int $id)
+    {
+        $bom = Bom::onlyTrashed()->findOrFail($id);
+
+        $groupRows = !empty($bom->bom_group)
+            ? Bom::onlyTrashed()->with(['inputItem', 'outputItem'])->where('bom_group', $bom->bom_group)->get()
+            : Bom::onlyTrashed()->with(['inputItem', 'outputItem'])
+                ->where('process_id', $bom->process_id)
+                ->where('output_item_id', $bom->output_item_id)
+                ->get();
+
+        $groupLabel = !empty($bom->bom_group)
+            ? $bom->bom_group
+            : ('LEGACY-' . $bom->process_id . '-' . $bom->output_item_id);
+
+        if ($groupRows->isEmpty()) {
+            return redirect()->route('boms.trashed')->with('error', 'Kelompok resep BOM arsip tidak ditemukan.');
+        }
+
+        // Guardrail 1: Seluruh item Input & Output pada resep BOM wajib aktif
+        $inactiveLabels = [];
+        foreach ($groupRows as $row) {
+            if (!$row->inputItem || $row->inputItem->trashed()) {
+                $inactiveLabels[$row->input_item_id] = $row->inputItem?->part_name ?? ('Item #' . $row->input_item_id);
+            }
+            if (!$row->outputItem || $row->outputItem->trashed()) {
+                $inactiveLabels[$row->output_item_id] = $row->outputItem?->part_name ?? ('Item #' . $row->output_item_id);
+            }
+        }
+
+        if (!empty($inactiveLabels)) {
+            $listText = implode(', ', array_values($inactiveLabels));
+            return redirect()->route('boms.trashed')
+                ->with('error', "Resep BOM ({$groupLabel}) belum dapat diaktifkan kembali karena item berikut masih berstatus nonaktif: {$listText}.");
+        }
+
+        // Guardrail 2: Pastikan pengaktifan kembali tidak membentuk siklus melingkar (Circular BOM) dengan BOM aktif
+        $candidateRows = $groupRows->map(fn ($r) => [
+            'input_item_id'  => (int) $r->input_item_id,
+            'output_item_id' => (int) $r->output_item_id,
+        ])->all();
+
+        if ($this->hasCircularDependency($candidateRows)) {
+            return redirect()->route('boms.trashed')
+                ->with('error', "Resep BOM ({$groupLabel}) tidak dapat diaktifkan kembali karena membentuk siklus melingkar (Circular BOM) dengan resep BOM aktif saat ini.");
+        }
+
+        DB::transaction(function () use ($bom) {
+            if (!empty($bom->bom_group)) {
+                Bom::onlyTrashed()->where('bom_group', $bom->bom_group)->restore();
+            } else {
+                Bom::onlyTrashed()
+                    ->where('process_id', $bom->process_id)
+                    ->where('output_item_id', $bom->output_item_id)
+                    ->restore();
+            }
+            InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+        });
+
+        return redirect()->route('boms.trashed')
+            ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil diaktifkan kembali.");
     }
 
     /**
-     * Deteksi apakah penambahan baris BOM baru membentuk siklus melingkar (langsung maupun tak langsung, mis. A -> B -> A).
+     * Kelompokkan koleksi baris BOM berdasarkan bom_group beserta metadata pemakaian transaksi.
+     */
+    private function buildGroupedBoms(Collection $boms, bool $includeUsageStats): Collection
+    {
+        $lotCountByGroup       = [];
+        $activeLotCountByGroup = [];
+        $moCountByGroup        = [];
+        $mrCountByGroup        = [];
+        $legacyLotPairs        = [];
+        $legacyMoPairs         = [];
+        $legacyMrPairs         = [];
+
+        if ($includeUsageStats && $boms->isNotEmpty()) {
+            $bomGroups = $boms->pluck('bom_group')->filter()->unique()->values()->all();
+
+            if (!empty($bomGroups)) {
+                foreach (LotTracer::whereIn('bom_group', $bomGroups)->select('bom_group', 'lot_number', 'status_lot')->get()->groupBy('bom_group') as $bg => $lRows) {
+                    $lotCountByGroup[$bg]       = $lRows->pluck('lot_number')->unique()->count();
+                    $activeLotCountByGroup[$bg] = $lRows->where('status_lot', 'ON PROGRESS')->pluck('lot_number')->unique()->count();
+                }
+
+                $moCountByGroup = MaterialOut::whereIn('bom_group', $bomGroups)
+                    ->select('bom_group', DB::raw('COUNT(DISTINCT lot_number) as cnt'))
+                    ->groupBy('bom_group')
+                    ->pluck('cnt', 'bom_group')
+                    ->all();
+
+                $mrCountByGroup = MaterialReturn::whereIn('bom_group', $bomGroups)
+                    ->select('bom_group', DB::raw('COUNT(*) as cnt'))
+                    ->groupBy('bom_group')
+                    ->pluck('cnt', 'bom_group')
+                    ->all();
+            }
+
+            // Fallback untuk kelompok BOM lama / transaksi yang belum menyimpan bom_group
+            foreach (LotTracer::select('process_id', 'material_item_id', 'target_item_id', 'lot_number', 'status_lot')->get() as $lt) {
+                $k = $lt->process_id . '|' . $lt->material_item_id . '|' . $lt->target_item_id;
+                $legacyLotPairs[$k][$lt->lot_number] = $lt->status_lot;
+            }
+            foreach (MaterialOut::select('material_item_id', 'target_item_id')->distinct()->get() as $mo) {
+                $legacyMoPairs[$mo->material_item_id . '|' . $mo->target_item_id] = true;
+            }
+            foreach (MaterialReturn::select('material_item_id', 'target_item_id')->distinct()->get() as $mr) {
+                $legacyMrPairs[$mr->material_item_id . '|' . $mr->target_item_id] = true;
+            }
+        }
+
+        return $boms->groupBy(function ($b) {
+            return !empty($b->bom_group)
+                ? $b->bom_group
+                : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id);
+        })->map(function ($rows, $groupKey) use (
+            $includeUsageStats,
+            $lotCountByGroup,
+            $activeLotCountByGroup,
+            $moCountByGroup,
+            $mrCountByGroup,
+            $legacyLotPairs,
+            $legacyMoPairs,
+            $legacyMrPairs
+        ) {
+            $first = $rows->first();
+            $uIn   = $rows->pluck('input_item_id')->unique()->count();
+            $uOut  = $rows->pluck('output_item_id')->unique()->count();
+
+            if (str_starts_with($groupKey, 'CB-') || ($uIn > 1 && $uOut > 1)) {
+                $bomType = 'KOMBINASI';
+            } elseif (str_starts_with($groupKey, 'MO-') || ($uIn === 1 && $uOut > 1)) {
+                $bomType = 'MULTI-OUTPUT';
+            } elseif (str_starts_with($groupKey, 'MI-') || ($uIn > 1 && $uOut === 1)) {
+                $bomType = 'MULTI-INPUT';
+            } else {
+                $bomType = 'SINGLE';
+            }
+
+            $inputsSummary = $rows->groupBy('input_item_id')->map(function ($inRows) {
+                $f = $inRows->first();
+                return [
+                    'item'       => $f->inputItem,
+                    'is_trigger' => (bool) $inRows->contains('is_trigger', true),
+                    'usages'     => $inRows->map(fn ($r) => [
+                        'output_part_no'    => $r->outputItem?->part_no ?: '-',
+                        'output_part_name'  => $r->outputItem?->part_name ?? '-',
+                        'output_uom'        => $r->outputItem?->uom ?? 'PCS',
+                        'qty_usage'         => (float) $r->qty_usage,
+                        'qty_usage_display' => $r->formatted_qty_usage,
+                    ])->values(),
+                ];
+            })->sortByDesc('is_trigger')->values();
+
+            $outputsSummary = $rows->groupBy('output_item_id')->map(function ($outRows) {
+                $f = $outRows->first();
+                return [
+                    'item'   => $f->outputItem,
+                    'inputs' => $outRows->map(fn ($r) => [
+                        'input_part_no'     => $r->inputItem?->part_no ?: '-',
+                        'input_part_name'   => $r->inputItem?->part_name ?? '-',
+                        'input_uom'         => $r->inputItem?->uom ?? '',
+                        'is_trigger'        => (bool) $r->is_trigger,
+                        'qty_usage'         => (float) $r->qty_usage,
+                        'qty_usage_display' => $r->formatted_qty_usage,
+                    ])->sortByDesc('is_trigger')->values(),
+                ];
+            })->values();
+
+            $lotCount       = 0;
+            $activeLotCount = 0;
+            $hasHistory     = false;
+
+            if ($includeUsageStats) {
+                $rawBg = (string) ($first->bom_group ?? '');
+                if ($rawBg !== '') {
+                    $lotCount       = (int) ($lotCountByGroup[$rawBg] ?? 0);
+                    $activeLotCount = (int) ($activeLotCountByGroup[$rawBg] ?? 0);
+                    $hasHistory     = $lotCount > 0
+                        || ((int) ($moCountByGroup[$rawBg] ?? 0)) > 0
+                        || ((int) ($mrCountByGroup[$rawBg] ?? 0)) > 0;
+                }
+
+                if (!$hasHistory) {
+                    $fallbackLots = [];
+                    foreach ($rows->where('is_trigger', true) as $row) {
+                        $ltKey = $row->process_id . '|' . $row->input_item_id . '|' . $row->output_item_id;
+                        $mtKey = $row->input_item_id . '|' . $row->output_item_id;
+
+                        if (!empty($legacyLotPairs[$ltKey])) {
+                            foreach ($legacyLotPairs[$ltKey] as $ln => $st) {
+                                $fallbackLots[$ln] = $st;
+                            }
+                            $hasHistory = true;
+                        }
+                        if (!empty($legacyMoPairs[$mtKey]) || !empty($legacyMrPairs[$mtKey])) {
+                            $hasHistory = true;
+                        }
+                    }
+
+                    if (!empty($fallbackLots)) {
+                        $lotCount       = max($lotCount, count($fallbackLots));
+                        $activeLotCount = max($activeLotCount, count(array_filter($fallbackLots, fn ($st) => $st === 'ON PROGRESS')));
+                    }
+                }
+            }
+
+            $inactiveItems = [];
+            foreach ($rows as $row) {
+                if (!$row->inputItem || $row->inputItem->trashed()) {
+                    $inactiveItems[$row->input_item_id] = $row->inputItem?->part_name ?? ('Item #' . $row->input_item_id);
+                }
+                if (!$row->outputItem || $row->outputItem->trashed()) {
+                    $inactiveItems[$row->output_item_id] = $row->outputItem?->part_name ?? ('Item #' . $row->output_item_id);
+                }
+            }
+
+            $searchStr = strtolower(
+                $groupKey . ' ' .
+                $bomType . ' ' .
+                ($first->process?->process_name ?? '') . ' ' .
+                $rows->map(fn ($r) => ($r->inputItem?->part_no ?? '') . ' ' . ($r->inputItem?->part_name ?? '') . ' ' . ($r->outputItem?->part_no ?? '') . ' ' . ($r->outputItem?->part_name ?? ''))->implode(' ')
+            );
+
+            return [
+                'group_key'        => $groupKey,
+                'bom_type'         => $bomType,
+                'first_id'         => $first->id,
+                'process_id'       => $first->process_id,
+                'process_name'     => $first->process?->process_name ?? '-',
+                'rows'             => $rows,
+                'inputs'           => $inputsSummary,
+                'outputs'          => $outputsSummary,
+                'has_history'      => $hasHistory,
+                'lot_count'        => $lotCount,
+                'active_lot_count' => $activeLotCount,
+                'deleted_at'       => $first->deleted_at,
+                'inactive_items'   => array_values($inactiveItems),
+                'search_index'     => $searchStr,
+            ];
+        })->values();
+    }
+
+    /**
+     * Deteksi apakah penambahan / pengaktifan kembali baris BOM membentuk siklus melingkar (Circular BOM)
+     * terhadap daftar BOM aktif (deleted_at IS NULL).
      *
      * @param  array<int, array<string, mixed>>  $candidateRows
      */

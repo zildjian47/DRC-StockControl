@@ -77,7 +77,11 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/items/{item}/info', [ItemController::class, 'info'])->name('items.info');
         Route::resource('items', ItemController::class)->only(['index', 'store', 'update', 'destroy']);
 
-        // 4. Bill of Materials (BOM)
+        // 4. Bill of Materials (BOM) & Arsip BOM Nonaktif (Soft Deletes)
+        Route::get('/boms/trashed', [BomController::class, 'trashed'])->name('boms.trashed');
+        Route::post('/boms/{id}/restore', [BomController::class, 'restore'])
+            ->whereNumber('id')
+            ->name('boms.restore');
         Route::resource('boms', BomController::class)->only(['index', 'store', 'destroy']);
 
         // 5. Inventory Stocks
