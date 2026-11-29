@@ -99,12 +99,13 @@
                         @php
                             $dt         = \Carbon\Carbon::parse($ret->date_time);
                             $statusText = $ret->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT';
-                            $uName      = $ret->user->name ?? 'Operator';
-                            $partNo     = $ret->item->part_no ?: '-';
-                            $partName   = $ret->item->part_name ?? '-';
-                            $itemType   = $ret->item->type ?? '-';
-                            $uom        = $ret->item->uom ?? '';
-                            $compCode   = $ret->item->company->company_code ?? '-';
+                            $uName      = $ret->user?->name ?? 'Operator';
+                            $uRole      = $ret->user?->role_label ?? 'Staff';
+                            $partNo     = $ret->item?->part_no ?: '-';
+                            $partName   = $ret->item?->part_name ?? '-';
+                            $itemType   = $ret->item?->type ?? '-';
+                            $uom        = $ret->item?->uom ?? '';
+                            $compCode   = $ret->item?->company?->company_code ?? '-';
                             $tyCls      = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock  = floatval($stockMap[$ret->item_id] ?? 0);
 
@@ -118,7 +119,7 @@
                                 'stock'            => $currStock,
                                 'status'           => $statusText,
                                 'qty_original'     => $ret->qty_original !== null ? floatval($ret->qty_original) : null,
-                                'corrected_by'     => $ret->correctedBy->name ?? null,
+                                'corrected_by'     => $ret->correctedBy?->name ?? null,
                                 'corrected_at_fmt' => $ret->corrected_at ? \Carbon\Carbon::parse($ret->corrected_at)->format('d M Y, H:i') : null,
                                 'correction_notes' => $ret->correction_notes ?: null,
                             ];
@@ -137,7 +138,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $ret->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num text-xs font-bold text-accent">{{ $partNo }}</div>
@@ -275,6 +276,7 @@
 
     <script>
         function retSupplierPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -358,9 +360,18 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
+                    const nextStock = Math.round((this.editStock - diff) * 100) / 100;
                     if (diff > 0 && diff > this.editStock + 0.0001) {
                         this.editError = 'Stok ' + this.editPartName + ' tidak cukup untuk koreksi (tersedia ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok ' + this.editPartName + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

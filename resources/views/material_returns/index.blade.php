@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Material Return"
-                       subtitle="Riwayat pengembalian sisa material dari mesin ke gudang beserta penyesuaian otomatis Lot Tracer">
+                       subtitle="Riwayat pengembalian sisa material dari produksi ke gudang (Trigger & Komponen Pendamping) beserta koreksi aktual PPIC">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-material-returns')"
@@ -24,8 +24,12 @@
 
     <x-flash />
 
+    @php
+        $groupedReturns = $groupedReturns ?? ($groups ?? collect());
+    @endphp
+
     <div class="panel"
-         x-data="matRetPage({{ $groupedReturns->count() }}, {{ Js::from(route('exports.material_returns')) }})"
+         x-data="matReturnPage({{ $groupedReturns->count() }}, {{ Js::from(route('exports.material_returns')) }})"
          @export-material-returns.window="exportData()"
          x-init="recalc()"
          @table-refreshed.window="recalc()">
@@ -99,23 +103,26 @@
                 <tbody>
                     @forelse($groupedReturns as $idx => $grp)
                         @php
-                            $first       = $grp['first'];
-                            $dt          = \Carbon\Carbon::parse($first->date_time);
-                            $bType       = $grp['bom_type'];
-                            $matItem     = $first->materialItem;
-                            $uName       = $first->user->name ?? 'Operator';
-                            $currStock   = floatval($stockMap[$first->material_item_id] ?? 0);
-                            $maxRetAllow = floatval($grp['max_allowed'] ?? $grp['qty_trigger']);
+                            $first      = $grp['first'];
+                            $dt         = \Carbon\Carbon::parse($first->date_time);
+                            $bType      = $grp['bom_type'];
+                            $matItem    = $first->materialItem;
+                            $uName      = $first->user?->name ?? 'Operator';
+                            $uRole      = $first->user?->role_label ?? 'Staff';
+                            $currStock  = floatval($stockMap[$first->material_item_id] ?? 0);
+                            $batchKey   = $grp['batch_key'] ?? ('LEGACY-' . $grp['lot_number']);
+                            $maxAllowed = floatval($grp['max_allowed'] ?? ($maxAllowedMap[$batchKey] ?? $grp['qty_trigger']));
 
                             $editPayload = [
                                 'id'               => $first->id,
                                 'lot'              => $grp['lot_number'],
-                                'part_no'          => $matItem->part_no ?: '-',
-                                'part_name'        => $matItem->part_name ?? '-',
+                                'batch_key'        => $first->return_batch ?: null,
+                                'part_no'          => $matItem?->part_no ?: '-',
+                                'part_name'        => $matItem?->part_name ?? '-',
                                 'qty'              => floatval($grp['qty_trigger']),
-                                'uom'              => $matItem->uom ?? '',
+                                'uom'              => $matItem?->uom ?? '',
                                 'stock'            => $currStock,
-                                'max_allowed'      => $maxRetAllow,
+                                'max_allowed'      => $maxAllowed,
                                 'lot_is_finish'    => (bool) ($grp['lot_is_finish'] ?? false),
                                 'status'           => $grp['status_label'],
                                 'qty_original'     => $grp['qty_original'] ?? null,
@@ -138,11 +145,11 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $first->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num font-bold text-accent">{{ $grp['lot_number'] }}</div>
-                                <div class="mt-1">
+                                <div class="mt-1 flex items-center gap-1 flex-wrap">
                                     @if($bType === 'SINGLE')
                                         <span class="pill pill-neu">SINGLE</span>
                                     @elseif($bType === 'MULTI-INPUT')
@@ -155,17 +162,18 @@
                                 </div>
                             </td>
 
+                            {{-- KOLOM MATERIAL & PENDAMPING --}}
                             <td class="p-0">
                                 <div class="divide-y divide-slate-200">
                                     <div class="subrow justify-between gap-2">
                                         <div class="flex items-center gap-2 min-w-0">
                                             <span class="pill pill-good w-[88px] justify-center flex-none">TRIGGER</span>
                                             <div class="min-w-0 leading-tight">
-                                                <div class="num text-[11px] font-bold text-accent truncate">{{ $matItem->part_no ?: '-' }}</div>
-                                                <div class="text-xs font-semibold text-slate-900 truncate">{{ $matItem->part_name ?? '-' }}</div>
+                                                <div class="num text-[11px] font-bold text-accent truncate">{{ $matItem?->part_no ?: '-' }}</div>
+                                                <div class="text-xs font-semibold text-slate-900 truncate">{{ $matItem?->part_name ?? '-' }}</div>
                                             </div>
                                         </div>
-                                        <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $matItem->uom ?? '' }}</span>
+                                        <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $matItem?->uom ?? '' }}</span>
                                     </div>
 
                                     @foreach($grp['companions'] as $comp)
@@ -183,11 +191,12 @@
                                 </div>
                             </td>
 
+                            {{-- KOLOM QTY RETURN SEJAJAR BARIS DEMI BARIS --}}
                             <td class="p-0 num">
                                 <div class="divide-y divide-slate-200">
                                     <div class="subrow-qty">
                                         <span class="text-[13.5px] font-bold text-emerald-700">+{{ floatval($grp['qty_trigger']) }}</span>
-                                        <span class="text-[11px] text-slate-500">{{ $matItem->uom ?? '' }}</span>
+                                        <span class="text-[11px] text-slate-500">{{ $matItem?->uom ?? '' }}</span>
                                     </div>
                                     @foreach($grp['companions'] as $comp)
                                         <div class="subrow-qty bg-slate-50/60">
@@ -198,6 +207,7 @@
                                 </div>
                             </td>
 
+                            {{-- KOLOM OUTPUT ITEM --}}
                             <td class="p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($grp['outputs'] as $out)
@@ -246,16 +256,16 @@
                     @csrf
                     <div class="dlg-split">
                         <aside class="dlg-side">
-                            <div class="dlg-k">Lot &amp; Material Return</div>
+                            <div class="dlg-k">Lot &amp; Material Trigger</div>
                             <div class="sumc">
                                 <div class="pill pill-info w-fit num" x-text="'LOT: ' + editLot"></div>
                                 <div class="dlg-code num mt-1" x-text="editPartNo"></div>
                                 <div class="dlg-name" x-text="editPartName"></div>
                             </div>
                             <div class="dlg-list">
-                                <div><span>Qty Return Awal</span><b class="num" x-text="editOldQty + ' ' + editUom"></b></div>
+                                <div><span>Qty Return Tercatat</span><b class="num" x-text="editOldQty + ' ' + editUom"></b></div>
                                 <div><span>Qty Return Koreksi</span><b class="num text-accent" x-text="(evalCalc(editNewQty) ?? editOldQty) + ' ' + editUom"></b></div>
-                                <div><span>Batas Maksimal</span><b class="num text-emerald-700" x-text="editMaxAllowed + ' ' + editUom"></b></div>
+                                <div><span>Maks. Return</span><b class="num text-emerald-700" x-text="editMaxAllowed + ' ' + editUom"></b></div>
                             </div>
 
                             <div x-show="editStatus === 'DIKOREKSI'" x-cloak class="sumc text-xs space-y-1">
@@ -286,13 +296,13 @@
 
                             <input type="hidden" :name="'items[' + editId + '][qty_check]'" value="DIKOREKSI">
                             <div>
-                                <label class="lbl" for="mr_actual_qty">Qty Material Return Sebenarnya</label>
+                                <label class="lbl" for="mr_actual_qty">Qty Material Return (Trigger) Sebenarnya</label>
                                 <div class="inp-calc">
                                     <input id="mr_actual_qty" type="text"
                                            :name="'items[' + editId + '][actual_qty]'"
                                            x-model="editNewQty" required
                                            :disabled="editLotIsFinish"
-                                           placeholder="Contoh: 5 atau 2+3"
+                                           placeholder="Contoh: 10 atau 2*5"
                                            class="num w-full h-9 font-semibold">
                                     <span class="inp-calc-ic" title="Mendukung kalkulator (+, -, *, /)">
                                         <x-icon name="calc" />
@@ -313,14 +323,14 @@
                                        :name="'items[' + editId + '][correction_notes]'"
                                        x-model="editNotes"
                                        :disabled="editLotIsFinish"
-                                       placeholder="Contoh: Revisi hasil timbang ulang sisa material retur"
+                                       placeholder="Contoh: Revisi sisa fisik material yang dikembalikan ke gudang"
                                        maxlength="500"
                                        class="w-full h-9 text-xs">
                             </div>
 
                             <div class="alert alert-info text-xs leading-relaxed">
                                 <x-icon name="info" />
-                                <div>Koreksi ini otomatis menyesuaikan stok gudang (Trigger &amp; Pendamping), memperbarui <b>Target Estimasi &amp; WIP</b> di Lot Tracer, dan mencatat jejak audit koreksi.</div>
+                                <div>Koreksi ini otomatis menyesuaikan stok <b>Material Trigger</b>, stok <b>Komponen Pendamping</b> secara proporsional, serta <b>Qty Return, Target Estimasi, &amp; WIP</b> di Lot Tracer dan mencatat jejak audit koreksi.</div>
                             </div>
                         </div>
                     </div>
@@ -335,7 +345,8 @@
     </div>
 
     <script>
-        function matRetPage(initialCount, exportBase) {
+        function matReturnPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -427,13 +438,22 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     if (val > this.editMaxAllowed + 0.0001) {
                         this.editError = 'Qty koreksi melebihi sisa material belum diproduksi (maksimal ' + this.editMaxAllowed + ' ' + this.editUom + ').';
                         return;
                     }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
-                    if (diff < 0 && this.editStock < Math.abs(diff) - 0.0001) {
-                        this.editError = 'Stok gudang (' + this.editStock + ' ' + this.editUom + ') tidak cukup untuk koreksi return.';
+                    const nextStock = Math.round((this.editStock + diff) * 100) / 100;
+                    if (diff < 0 && nextStock < -0.0001) {
+                        this.editError = 'Stok gudang ' + this.editPartName + ' tidak cukup untuk koreksi return (tersedia ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok gudang ' + this.editPartName + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

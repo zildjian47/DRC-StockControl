@@ -1,11 +1,11 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Stock Adjustment"
-                       subtitle="Penyesuaian saldo stok fisik terhadap stok sistem (Stock Opname, Loss, Surplus, Found, & Repair)">
+                       subtitle="Penyesuaian saldo stok fisik gudang (Stock Opname, Loss, Surplus, Found, Repair) beserta jejak audit PPIC">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-stock-adj', 'xlsx')"
-                            title="Export data sesuai filter aktif ke Excel (.xlsx)">
+                            title="Export data Stock Adjustment sesuai filter aktif ke Excel (.xlsx)">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                             <polyline points="7 10 12 15 17 10"/>
@@ -14,7 +14,7 @@
                         <span>Excel</span>
                     </button>
                     <button type="button" class="btn" @click="$dispatch('export-stock-adj', 'pdf')"
-                            title="Cetak Berita Acara Stock Adjustment (PDF) sesuai filter aktif">
+                            title="Export Berita Acara Stock Adjustment sesuai filter aktif ke PDF">
                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                             <polyline points="14 2 14 8 20 8"/>
@@ -39,31 +39,43 @@
     <x-flash />
 
     @php
-        $itemsJs = $items->map(fn ($i) => [
-            'id'    => $i->id,
-            'part'  => ($i->part_no ? $i->part_no . ' — ' : '') . $i->part_name,
-            'type'  => $i->type,
-            'uom'   => $i->uom,
-            'stock' => floatval($i->inventoryStock->current_stock ?? 0),
+        $itemsJs = $items->map(fn ($it) => [
+            'id'           => $it->id,
+            'part_no'      => $it->part_no ?: '-',
+            'part_name'    => $it->part_name,
+            'type'         => $it->type,
+            'uom'          => $it->uom,
+            'company_code' => $it->company?->company_code ?? 'INTERNAL',
+            'stock'        => floatval($it->inventoryStock?->current_stock ?? 0),
         ])->values();
+
+        $reopenAdd = $errors->any() && old('_modal') === 'add';
+        $oldAddPayload = [
+            'item_id'         => $reopenAdd ? (string) old('item_id', '') : '',
+            'adjustment_type' => $reopenAdd ? (string) old('adjustment_type', $types[0] ?? 'STOCK OPNAME') : ($types[0] ?? 'STOCK OPNAME'),
+            'qty_actual'      => $reopenAdd ? (string) old('qty_actual', '') : '',
+            'qty_diff'        => $reopenAdd ? (string) old('qty_diff', '') : '',
+            'input_mode'      => $reopenAdd ? (string) old('input_mode', 'actual') : 'actual',
+            'notes'           => $reopenAdd ? (string) old('notes', '') : '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="stockAdjPage({{ $adjustments->count() }}, {{ Js::from($itemsJs) }}, {{ $errors->any() ? 'true' : 'false' }}, {{ Js::from(route('exports.stock_adjustments')) }})"
+         x-data="stockAdjPage({{ $adjustments->count() }}, {{ Js::from($itemsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.stock_adjustments')) }})"
          @open-add-adj.window="addOpen = true; addError = ''"
          @export-stock-adj.window="exportData($event.detail)"
-         x-init="recalc()"
+         x-init="initOld(); recalc()"
          @table-refreshed.window="recalc()">
 
         <div class="panel-head">
             <div class="panel-title">
-                <span>Riwayat Stock Adjustment</span>
+                <span>Daftar Riwayat Stock Adjustment</span>
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
                 <input type="text" x-model="q" @input="recalc()"
-                       placeholder="Cari Part / Petugas / Catatan..."
+                       placeholder="Cari Part / Catatan / Petugas PPIC..."
                        class="h-8 text-xs px-2.5 w-48">
 
                 <div class="inline-flex items-center gap-1.5">
@@ -103,31 +115,39 @@
                 <thead>
                     <tr>
                         <th class="w-[4%] text-center">No</th>
-                        <th class="w-[12%] col-time">Waktu</th>
-                        <th class="w-[11%]">Petugas</th>
-                        <th class="w-[20%]">Part No &amp; Part Name</th>
+                        <th class="w-[13%] col-time">Tanggal &amp; Waktu</th>
+                        <th class="w-[12%]">Petugas PPIC</th>
+                        <th class="w-[21%]">Part No &amp; Part Name</th>
                         <th class="w-[7%] text-center">Tipe</th>
                         <th class="w-[10%] text-center">Kategori</th>
-                        <th class="num w-[8%]">Qty System</th>
-                        <th class="num w-[8%]">Qty Actual</th>
-                        <th class="num w-[8%]">Qty Diff</th>
-                        <th class="w-[12%]">Catatan</th>
+                        <th class="num w-[7%]">Stock Sistem</th>
+                        <th class="num w-[7%]">Stock Aktual</th>
+                        <th class="num w-[8%]">Selisih (+/-)</th>
+                        <th class="w-[11%]">Catatan</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($adjustments as $idx => $adj)
                         @php
                             $dt       = \Carbon\Carbon::parse($adj->date_time);
-                            $uName    = $adj->user->name ?? 'PPIC';
-                            $partNo   = $adj->item->part_no ?: '-';
-                            $partName = $adj->item->part_name ?? '-';
-                            $itemType = $adj->item->type ?? '-';
-                            $uom      = $adj->item->uom ?? '';
-                            $diff     = floatval($adj->qty_diff);
+                            $uName    = $adj->user?->name ?? 'PPIC';
+                            $uRole    = $adj->user?->role_label ?? 'PPIC';
+                            $partNo   = $adj->item?->part_no ?: '-';
+                            $partName = $adj->item?->part_name ?? '-';
+                            $itemType = $adj->item?->type ?? '-';
+                            $uom      = $adj->item?->uom ?? '';
+                            $compCode = $adj->item?->company?->company_code ?? 'INTERNAL';
                             $tyCls    = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
+                            $diff     = floatval($adj->qty_diff);
+                            $catPill  = match ($adj->adjustment_type) {
+                                'LOSS'                       => 'pill-crit',
+                                'SURPLUS', 'FOUND', 'REPAIR' => 'pill-good',
+                                'STOCK OPNAME'               => 'pill-info',
+                                default                      => 'pill-neu',
+                            };
                         @endphp
                         <tr data-row
-                            data-search="{{ strtolower($partNo . ' ' . $partName . ' ' . $uName . ' ' . ($adj->notes ?? '') . ' ' . $adj->adjustment_type) }}"
+                            data-search="{{ strtolower($partNo . ' ' . $partName . ' ' . $compCode . ' ' . $uName . ' ' . $adj->adjustment_type . ' ' . ($adj->notes ?? '')) }}"
                             data-date="{{ $dt->format('Y-m-d') }}"
                             data-time="{{ $dt->format('H:i') }}"
                             data-adjtype="{{ $adj->adjustment_type }}"
@@ -139,46 +159,47 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $adj->user->role ?? 'PPIC' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num text-xs font-bold text-accent">{{ $partNo }}</div>
                                 <div class="font-semibold text-slate-900">{{ $partName }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $compCode }}</div>
                             </td>
                             <td class="text-center">
                                 <span class="ty {{ $tyCls }}">{{ $itemType }}</span>
                             </td>
                             <td class="text-center">
-                                @if($adj->adjustment_type === 'LOSS')
-                                    <span class="pill pill-crit">LOSS</span>
-                                @elseif(in_array($adj->adjustment_type, ['SURPLUS', 'FOUND', 'REPAIR']))
-                                    <span class="pill pill-good">{{ $adj->adjustment_type }}</span>
-                                @else
-                                    <span class="pill pill-info">STOCK OPNAME</span>
-                                @endif
+                                <span class="pill {{ $catPill }}">{{ $adj->adjustment_type }}</span>
                             </td>
-                            <td class="num text-slate-600">{{ floatval($adj->qty_system) }} <span class="text-[11px] text-slate-400">{{ $uom }}</span></td>
-                            <td class="num font-bold text-slate-900">{{ floatval($adj->qty_actual) }} <span class="text-[11px] font-normal text-slate-500">{{ $uom }}</span></td>
+                            <td class="num text-slate-600 whitespace-nowrap">
+                                {{ floatval($adj->qty_system) }} <span class="text-[11px] text-slate-400">{{ $uom }}</span>
+                            </td>
+                            <td class="num font-semibold text-slate-900 whitespace-nowrap">
+                                {{ floatval($adj->qty_actual) }} <span class="text-[11px] text-slate-500">{{ $uom }}</span>
+                            </td>
                             <td class="num whitespace-nowrap">
-                                <span class="font-bold text-[13.5px] {{ $diff > 0 ? 'text-emerald-700' : ($diff < 0 ? 'text-rose-700' : 'text-slate-700') }}">
+                                <span class="text-[13.5px] font-bold {{ $diff >= 0 ? 'text-emerald-700' : 'text-rose-700' }}">
                                     {{ $diff > 0 ? '+' : '' }}{{ $diff }}
                                 </span>
                                 <span class="text-[11px] text-slate-500">{{ $uom }}</span>
                             </td>
-                            <td class="text-xs text-slate-600">{{ $adj->notes ?: '-' }}</td>
+                            <td class="text-xs text-slate-600 break-words">
+                                {{ $adj->notes ?: '-' }}
+                            </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10"><div class="empty">Belum ada data Stock Adjustment.</div></td></tr>
+                        <tr><td colspan="10"><div class="empty">Belum ada data transaksi Stock Adjustment.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
         </div>
 
-        {{-- POP-UP MODAL INPUT STOCK ADJUSTMENT (dua panel, panel kiri abu) --}}
+        {{-- POP-UP MODAL INPUT STOCK ADJUSTMENT (2 Panel Abu) --}}
         <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="addOpen = false" @keydown.escape.window="addOpen = false">
-            <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Input Stock Adjustment Baru">
+            <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Input Stock Adjustment">
                 <div class="panel-head">
-                    <h3 class="panel-title">Input Stock Adjustment Baru</h3>
+                    <h3 class="panel-title">Input Stock Adjustment</h3>
                     <button type="button" class="act-btn" @click="addOpen = false" aria-label="Tutup">
                         <x-icon name="x" />
                     </button>
@@ -188,31 +209,35 @@
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
+                    <input type="hidden" name="_modal" value="add">
                     <input type="hidden" name="input_mode" :value="inputMode">
+
                     <div class="dlg-split">
                         <aside class="dlg-side hide-sm">
-                            <div class="dlg-k">Ringkasan Koreksi</div>
+                            <div class="dlg-k">Pratinjau Penyesuaian</div>
                             <template x-if="selectedItem">
                                 <div class="sumc">
-                                    <div class="dlg-name" x-text="selectedItem.part"></div>
+                                    <div class="dlg-code num" x-text="selectedItem.part_no"></div>
+                                    <div class="dlg-name" x-text="selectedItem.part_name"></div>
                                     <div class="flex items-center gap-2 mt-1">
                                         <span class="ty" :class="'ty-' + (selectedItem.type === 'FG/KOMPONEN' ? 'FGK' : selectedItem.type)" x-text="selectedItem.type"></span>
-                                        <span class="num text-xs font-semibold text-slate-600" x-text="selectedItem.uom"></span>
+                                        <span class="text-xs font-semibold text-slate-500" x-text="selectedItem.company_code"></span>
                                     </div>
                                 </div>
                             </template>
                             <template x-if="!selectedItem">
-                                <p class="hint">Pilih item untuk melihat selisih stok sistem dan stok fisik.</p>
+                                <p class="hint">Pilih Master Item aktif untuk melihat saldo stok sistem dan simulasi selisih.</p>
                             </template>
-                            <div class="dlg-list">
-                                <div><span>Stok Sistem</span><b class="num" x-text="qtySystem + ' ' + (selectedItem?.uom || '')"></b></div>
-                                <div><span>Qty Actual</span><b class="num" x-text="resultActual + ' ' + (selectedItem?.uom || '')"></b></div>
-                            </div>
-                            <div>
-                                <div class="dlg-k">Selisih (Qty Diff)</div>
-                                <div class="num" style="font-size: 28px; font-weight: 700; line-height: 1.1; margin-top: 4px;"
-                                     :style="resultDiff > 0 ? 'color: var(--good)' : (resultDiff < 0 ? 'color: var(--crit)' : 'color: var(--ink)')"
-                                     x-text="(resultDiff > 0 ? '+' : '') + resultDiff + ' ' + (selectedItem?.uom || '')"></div>
+
+                            <div class="dlg-list" x-show="selectedItem">
+                                <div><span>Stock Sistem</span><b class="num" x-text="qtySystem + ' ' + (selectedItem?.uom || '')"></b></div>
+                                <div><span>Stock Aktual</span><b class="num text-slate-900" x-text="resultActual + ' ' + (selectedItem?.uom || '')"></b></div>
+                                <div>
+                                    <span>Selisih (+/-)</span>
+                                    <b class="num"
+                                       :class="resultDiff > 0 ? 'text-emerald-700' : (resultDiff < 0 ? 'text-rose-700' : 'text-slate-700')"
+                                       x-text="(resultDiff > 0 ? '+' : '') + resultDiff + ' ' + (selectedItem?.uom || '')"></b>
+                                </div>
                             </div>
                         </aside>
 
@@ -223,12 +248,12 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="adj_item">Pilih Item</label>
-                                <select id="adj_item" name="item_id" x-model="selectedItemId" @change="onSelectItem()" required class="w-full h-9 text-xs">
+                                <label class="lbl" for="adj_item_id">Pilih Item (Master Item Aktif)</label>
+                                <select id="adj_item_id" name="item_id" x-model="selectedItemId" @change="onItemChange()" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     @foreach($items as $it)
                                         <option value="{{ $it->id }}">
-                                            {{ ($it->part_no ? $it->part_no . ' — ' : '') . $it->part_name }} (Stok: {{ floatval($it->inventoryStock->current_stock ?? 0) }} {{ $it->uom }})
+                                            {{ $it->part_no ? $it->part_no . ' — ' : '' }}{{ $it->part_name }} [{{ $it->type }} · Stok: {{ floatval($it->inventoryStock?->current_stock ?? 0) }} {{ $it->uom }}]
                                         </option>
                                     @endforeach
                                 </select>
@@ -251,8 +276,9 @@
                                     <label class="lbl" for="adj_actual">Qty Actual / Fisik</label>
                                     <div class="inp-calc">
                                         <input id="adj_actual" type="text" name="qty_actual" x-model="rawActual" @input="onInputActual()"
-                                               placeholder="Contoh: 120 atau 3*40" class="num w-full h-9 font-semibold">
-                                        <span class="inp-calc-ic" title="Mendukung perhitungan kalkulator (+, -, *, /)">
+                                               placeholder="Contoh: 120 atau 3*40"
+                                               class="num w-full h-9 font-semibold">
+                                        <span class="inp-calc-ic" title="Mendukung kalkulator (+, -, *, /)">
                                             <x-icon name="calc" />
                                         </span>
                                     </div>
@@ -264,12 +290,14 @@
                                         <span>Format perhitungan tidak valid</span>
                                     </div>
                                 </div>
+
                                 <div>
                                     <label class="lbl" for="adj_diff">Qty Diff / Selisih (+/-)</label>
                                     <div class="inp-calc">
                                         <input id="adj_diff" type="text" name="qty_diff" x-model="rawDiff" @input="onInputDiff()"
-                                               placeholder="Contoh: -5 atau +10" class="num w-full h-9 font-semibold">
-                                        <span class="inp-calc-ic" title="Mendukung perhitungan kalkulator (+, -, *, /)">
+                                               placeholder="Contoh: -5 atau +10"
+                                               class="num w-full h-9 font-semibold">
+                                        <span class="inp-calc-ic" title="Mendukung kalkulator (+, -, *, /)">
                                             <x-icon name="calc" />
                                         </span>
                                     </div>
@@ -284,8 +312,16 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="adj_notes">Catatan / Keterangan (Opsional)</label>
-                                <input id="adj_notes" type="text" name="notes" placeholder="Contoh: Koreksi hasil stock opname bulanan" class="w-full h-9 text-xs">
+                                <label class="lbl" for="adj_notes">Catatan / Keterangan <span style="font-weight:400;color:var(--mut)">(Opsional)</span></label>
+                                <input id="adj_notes" type="text" name="notes" x-model="notes"
+                                       placeholder="Contoh: Hasil stok opname bulanan gudang"
+                                       maxlength="500"
+                                       class="w-full h-9 text-xs">
+                            </div>
+
+                            <div class="alert alert-info text-xs leading-relaxed">
+                                <x-icon name="info" />
+                                <div>Menyimpan penyesuaian akan langsung memperbarui <b>Current Stock</b> dan status ketersediaan item secara real-time.</div>
                             </div>
                         </div>
                     </div>
@@ -300,7 +336,8 @@
     </div>
 
     <script>
-        function stockAdjPage(initialCount, itemsList, openInitially, exportBase) {
+        function stockAdjPage(initialCount, itemsList, openInitially, oldAdd, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -310,15 +347,16 @@
                 fAdjType: '',
                 exportBase: exportBase,
                 visibleCount: initialCount,
-                itemsList: itemsList,
+                itemsList: itemsList || [],
                 addOpen: openInitially,
                 addError: '',
-                selectedItemId: '',
-                adjType: 'STOCK OPNAME',
+                selectedItemId: (oldAdd && oldAdd.item_id) ? String(oldAdd.item_id) : '',
+                adjType: (oldAdd && oldAdd.adjustment_type) ? oldAdd.adjustment_type : 'STOCK OPNAME',
                 qtySystem: 0,
-                rawActual: '',
-                rawDiff: '',
-                inputMode: 'actual',
+                rawActual: (oldAdd && oldAdd.qty_actual !== undefined) ? String(oldAdd.qty_actual) : '',
+                rawDiff: (oldAdd && oldAdd.qty_diff !== undefined) ? String(oldAdd.qty_diff) : '',
+                inputMode: (oldAdd && oldAdd.input_mode) ? oldAdd.input_mode : 'actual',
+                notes: (oldAdd && oldAdd.notes) ? String(oldAdd.notes) : '',
 
                 exportData(format) {
                     const params = new URLSearchParams();
@@ -334,18 +372,37 @@
                 get selectedItem() {
                     return this.itemsList.find(x => String(x.id) === String(this.selectedItemId)) || null;
                 },
-                get resultActual() {
-                    const a = this.evalCalc(this.rawActual);
-                    return a === null ? this.qtySystem : a;
+                initOld() {
+                    if (this.selectedItem) {
+                        this.qtySystem = Number(this.selectedItem.stock) || 0;
+                    }
                 },
-                get resultDiff() {
-                    const d = this.evalCalc(this.rawDiff);
-                    return d === null ? 0 : d;
+                onItemChange() {
+                    if (this.selectedItem) {
+                        this.qtySystem = Number(this.selectedItem.stock) || 0;
+                        this.rawActual = String(this.qtySystem);
+                        this.rawDiff = '0';
+                        this.inputMode = 'actual';
+                    } else {
+                        this.qtySystem = 0;
+                        this.rawActual = '';
+                        this.rawDiff = '';
+                    }
                 },
                 evalCalc(raw) {
                     if (raw === null || raw === undefined) return null;
                     const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9.+\-*\/()]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
+                    if (
+                        !expr
+                        || !/^[0-9.+\-*\/()]+$/.test(expr)
+                        || /[+\-*\/]{2,}/.test(expr)
+                        || /\(\)/.test(expr)
+                        || /\d\(|\)\d|\)\(/.test(expr)
+                        || /^[*\/]|[+\-*\/]$/.test(expr)
+                        || /\([*\/]|[+\-*\/]\)/.test(expr)
+                    ) {
+                        return null;
+                    }
                     try {
                         const r = Function('return (' + expr + ')')();
                         return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
@@ -353,14 +410,13 @@
                         return null;
                     }
                 },
-                onSelectItem() {
-                    const it = this.selectedItem;
-                    this.qtySystem = it ? it.stock : 0;
-                    if (this.inputMode === 'diff' && this.rawDiff !== '') {
-                        this.onInputDiff();
-                    } else if (this.rawActual !== '') {
-                        this.onInputActual();
-                    }
+                get resultActual() {
+                    const a = this.evalCalc(this.rawActual);
+                    return a === null ? this.qtySystem : a;
+                },
+                get resultDiff() {
+                    const d = this.evalCalc(this.rawDiff);
+                    return d === null ? 0 : d;
                 },
                 onInputActual() {
                     this.inputMode = 'actual';
@@ -385,7 +441,7 @@
                         return;
                     }
                     if (!this.adjType) {
-                        this.addError = 'Kategori Adjustment wajib dipilih.';
+                        this.addError = 'Kategori adjustment wajib dipilih.';
                         return;
                     }
 
@@ -424,17 +480,18 @@
                         this.addError = 'Qty Actual tidak boleh minus.';
                         return;
                     }
-
+                    if (qtyActual > MAX_QTY || Math.abs(qtyDiff) > MAX_QTY) {
+                        this.addError = 'Nilai Qty Adjustment melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     if (this.adjType === 'LOSS' && qtyActual >= this.qtySystem) {
-                        this.addError = 'Kategori LOSS: Qty Actual (' + qtyActual + ') harus lebih kecil dari Qty System (' + this.qtySystem + ').';
+                        this.addError = 'Kategori LOSS: Qty Actual harus lebih kecil dari Qty System (' + this.qtySystem + ').';
                         return;
                     }
-
                     if (['SURPLUS', 'FOUND', 'REPAIR'].includes(this.adjType) && qtyActual <= this.qtySystem) {
-                        this.addError = 'Kategori ' + this.adjType + ': Qty Actual (' + qtyActual + ') harus lebih besar dari Qty System (' + this.qtySystem + ').';
+                        this.addError = 'Kategori ' + this.adjType + ': Qty Actual harus lebih besar dari Qty System (' + this.qtySystem + ').';
                         return;
                     }
-
                     if (this.adjType === 'STOCK OPNAME' && Math.abs(qtyDiff) < 0.0001) {
                         this.addError = 'Tidak ada perubahan stok (selisih 0).';
                         return;

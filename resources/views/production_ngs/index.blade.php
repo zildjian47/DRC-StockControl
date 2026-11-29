@@ -42,19 +42,21 @@
         $lotsJs = $activeLots->map(fn ($lt) => [
             'id'        => $lt->id,
             'lot_no'    => $lt->lot_number,
-            'part_no'   => $lt->targetItem->part_no ?: '-',
-            'part_name' => $lt->targetItem->part_name ?? '-',
-            'type'      => $lt->targetItem->type ?? 'FG',
-            'uom'       => $lt->targetItem->uom ?? 'PCS',
+            'part_no'   => $lt->targetItem?->part_no ?: '-',
+            'part_name' => $lt->targetItem?->part_name ?? '-',
+            'type'      => $lt->targetItem?->type ?? 'FG',
+            'uom'       => $lt->targetItem?->uom ?? 'PCS',
             'act_prod'  => floatval($lt->actual_qty_prod),
             'qty_ng'    => floatval($lt->qty_ng),
             'act_fg'    => floatval($lt->act_fg),
             'stock'     => floatval($lt->targetItem?->inventoryStock?->current_stock ?? 0),
         ])->values();
+
+        $reopenAdd = $errors->any() && old('_modal') === 'add';
     @endphp
 
     <div class="panel"
-         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($reasons[0] ?? 'MATERIAL') }}, {{ $errors->any() ? 'true' : 'false' }}, {{ Js::from(route('exports.production_ngs')) }})"
+         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($reasons[0] ?? 'MATERIAL') }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from(route('exports.production_ngs')) }})"
          @open-add-ng.window="addOpen = true; addError = ''"
          @export-prod-ng.window="exportData($event.detail)"
          x-init="recalc()"
@@ -130,11 +132,12 @@
                         @php
                             $dt            = \Carbon\Carbon::parse($ng->date_time);
                             $statusText    = $ng->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT';
-                            $uName         = $ng->user->name ?? 'QC';
-                            $partNo        = $ng->item->part_no ?: '-';
-                            $partName      = $ng->item->part_name ?? '-';
-                            $itemType      = $ng->item->type ?? '-';
-                            $uom           = $ng->item->uom ?? 'PCS';
+                            $uName         = $ng->user?->name ?? 'QC';
+                            $uRole         = $ng->user?->role_label ?? 'PPIC';
+                            $partNo        = $ng->item?->part_no ?: '-';
+                            $partName      = $ng->item?->part_name ?? '-';
+                            $itemType      = $ng->item?->type ?? '-';
+                            $uom           = $ng->item?->uom ?? 'PCS';
                             $tyCls         = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock     = floatval($stockMap[$ng->item_id] ?? 0);
                             $lotRow        = $lotMap[$ng->lot_number . '|' . $ng->item_id] ?? null;
@@ -157,7 +160,7 @@
                                 'lot_is_finish'    => $lotIsFinish,
                                 'status'           => $statusText,
                                 'qty_original'     => $ng->qty_original !== null ? floatval($ng->qty_original) : null,
-                                'corrected_by'     => $ng->correctedBy->name ?? null,
+                                'corrected_by'     => $ng->correctedBy?->name ?? null,
                                 'corrected_at_fmt' => $ng->corrected_at ? \Carbon\Carbon::parse($ng->corrected_at)->format('d M Y, H:i') : null,
                                 'correction_notes' => $ng->correction_notes ?: null,
                             ];
@@ -176,7 +179,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $ng->user->role ?? 'PPIC' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td class="text-center num font-bold text-accent">{{ $ng->lot_number }}</td>
                             <td>
@@ -228,6 +231,7 @@
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
+                    <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
                         <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Ringkasan Lot Aktif</div>
@@ -264,7 +268,7 @@
                                     <option value="">-- Pilih Nomor Lot --</option>
                                     @foreach($activeLots as $lt)
                                         <option value="{{ $lt->id }}">
-                                            {{ $lt->lot_number }} — {{ $lt->targetItem->part_name ?? '-' }} (Act FG: {{ floatval($lt->act_fg) }} {{ $lt->targetItem->uom ?? 'PCS' }})
+                                            {{ $lt->lot_number }} — {{ $lt->targetItem?->part_name ?? '-' }} (Act FG: {{ floatval($lt->act_fg) }} {{ $lt->targetItem?->uom ?? 'PCS' }})
                                         </option>
                                     @endforeach
                                 </select>
@@ -439,6 +443,7 @@
 
     <script>
         function prodNgPage(initialCount, lotsList, defaultReason, openInitially, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -542,6 +547,10 @@
                         this.addError = 'Qty NG harus lebih dari 0.';
                         return;
                     }
+                    if (qty > MAX_QTY) {
+                        this.addError = 'Qty NG melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     if (qty > this.selectedLot.act_fg + 0.0001) {
                         this.addError = 'Qty NG (' + qty + ') melebihi saldo Act FG pada Lot ' + this.selectedLot.lot_no + ' (maksimal ' + this.selectedLot.act_fg + ' ' + this.selectedLot.uom + ').';
                         return;
@@ -575,13 +584,22 @@
                         this.editError = 'Qty NG koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty NG koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     if (val > this.maxAllowedEditNg + 0.0001) {
                         this.editError = 'Qty NG melebihi saldo Act FG pada Lot ' + this.editData.lot + ' (maksimal ' + this.maxAllowedEditNg + ' ' + this.editData.uom + ').';
                         return;
                     }
                     const diff = Math.round((val - this.editData.qty) * 100) / 100;
+                    const nextStock = Math.round((this.editData.stock - diff) * 100) / 100;
                     if (diff > 0 && diff > this.editData.stock + 0.0001) {
                         this.editError = 'Stok gudang ' + this.editData.part_name + ' tidak cukup untuk kenaikan Qty NG (tersedia ' + this.editData.stock + ' ' + this.editData.uom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok gudang ' + this.editData.part_name + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

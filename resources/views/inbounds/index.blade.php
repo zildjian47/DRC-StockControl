@@ -99,12 +99,13 @@
                         @php
                             $dt         = \Carbon\Carbon::parse($inb->date_time);
                             $statusText = $inb->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT';
-                            $uName      = $inb->user->name ?? 'Operator';
-                            $partNo     = $inb->item->part_no ?: '-';
-                            $partName   = $inb->item->part_name ?? '-';
-                            $itemType   = $inb->item->type ?? '-';
-                            $uom        = $inb->item->uom ?? '';
-                            $compCode   = $inb->item->company->company_code ?? '-';
+                            $uName      = $inb->user?->name ?? 'Operator';
+                            $uRole      = $inb->user?->role_label ?? 'Staff';
+                            $partNo     = $inb->item?->part_no ?: '-';
+                            $partName   = $inb->item?->part_name ?? '-';
+                            $itemType   = $inb->item?->type ?? '-';
+                            $uom        = $inb->item?->uom ?? '';
+                            $compCode   = $inb->item?->company?->company_code ?? '-';
                             $tyCls      = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock  = floatval($stockMap[$inb->item_id] ?? 0);
 
@@ -118,7 +119,7 @@
                                 'stock'            => $currStock,
                                 'status'           => $statusText,
                                 'qty_original'     => $inb->qty_original !== null ? floatval($inb->qty_original) : null,
-                                'corrected_by'     => $inb->correctedBy->name ?? null,
+                                'corrected_by'     => $inb->correctedBy?->name ?? null,
                                 'corrected_at_fmt' => $inb->corrected_at ? \Carbon\Carbon::parse($inb->corrected_at)->format('d M Y, H:i') : null,
                                 'correction_notes' => $inb->correction_notes ?: null,
                             ];
@@ -137,7 +138,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $inb->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num text-xs font-bold text-accent">{{ $partNo }}</div>
@@ -275,6 +276,7 @@
 
     <script>
         function inboundPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -358,9 +360,18 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
-                    if (this.editStock + diff < -0.0001) {
+                    const nextStock = Math.round((this.editStock + diff) * 100) / 100;
+                    if (nextStock < -0.0001) {
                         this.editError = 'Stok ' + this.editPartName + ' tidak boleh minus akibat koreksi (stok saat ini: ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok ' + this.editPartName + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

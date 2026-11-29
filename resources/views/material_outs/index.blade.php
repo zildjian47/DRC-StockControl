@@ -103,17 +103,18 @@
                             $dt          = \Carbon\Carbon::parse($first->date_time);
                             $bType       = $grp['bom_type'];
                             $matItem     = $first->materialItem;
-                            $uName       = $first->user->name ?? 'Operator';
+                            $uName       = $first->user?->name ?? 'Operator';
+                            $uRole       = $first->user?->role_label ?? 'Staff';
                             $currStock   = floatval($stockMap[$first->material_item_id] ?? 0);
                             $minRequired = floatval($minRequiredMap[$grp['lot_number'] . '|' . $first->material_item_id] ?? 0);
 
                             $editPayload = [
                                 'id'               => $first->id,
                                 'lot'              => $grp['lot_number'],
-                                'part_no'          => $matItem->part_no ?: '-',
-                                'part_name'        => $matItem->part_name ?? '-',
+                                'part_no'          => $matItem?->part_no ?: '-',
+                                'part_name'        => $matItem?->part_name ?? '-',
                                 'qty'              => floatval($grp['qty_trigger']),
-                                'uom'              => $matItem->uom ?? '',
+                                'uom'              => $matItem?->uom ?? '',
                                 'stock'            => $currStock,
                                 'min_required'     => $minRequired,
                                 'lot_is_finish'    => (bool) ($grp['lot_is_finish'] ?? false),
@@ -138,7 +139,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $first->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num font-bold text-accent">{{ $grp['lot_number'] }}</div>
@@ -162,11 +163,11 @@
                                         <div class="flex items-center gap-2 min-w-0">
                                             <span class="pill pill-good w-[88px] justify-center flex-none">TRIGGER</span>
                                             <div class="min-w-0 leading-tight">
-                                                <div class="num text-[11px] font-bold text-accent truncate">{{ $matItem->part_no ?: '-' }}</div>
-                                                <div class="text-xs font-semibold text-slate-900 truncate">{{ $matItem->part_name ?? '-' }}</div>
+                                                <div class="num text-[11px] font-bold text-accent truncate">{{ $matItem?->part_no ?: '-' }}</div>
+                                                <div class="text-xs font-semibold text-slate-900 truncate">{{ $matItem?->part_name ?? '-' }}</div>
                                             </div>
                                         </div>
-                                        <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $matItem->uom ?? '' }}</span>
+                                        <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $matItem?->uom ?? '' }}</span>
                                     </div>
 
                                     @foreach($grp['companions'] as $comp)
@@ -189,7 +190,7 @@
                                 <div class="divide-y divide-slate-200">
                                     <div class="subrow-qty">
                                         <span class="text-[13.5px] font-bold text-rose-700">-{{ floatval($grp['qty_trigger']) }}</span>
-                                        <span class="text-[11px] text-slate-500">{{ $matItem->uom ?? '' }}</span>
+                                        <span class="text-[11px] text-slate-500">{{ $matItem?->uom ?? '' }}</span>
                                     </div>
                                     @foreach($grp['companions'] as $comp)
                                         <div class="subrow-qty bg-slate-50/60">
@@ -338,6 +339,7 @@
 
     <script>
         function matOutPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -429,13 +431,22 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
+                    const nextStock = Math.round((this.editStock - diff) * 100) / 100;
                     if (diff < 0 && val < this.editMinRequired - 0.0001) {
                         this.editError = 'Qty koreksi tidak boleh lebih kecil dari total material yang sudah diretur dan terpakai produksi (minimal ' + this.editMinRequired + ' ' + this.editUom + ').';
                         return;
                     }
                     if (diff > 0 && diff > this.editStock + 0.0001) {
                         this.editError = 'Stok Material Trigger (' + this.editPartName + ') tidak cukup untuk koreksi (tersedia ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok Material Trigger (' + this.editPartName + ') melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

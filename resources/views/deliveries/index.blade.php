@@ -99,13 +99,14 @@
                         @php
                             $dt         = \Carbon\Carbon::parse($del->date_time);
                             $statusText = $del->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT';
-                            $uName      = $del->user->name ?? 'Operator';
-                            $partNo     = $del->item->part_no ?: '-';
-                            $partName   = $del->item->part_name ?? '-';
-                            $itemType   = $del->item->type ?? '-';
-                            $uom        = $del->item->uom ?? '';
-                            $compCode   = $del->item->company->company_code ?? '-';
-                            $compType   = $del->item->company->type_company ?? 'CUSTOMER';
+                            $uName      = $del->user?->name ?? 'Operator';
+                            $uRole      = $del->user?->role_label ?? 'Staff';
+                            $partNo     = $del->item?->part_no ?: '-';
+                            $partName   = $del->item?->part_name ?? '-';
+                            $itemType   = $del->item?->type ?? '-';
+                            $uom        = $del->item?->uom ?? '';
+                            $compCode   = $del->item?->company?->company_code ?? '-';
+                            $compType   = $del->item?->company?->type_company ?? 'CUSTOMER';
                             $tyCls      = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock  = floatval($stockMap[$del->item_id] ?? 0);
 
@@ -119,7 +120,7 @@
                                 'stock'            => $currStock,
                                 'status'           => $statusText,
                                 'qty_original'     => $del->qty_original !== null ? floatval($del->qty_original) : null,
-                                'corrected_by'     => $del->correctedBy->name ?? null,
+                                'corrected_by'     => $del->correctedBy?->name ?? null,
                                 'corrected_at_fmt' => $del->corrected_at ? \Carbon\Carbon::parse($del->corrected_at)->format('d M Y, H:i') : null,
                                 'correction_notes' => $del->correction_notes ?: null,
                             ];
@@ -138,7 +139,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $del->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="num text-xs font-bold text-accent">{{ $partNo }}</div>
@@ -282,6 +283,7 @@
 
     <script>
         function deliveryPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -365,9 +367,18 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
+                    const nextStock = Math.round((this.editStock - diff) * 100) / 100;
                     if (diff > 0 && diff > this.editStock + 0.0001) {
                         this.editError = 'Stok ' + this.editPartName + ' tidak cukup untuk koreksi (tersedia ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok ' + this.editPartName + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();

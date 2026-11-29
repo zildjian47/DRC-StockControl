@@ -50,13 +50,23 @@
             'type'       => $i->type,
             'label'      => ($i->part_no ? $i->part_no . ' — ' : '') . $i->part_name . ' [' . $i->type . ']',
         ])->values();
+
+        $todayStr      = now()->toDateString();
+        $defaultReason = $reasons[0] ?? 'MATERIAL';
+        $reopenAdd     = $errors->any() && old('_modal') === 'add';
+        $oldAddPayload = [
+            'incident_date'  => $reopenAdd ? (string) old('incident_date', $todayStr) : $todayStr,
+            'company_id'     => $reopenAdd ? (string) old('company_id', '') : '',
+            'item_id'        => $reopenAdd ? (string) old('item_id', '') : '',
+            'problem_reason' => $reopenAdd ? (string) old('problem_reason', $defaultReason) : $defaultReason,
+        ];
     @endphp
 
     <div class="panel"
-         x-data="delayPage({{ $delays->count() }}, {{ Js::from($companiesJs) }}, {{ Js::from($itemsJs) }}, '{{ now()->toDateString() }}', {{ Js::from($reasons[0] ?? 'MATERIAL') }}, {{ $errors->any() ? 'true' : 'false' }}, {{ Js::from(route('exports.problem_delays')) }})"
+         x-data="delayPage({{ $delays->count() }}, {{ Js::from($companiesJs) }}, {{ Js::from($itemsJs) }}, '{{ $todayStr }}', {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.problem_delays')) }})"
          @open-add-delay.window="addOpen = true; addError = ''"
          @export-delays.window="exportData($event.detail)"
-         x-init="recalc()"
+         x-init="initOld(); recalc()"
          @table-refreshed.window="recalc()">
 
         <div class="panel-head">
@@ -122,13 +132,14 @@
                         @php
                             $incDt    = $d->incident_date ? \Carbon\Carbon::parse($d->incident_date) : \Carbon\Carbon::parse($d->date_time);
                             $recDt    = \Carbon\Carbon::parse($d->date_time);
-                            $uName    = $d->user->name ?? 'PPIC';
-                            $compCode = $d->company->company_code ?? '-';
-                            $compName = $d->company->company_name ?? '-';
-                            $compType = $d->company->type_company ?? 'CUSTOMER';
-                            $partNo   = $d->item->part_no ?: '-';
-                            $partName = $d->item->part_name ?? '-';
-                            $itemType = $d->item->type ?? '-';
+                            $uName    = $d->user?->name ?? 'PPIC';
+                            $uRole    = $d->user?->role_label ?? 'PPIC';
+                            $compCode = $d->company?->company_code ?? '-';
+                            $compName = $d->company?->company_name ?? '-';
+                            $compType = $d->company?->type_company ?? 'CUSTOMER';
+                            $partNo   = $d->item?->part_no ?: '-';
+                            $partName = $d->item?->part_name ?? '-';
+                            $itemType = $d->item?->type ?? '-';
                             $tyCls    = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
 
                             $editPayload = [
@@ -155,7 +166,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $d->user->role ?? 'PPIC' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td>
                                 <div class="flex items-center gap-1.5">
@@ -218,6 +229,7 @@
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
+                    <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
                         <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau Log Delay</div>
@@ -265,7 +277,7 @@
                                 <select id="delay_item" name="item_id" x-model="selectedItemId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     <template x-for="it in availableItems" :key="it.id">
-                                        <option :value="String(it.id)" x-text="it.label"></option>
+                                        <option :value="String(it.id)" :selected="String(it.id) === String(selectedItemId)" x-text="it.label"></option>
                                     </template>
                                 </select>
                             </div>
@@ -383,7 +395,7 @@
     </div>
 
     <script>
-        function delayPage(initialCount, companiesList, itemsList, todayStr, defaultReason, openInitially, exportBase) {
+        function delayPage(initialCount, companiesList, itemsList, todayStr, defaultReason, openInitially, oldAdd, exportBase) {
             return {
                 q: '',
                 startDate: '',
@@ -397,10 +409,10 @@
                 itemsList: itemsList,
                 addOpen: openInitially,
                 addError: '',
-                incidentDate: todayStr,
-                selectedCompanyId: '',
-                selectedItemId: '',
-                selectedReason: defaultReason || 'MATERIAL',
+                incidentDate: (oldAdd && oldAdd.incident_date) ? oldAdd.incident_date : todayStr,
+                selectedCompanyId: (oldAdd && oldAdd.company_id) ? String(oldAdd.company_id) : '',
+                selectedItemId: (oldAdd && oldAdd.item_id) ? String(oldAdd.item_id) : '',
+                selectedReason: (oldAdd && oldAdd.problem_reason) ? oldAdd.problem_reason : (defaultReason || 'MATERIAL'),
 
                 editOpen: false,
                 editError: '',
@@ -410,9 +422,17 @@
                 editItemId: '',
                 editReason: defaultReason || 'MATERIAL',
 
+                initOld() {
+                    if (oldAdd && oldAdd.item_id) {
+                        this.$nextTick(() => {
+                            this.selectedItemId = String(oldAdd.item_id);
+                        });
+                    }
+                },
                 exportData(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
+                    params.set('source', 'problem_delays');
                     if (this.q.trim()) params.set('q', this.q.trim());
                     if (this.startDate) params.set('start_date', this.startDate);
                     if (this.endDate) params.set('end_date', this.endDate);

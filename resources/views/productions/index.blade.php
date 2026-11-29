@@ -99,11 +99,12 @@
                         @php
                             $dt            = \Carbon\Carbon::parse($prod->date_time);
                             $statusText    = $prod->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT';
-                            $uName         = $prod->user->name ?? 'Operator';
-                            $partNo        = $prod->item->part_no ?: '-';
-                            $partName      = $prod->item->part_name ?? '-';
-                            $itemType      = $prod->item->type ?? '-';
-                            $uom           = $prod->item->uom ?? '';
+                            $uName         = $prod->user?->name ?? 'Operator';
+                            $uRole         = $prod->user?->role_label ?? 'Staff';
+                            $partNo        = $prod->item?->part_no ?: '-';
+                            $partName      = $prod->item?->part_name ?? '-';
+                            $itemType      = $prod->item?->type ?? '-';
+                            $uom           = $prod->item?->uom ?? '';
                             $tyCls         = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock     = floatval($stockMap[$prod->item_id] ?? 0);
                             $lotRow        = $lotMap[$prod->lot_number . '|' . $prod->item_id] ?? null;
@@ -125,7 +126,7 @@
                                 'lot_is_finish'    => $lotIsFinish,
                                 'status'           => $statusText,
                                 'qty_original'     => $prod->qty_original !== null ? floatval($prod->qty_original) : null,
-                                'corrected_by'     => $prod->correctedBy->name ?? null,
+                                'corrected_by'     => $prod->correctedBy?->name ?? null,
                                 'corrected_at_fmt' => $prod->corrected_at ? \Carbon\Carbon::parse($prod->corrected_at)->format('d M Y, H:i') : null,
                                 'correction_notes' => $prod->correction_notes ?: null,
                             ];
@@ -144,7 +145,7 @@
                             </td>
                             <td>
                                 <div class="font-semibold text-slate-900">{{ $uName }}</div>
-                                <div class="text-[11px] text-slate-500">{{ $prod->user->role ?? 'STAFF' }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $uRole }}</div>
                             </td>
                             <td class="text-center num font-bold text-accent">{{ $prod->lot_number }}</td>
                             <td>
@@ -287,6 +288,7 @@
 
     <script>
         function productionPage(initialCount, exportBase) {
+            const MAX_QTY = 99999999.99;
             return {
                 q: '',
                 startDate: '',
@@ -382,13 +384,27 @@
                         this.editError = 'Qty koreksi harus lebih dari 0.';
                         return;
                     }
+                    if (val > MAX_QTY) {
+                        this.editError = 'Qty koreksi melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
                     const diff = Math.round((val - this.editOldQty) * 100) / 100;
-                    if (this.editLotActual + diff < this.editLotNg - 0.0001) {
+                    const nextLotActual = Math.round((this.editLotActual + diff) * 100) / 100;
+                    const nextStock = Math.round((this.editStock + diff) * 100) / 100;
+                    if (nextLotActual < this.editLotNg - 0.0001) {
                         this.editError = 'Qty koreksi Lot ' + this.editLot + ' tidak boleh lebih kecil dari Qty NG (' + this.editLotNg + ' ' + this.editUom + ').';
                         return;
                     }
-                    if (this.editStock + diff < -0.0001) {
+                    if (nextLotActual > MAX_QTY) {
+                        this.editError = 'Akumulasi hasil produksi Lot ' + this.editLot + ' melebihi batas maksimal 99.999.999,99.';
+                        return;
+                    }
+                    if (nextStock < -0.0001) {
                         this.editError = 'Stok ' + this.editPartName + ' tidak boleh minus akibat koreksi (stok saat ini: ' + this.editStock + ' ' + this.editUom + ').';
+                        return;
+                    }
+                    if (nextStock > MAX_QTY) {
+                        this.editError = 'Stok ' + this.editPartName + ' melebihi batas maksimal 99.999.999,99.';
                         return;
                     }
                     formEl.submit();
