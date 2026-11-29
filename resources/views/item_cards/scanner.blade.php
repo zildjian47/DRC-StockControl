@@ -1,11 +1,11 @@
-<x-scanner-layout :backUrl="route('scanner.portal')">
+<x-scanner-layout :backUrl="route('inventory_stocks.index')">
     <x-slot name="header">Cek Info Stok</x-slot>
 
     <div x-data="itemInfoScanner({{ Js::from(route('item_cards.lookup')) }})"
          x-init="initScanner()"
          class="space-y-3.5">
 
-        {{-- KARTU KAMERA SCAN QR --}}
+        {{-- KARTU KAMERA SCAN QR (WAJIB KAMERA UNTUK PPIC & STAFF) --}}
         <section class="panel">
             <div class="panel-head">
                 <div class="panel-title">Scan QR Rak atau Label Part</div>
@@ -42,35 +42,13 @@
                         Matikan Kamera
                     </button>
                 </div>
-            </div>
-        </section>
-
-        {{-- INPUT MANUAL KODE / PART NO / PART NAME --}}
-        <section class="panel">
-            <div class="panel-head">
-                <div class="panel-title">Cari Manual</div>
-            </div>
-            <div class="panel-body space-y-3">
-                <form @submit.prevent="lookupCode(manualCode)" class="space-y-2.5">
-                    <div>
-                        <label for="manual_code" class="lbl">Part No, Part Name, atau URL QR</label>
-                        <input id="manual_code"
-                               type="text"
-                               x-model="manualCode"
-                               placeholder="Contoh: FG-STAY-01 atau COIL SPHC 2.3 X 120"
-                               :disabled="loading"
-                               class="w-full h-10 text-sm">
-                    </div>
-
-                    <button type="submit" :disabled="loading || !manualCode.trim()" class="btn btn-primary btn-lg w-full justify-center">
-                        <span x-show="!loading">Lihat Kartu Info Stok</span>
-                        <span x-show="loading" x-cloak>Membuka Info Item...</span>
-                    </button>
-                </form>
 
                 <div class="alert alert-info text-xs leading-relaxed">
                     <x-icon name="info" />
-                    <div>Mode ini hanya untuk melihat saldo stok, WIP aktif, BOM, dan riwayat mutasi. Tidak mengubah stok gudang.</div>
+                    <div>
+                        Mode ini wajib scan kamera QR dan hanya untuk melihat saldo stok, WIP aktif, BOM, serta riwayat mutasi (tidak mengubah stok gudang).
+                        Jika stiker QR rusak atau tidak terbaca, hubungi bagian <b>PPIC</b>.
+                    </div>
                 </div>
             </div>
         </section>
@@ -82,7 +60,6 @@
                 lookupUrl,
                 cameraActive: false,
                 loading: false,
-                manualCode: '',
                 lastCode: '',
                 lastScanAt: 0,
 
@@ -122,7 +99,6 @@
                     }
                     this.lastCode = code;
                     this.lastScanAt = now;
-                    this.manualCode = code;
                     this.lookupCode(code);
                 },
 

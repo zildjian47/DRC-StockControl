@@ -119,7 +119,39 @@ class MaterialOutController extends Controller
                     ];
                 })->values();
 
-            return view('material_outs.scanner', compact('allScansData'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                // Khusus material trigger pada BOM aktif yang memiliki minimal 1 Target Output aktif & stok > 0
+                $triggerInputIds = Bom::with('outputItem')
+                    ->where('is_trigger', true)
+                    ->get()
+                    ->filter(fn (Bom $b) => $b->outputItem && !$b->outputItem->trashed())
+                    ->pluck('input_item_id')
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (!empty($triggerInputIds)) {
+                    $ppicOptions = Item::with(['company', 'inventoryStock'])
+                        ->whereIn('id', $triggerInputIds)
+                        ->whereIn('type', ['RM', 'KOMPONEN', 'FG/KOMPONEN'])
+                        ->whereHas('company', fn ($q) => $q->whereIn('type_company', ['SUPPLIER', 'INTERNAL']))
+                        ->whereHas('inventoryStock', fn ($q) => $q->where('current_stock', '>', 0))
+                        ->orderBy('part_name', 'asc')
+                        ->get()
+                        ->map(function (Item $it) {
+                            $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                            $comp   = $it->company?->company_code ?? 'INTERNAL';
+                            $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                            return [
+                                'code'  => 'ITEM:' . $it->id,
+                                'label' => "{$prefix}{$it->part_name} [{$it->type} · {$comp} · Stok: {$stock} {$it->uom}]",
+                            ];
+                        })->values();
+                }
+            }
+
+            return view('material_outs.scanner', compact('allScansData', 'ppicOptions'));
         }
 
         // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
@@ -284,11 +316,12 @@ class MaterialOutController extends Controller
             }
 
             // Hanya BOM aktif (deleted_at IS NULL) yang diizinkan untuk transaksi Material Out baru
-            $isTrigger = Bom::where('input_item_id', $item->id)
+            $activeTriggers = Bom::with(['outputItem.company', 'process'])
+                ->where('input_item_id', $item->id)
                 ->where('is_trigger', true)
-                ->exists();
+                ->get();
 
-            if (!$isTrigger) {
+            if ($activeTriggers->isEmpty()) {
                 return response()->json([
                     'ok'      => false,
                     'message' => "{$item->part_name} belum terdaftar sebagai Trigger di BOM.",
@@ -303,9 +336,41 @@ class MaterialOutController extends Controller
                 ]);
             }
 
+            // Daftar Target Output aktif pada BOM untuk Searchable Dropdown Langkah 2 (PPIC & Staff)
+            $step2Options = $activeTriggers
+                ->groupBy('output_item_id')
+                ->map(function ($rows) {
+                    $outIt = $rows->first()?->outputItem;
+                    if (!$outIt || $outIt->trashed()) {
+                        return null;
+                    }
+                    $outCompType = $outIt->company?->type_company ?? 'INTERNAL';
+                    if (!in_array($outIt->type, ['FG', 'KOMPONEN', 'FG/KOMPONEN'], true) || !in_array($outCompType, ['INTERNAL', 'CUSTOMER'], true)) {
+                        return null;
+                    }
+                    $procNames = $rows->map(fn ($b) => $b->process?->process_name)
+                        ->filter()
+                        ->unique()
+                        ->implode(', ');
+                    $prefix   = $outIt->part_no ? ($outIt->part_no . ' — ') : '';
+                    $procPart = $procNames !== '' ? " · {$procNames}" : '';
+
+                    return [
+                        'sort_name' => mb_strtoupper((string) $outIt->part_name, 'UTF-8'),
+                        'code'      => 'ITEM:' . $outIt->id,
+                        'label'     => "{$prefix}{$outIt->part_name} [{$outIt->type}{$procPart}]",
+                    ];
+                })
+                ->filter()
+                ->sortBy('sort_name')
+                ->map(fn ($r) => ['code' => $r['code'], 'label' => $r['label']])
+                ->values()
+                ->all();
+
             return response()->json([
-                'ok'   => true,
-                'item' => $formatItem($item),
+                'ok'            => true,
+                'item'          => $formatItem($item),
+                'step2_options' => $step2Options,
             ]);
         }
 

@@ -27,7 +27,7 @@
             </div>
 
             <div class="panel-body space-y-4">
-                {{-- STEP 1: SCAN QR ITEM --}}
+                {{-- STEP 1: SCAN QR ITEM + SEARCHABLE DROPDOWN PPIC --}}
                 <div x-show="step === 1">
                     <div class="camera-box mb-2.5">
                         <div id="qr-reader" x-show="cameraActive"></div>
@@ -38,7 +38,7 @@
                                 <x-icon name="scan" class="w-6 h-6" />
                             </div>
                             <div class="text-xs text-slate-300 leading-relaxed">
-                                Aktifkan kamera untuk scan QR Rak atau label part, lalu ketik manual jika diperlukan.
+                                Aktifkan kamera untuk scan QR Rak / label part, atau pilih item melalui daftar pilihan di bawah.
                             </div>
                             <button type="button" @click="activateCamera()" class="btn btn-primary">
                                 <x-icon name="scan" /> Aktifkan Kamera
@@ -54,18 +54,28 @@
                         </button>
                     </div>
 
-                    <div>
-                        <label class="lbl">Part No, Part Name, atau Kode QR Rak</label>
-                        <div class="flex gap-2">
-                            <input type="text" x-model="manualCode"
-                                   @keydown.enter.prevent="handleScan(manualCode)"
-                                   placeholder="Contoh: FG-BKT-001 atau SHEET METAL SPHC 2.0MM"
-                                   class="num uppercase flex-1 h-10 text-xs font-semibold">
-                            <button type="button" @click="handleScan(manualCode)" :disabled="isLookingUp" class="btn btn-primary px-4 h-10">
-                                <span x-text="isLookingUp ? 'Cek...' : 'Cek Kode'"></span>
-                            </button>
+                    @if(auth()->user()?->isPpic())
+                        <div>
+                            <label class="lbl" for="ppic_adj_select">Pilih Item Stock Adjustment (Khusus PPIC)</label>
+                            <select id="ppic_adj_select"
+                                    x-model="selectedDropdownCode"
+                                    @change="onDropdownPick()"
+                                    :disabled="isLookingUp"
+                                    class="w-full h-10 text-xs font-semibold">
+                                <option value="">-- Cari &amp; Pilih Item Aktif --</option>
+                                @foreach($ppicOptions ?? [] as $opt)
+                                    <option value="{{ $opt['code'] }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            </select>
+                            <p class="hint">
+                                @if(count($ppicOptions ?? []) === 0)
+                                    Belum ada Master Item aktif yang terdaftar.
+                                @else
+                                    Menampilkan {{ count($ppicOptions) }} item aktif. Ketik Part No / Part Name pada kolom pencarian dropdown.
+                                @endif
+                            </p>
                         </div>
-                    </div>
+                    @endif
                 </div>
 
                 {{-- STEP 2: INPUT ADJUSTMENT --}}
@@ -220,7 +230,7 @@
                 cameraActive: false,
                 isLookingUp: false,
                 isSubmitting: false,
-                manualCode: '',
+                selectedDropdownCode: '',
                 lastCamCode: '',
                 lastCamAt: 0,
                 allScans: allScans || [],
@@ -266,6 +276,11 @@
                         await window.DRCScanner.stop();
                     }
                     this.cameraActive = false;
+                },
+                onDropdownPick() {
+                    const code = String(this.selectedDropdownCode || '').trim();
+                    if (!code) return;
+                    this.handleScan(code, false);
                 },
                 async handleScan(rawCode, fromCamera = false) {
                     const c = String(rawCode || '').trim();
@@ -313,7 +328,6 @@
                         this.rawActual = String(data.item.stock);
                         this.rawDiff = '0';
                         this.inputMode = 'actual';
-                        this.manualCode = '';
                         this.lastCamCode = '';
                         this.lastCamAt = 0;
                         this.step = 2;
@@ -321,6 +335,7 @@
                     } catch (err) {
                         this.notifyError((err && err.message) ? err.message : 'Gagal menghubungi server. Periksa koneksi jaringan.');
                     } finally {
+                        this.selectedDropdownCode = '';
                         this.isLookingUp = false;
                     }
                 },
@@ -444,7 +459,7 @@
                     this.rawActual = '';
                     this.rawDiff = '';
                     this.inputMode = 'actual';
-                    this.manualCode = '';
+                    this.selectedDropdownCode = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
                     this.clearToast();

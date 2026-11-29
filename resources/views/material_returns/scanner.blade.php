@@ -1,6 +1,10 @@
 <x-scanner-layout :backUrl="route('material_returns.index')">
     <x-slot name="header">Scanner Material Return</x-slot>
 
+    @php
+        $isPpic = auth()->user()?->isPpic() ?? false;
+    @endphp
+
     <div x-data="matReturnScanner({{ Js::from(route('material_returns.lookup')) }}, {{ Js::from($allScansData ?? []) }}, '{{ now()->format('Y-m-d') }}')"
          x-init="initScanner()"
          @pageshow.window="isSubmitting = false"
@@ -26,7 +30,7 @@
             <div class="panel-head">
                 <div class="panel-title">
                     <span x-show="step === 1">Langkah 1 · Scan Material</span>
-                    <span x-show="step === 2" x-cloak>Langkah 2 · Scan Output</span>
+                    <span x-show="step === 2" x-cloak>Langkah 2 · Pilih / Scan Output</span>
                     <span x-show="step === 3" x-cloak>Langkah 3 · Lot &amp; Qty</span>
                 </div>
                 <span class="pill pill-info">LOT ON PROGRESS</span>
@@ -43,8 +47,15 @@
                             <div class="w-12 h-12 rounded bg-white/10 text-white grid place-items-center mx-auto">
                                 <x-icon name="scan" class="w-6 h-6" />
                             </div>
-                            <div class="text-xs text-slate-300 leading-relaxed">
-                                Aktifkan kamera untuk scan QR Rak atau label part, lalu ketik manual jika diperlukan.
+                            <div class="text-xs text-slate-300 leading-relaxed" x-show="step === 1">
+                                @if($isPpic)
+                                    Aktifkan kamera untuk scan QR Material Retur, atau pilih material melalui daftar pilihan PPIC di bawah.
+                                @else
+                                    Aktifkan kamera untuk scan stiker QR Rak atau label part Material fisik.
+                                @endif
+                            </div>
+                            <div class="text-xs text-slate-300 leading-relaxed" x-show="step === 2" x-cloak>
+                                Aktifkan kamera untuk scan QR Target Output, atau langsung pilih dari daftar Target Output Lot aktif di bawah.
                             </div>
                             <button type="button" @click="activateCamera()" class="btn btn-primary">
                                 <x-icon name="scan" /> Aktifkan Kamera
@@ -72,17 +83,56 @@
                         <button type="button" @click="resetAll()" class="text-xs font-semibold text-rose-600 hover:underline flex-none">Ganti</button>
                     </div>
 
-                    <div>
-                        <label class="lbl" x-text="step === 1 ? 'Part No, Part Name, atau QR Rak Material' : 'Part No, Part Name, atau QR Rak Output'"></label>
-                        <div class="flex gap-2">
-                            <input type="text" x-model="manualCode"
-                                   @keydown.enter.prevent="handleScan(manualCode)"
-                                   :placeholder="step === 1 ? 'Contoh: SHEET TRAPESIUM SPHC 2.3MM' : 'Contoh: FG-GUS-R'"
-                                   class="num uppercase flex-1 h-10 text-xs font-semibold">
-                            <button type="button" @click="handleScan(manualCode)" :disabled="isLookingUp" class="btn btn-primary px-4 h-10">
-                                <span x-text="isLookingUp ? 'Cek...' : 'Cek Kode'"></span>
-                            </button>
-                        </div>
+                    {{-- LANGKAH 1: SEARCHABLE DROPDOWN KHUSUS PPIC / WAJIB KAMERA UNTUK STAFF --}}
+                    <div x-show="step === 1">
+                        @if($isPpic)
+                            <div>
+                                <label class="lbl" for="ppic_mr_step1_select">Pilih Material Retur (Khusus PPIC)</label>
+                                <select id="ppic_mr_step1_select"
+                                        x-model="selectedStep1Code"
+                                        @change="onStep1Pick()"
+                                        :disabled="isLookingUp"
+                                        class="w-full h-10 text-xs font-semibold">
+                                    <option value="">-- Cari &amp; Pilih Material Lot Aktif --</option>
+                                    @foreach($ppicOptions ?? [] as $opt)
+                                        <option value="{{ $opt['code'] }}">{{ $opt['label'] }}</option>
+                                    @endforeach
+                                </select>
+                                <p class="hint">
+                                    @if(count($ppicOptions ?? []) === 0)
+                                        Belum ada material dengan Lot ON PROGRESS yang masih memiliki sisa material di mesin (&gt; 0).
+                                    @else
+                                        Menampilkan {{ count($ppicOptions) }} material yang memiliki Lot ON PROGRESS bersisa mesin (&gt; 0).
+                                    @endif
+                                </p>
+                            </div>
+                        @else
+                            <div class="alert alert-info text-xs leading-relaxed">
+                                <x-icon name="info" />
+                                <div>Langkah 1 wajib menggunakan kamera untuk scan stiker QR Material fisik. Jika stiker QR rusak atau tidak terbaca, hubungi bagian <b>PPIC</b>.</div>
+                            </div>
+                        @endif
+                    </div>
+
+                    {{-- LANGKAH 2: SEARCHABLE DROPDOWN TARGET OUTPUT (PPIC & STAFF, BERPATOKAN LOT_TRACERS AKTIF) --}}
+                    <div x-show="step === 2" x-cloak>
+                        <label class="lbl" for="mr_step2_select">Pilih Target Output (Lot ON PROGRESS Bersisa Mesin)</label>
+                        <select id="mr_step2_select"
+                                x-model="selectedStep2Code"
+                                @change="onStep2Pick()"
+                                :disabled="isLookingUp || step2Options.length === 0"
+                                class="w-full h-10 text-xs font-semibold">
+                            <option value="">-- Cari &amp; Pilih Target Output --</option>
+                            <template x-for="opt in step2Options" :key="opt.code">
+                                <option :value="opt.code" x-text="opt.label"></option>
+                            </template>
+                        </select>
+                        <p class="hint" x-show="step2Options.length > 0">
+                            Menampilkan <b class="num" x-text="step2Options.length"></b> Target Output dari Lot ON PROGRESS yang masih bersisa material di mesin (bisa juga scan QR Output lewat kamera).
+                        </p>
+                        <p class="hint text-rose-700" x-show="step2Options.length === 0" x-cloak>
+                            Tidak ada Target Output Lot aktif yang tersisa untuk material ini.
+                        </p>
                     </div>
                 </div>
 
@@ -220,7 +270,9 @@
                 cameraActive: false,
                 isLookingUp: false,
                 isSubmitting: false,
-                manualCode: '',
+                selectedStep1Code: '',
+                selectedStep2Code: '',
+                step2Options: [],
                 lastCamCode: '',
                 lastCamAt: 0,
                 allScans: allScans || [],
@@ -266,6 +318,16 @@
                         await window.DRCScanner.stop();
                     }
                     this.cameraActive = false;
+                },
+                onStep1Pick() {
+                    const code = String(this.selectedStep1Code || '').trim();
+                    if (!code) return;
+                    this.handleScan(code, false);
+                },
+                onStep2Pick() {
+                    const code = String(this.selectedStep2Code || '').trim();
+                    if (!code) return;
+                    this.handleScan(code, false);
                 },
                 async handleScan(rawCode, fromCamera = false) {
                     const c = String(rawCode || '').trim();
@@ -317,7 +379,7 @@
                         if (this.step === 1) {
                             this.clearToast();
                             this.materialItem = data.item;
-                            this.manualCode = '';
+                            this.step2Options = Array.isArray(data.step2_options) ? data.step2_options : [];
                             if (fromCamera) {
                                 this.lastCamCode = key;
                                 this.lastCamAt = Date.now() + 600;
@@ -331,7 +393,6 @@
                             this.targetItem = data.item;
                             this.matchingLots = Array.isArray(data.lots) ? data.lots : [];
                             this.lotNumber = this.matchingLots.length === 1 ? this.matchingLots[0].lot_number : '';
-                            this.manualCode = '';
                             this.lastCamCode = '';
                             this.lastCamAt = 0;
                             this.step = 3;
@@ -340,6 +401,8 @@
                     } catch (err) {
                         this.notifyError((err && err.message) ? err.message : 'Gagal menghubungi server. Periksa koneksi jaringan.');
                     } finally {
+                        this.selectedStep1Code = '';
+                        this.selectedStep2Code = '';
                         this.isLookingUp = false;
                     }
                 },
@@ -415,9 +478,11 @@
                     this.materialItem = null;
                     this.targetItem = null;
                     this.matchingLots = [];
+                    this.step2Options = [];
                     this.lotNumber = '';
                     this.rawQty = '';
-                    this.manualCode = '';
+                    this.selectedStep1Code = '';
+                    this.selectedStep2Code = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
                     this.clearToast();

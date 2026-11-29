@@ -49,7 +49,41 @@ class ProductionNgController extends Controller
                     ];
                 })->values();
 
-            return view('production_ngs.scanner', compact('allScansData', 'reasons'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $fgByTarget = LotTracer::where('status_lot', 'ON PROGRESS')
+                    ->whereColumn('actual_qty_prod', '>', 'qty_ng')
+                    ->select(
+                        'target_item_id',
+                        DB::raw('COUNT(*) as lot_cnt'),
+                        DB::raw('SUM(actual_qty_prod - qty_ng) as sum_act_fg')
+                    )
+                    ->groupBy('target_item_id')
+                    ->get()
+                    ->keyBy('target_item_id');
+
+                if ($fgByTarget->isNotEmpty()) {
+                    $ppicOptions = Item::with('inventoryStock')
+                        ->whereIn('id', $fgByTarget->keys()->all())
+                        ->whereIn('type', ['FG', 'FG/KOMPONEN', 'KOMPONEN'])
+                        ->whereHas('inventoryStock', fn ($q) => $q->where('current_stock', '>', 0))
+                        ->orderBy('part_name', 'asc')
+                        ->get()
+                        ->map(function (Item $it) use ($fgByTarget) {
+                            $meta   = $fgByTarget->get($it->id);
+                            $cnt    = (int) ($meta->lot_cnt ?? 0);
+                            $actFg  = floatval($meta->sum_act_fg ?? 0);
+                            $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                            $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                            return [
+                                'code'  => 'ITEM:' . $it->id,
+                                'label' => "{$prefix}{$it->part_name} [{$it->type} · {$cnt} Lot · Act FG: {$actFg} · Stok: {$stock} {$it->uom}]",
+                            ];
+                        })->values();
+                }
+            }
+
+            return view('production_ngs.scanner', compact('allScansData', 'reasons', 'ppicOptions'));
         }
 
         $activeLots = LotTracer::with(['targetItem.inventoryStock', 'process'])

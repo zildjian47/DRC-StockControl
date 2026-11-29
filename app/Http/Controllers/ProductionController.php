@@ -39,7 +39,36 @@ class ProductionController extends Controller
                     ];
                 })->values();
 
-            return view('productions.scanner', compact('allScansData'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $wipByTarget = LotTracer::where('status_lot', 'ON PROGRESS')
+                    ->where('qty_wip', '>', 0)
+                    ->select('target_item_id', DB::raw('COUNT(*) as lot_cnt'), DB::raw('SUM(qty_wip) as sum_wip'))
+                    ->groupBy('target_item_id')
+                    ->get()
+                    ->keyBy('target_item_id');
+
+                if ($wipByTarget->isNotEmpty()) {
+                    $ppicOptions = Item::with('company')
+                        ->whereIn('id', $wipByTarget->keys()->all())
+                        ->whereIn('type', ['FG', 'FG/KOMPONEN', 'KOMPONEN'])
+                        ->whereHas('company', fn ($q) => $q->whereIn('type_company', ['INTERNAL', 'CUSTOMER']))
+                        ->orderBy('part_name', 'asc')
+                        ->get()
+                        ->map(function (Item $it) use ($wipByTarget) {
+                            $meta   = $wipByTarget->get($it->id);
+                            $cnt    = (int) ($meta->lot_cnt ?? 0);
+                            $wip    = floatval($meta->sum_wip ?? 0);
+                            $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                            return [
+                                'code'  => 'ITEM:' . $it->id,
+                                'label' => "{$prefix}{$it->part_name} [{$it->type} · {$cnt} Lot · WIP: {$wip} {$it->uom}]",
+                            ];
+                        })->values();
+                }
+            }
+
+            return view('productions.scanner', compact('allScansData', 'ppicOptions'));
         }
 
         $productions = Production::with(['item.company', 'user', 'correctedBy'])

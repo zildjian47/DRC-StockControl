@@ -155,7 +155,23 @@ class StockAdjustmentController extends Controller
                     ];
                 })->values();
 
-            return view('stock_adjustments.scanner', compact('allScansData', 'types'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $ppicOptions = Item::with(['company', 'inventoryStock'])
+                    ->orderBy('part_name', 'asc')
+                    ->get()
+                    ->map(function (Item $it) {
+                        $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                        $comp   = $it->company?->company_code ?? 'INTERNAL';
+                        $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                        return [
+                            'code'  => 'ITEM:' . $it->id,
+                            'label' => "{$prefix}{$it->part_name} [{$it->type} · {$comp} · Stok: {$stock} {$it->uom}]",
+                        ];
+                    })->values();
+            }
+
+            return view('stock_adjustments.scanner', compact('allScansData', 'types', 'ppicOptions'));
         }
 
         $items = Item::with(['company', 'inventoryStock'])->orderBy('part_name')->get();

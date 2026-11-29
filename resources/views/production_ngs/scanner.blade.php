@@ -1,6 +1,10 @@
 <x-scanner-layout :backUrl="route('production_ngs.index')">
     <x-slot name="header">Scanner Form Production NG</x-slot>
 
+    @php
+        $isPpic = auth()->user()?->isPpic() ?? false;
+    @endphp
+
     <div x-data="ngScanner({{ Js::from(route('production_ngs.lookup')) }}, {{ Js::from($allScansData ?? []) }}, '{{ now()->format('Y-m-d') }}', {{ Js::from($reasons[0] ?? 'MATERIAL') }})"
          x-init="initScanner()"
          @pageshow.window="isSubmitting = false"
@@ -37,7 +41,11 @@
                                 <x-icon name="scan" class="w-6 h-6" />
                             </div>
                             <div class="text-xs text-slate-300 leading-relaxed">
-                                Aktifkan kamera untuk scan QR Rak atau label part, lalu ketik manual jika diperlukan.
+                                @if($isPpic)
+                                    Aktifkan kamera untuk scan QR Rak / label part, atau pilih item melalui daftar pilihan PPIC di bawah.
+                                @else
+                                    Aktifkan kamera untuk scan stiker QR Rak atau label part fisik.
+                                @endif
                             </div>
                             <button type="button" @click="activateCamera()" class="btn btn-primary">
                                 <x-icon name="scan" /> Aktifkan Kamera
@@ -53,18 +61,33 @@
                         </button>
                     </div>
 
-                    <div>
-                        <label class="lbl">Part No, Part Name, atau Kode QR Rak</label>
-                        <div class="flex gap-2">
-                            <input type="text" x-model="manualCode"
-                                   @keydown.enter.prevent="handleScan(manualCode)"
-                                   placeholder="Contoh: FGK-PLT-001 atau FG-BKT-001"
-                                   class="num uppercase flex-1 h-10 text-xs font-semibold">
-                            <button type="button" @click="handleScan(manualCode)" :disabled="isLookingUp" class="btn btn-primary px-4 h-10">
-                                <span x-text="isLookingUp ? 'Cek...' : 'Cek Kode'"></span>
-                            </button>
+                    @if($isPpic)
+                        <div>
+                            <label class="lbl" for="ppic_ng_select">Pilih Output NG (Khusus PPIC)</label>
+                            <select id="ppic_ng_select"
+                                    x-model="selectedDropdownCode"
+                                    @change="onDropdownPick()"
+                                    :disabled="isLookingUp"
+                                    class="w-full h-10 text-xs font-semibold">
+                                <option value="">-- Cari &amp; Pilih Item Output NG --</option>
+                                @foreach($ppicOptions ?? [] as $opt)
+                                    <option value="{{ $opt['code'] }}">{{ $opt['label'] }}</option>
+                                @endforeach
+                            </select>
+                            <p class="hint">
+                                @if(count($ppicOptions ?? []) === 0)
+                                    Belum ada item yang memiliki Lot aktif dengan saldo Act FG &amp; stok gudang (&gt; 0).
+                                @else
+                                    Menampilkan {{ count($ppicOptions) }} item dengan Lot aktif bersaldo Act FG. Ketik Part No / Part Name pada kolom pencarian dropdown.
+                                @endif
+                            </p>
                         </div>
-                    </div>
+                    @else
+                        <div class="alert alert-info text-xs leading-relaxed">
+                            <x-icon name="info" />
+                            <div>Wajib menggunakan kamera untuk scan stiker QR fisik. Jika stiker QR rusak atau tidak terbaca, hubungi bagian <b>PPIC</b>.</div>
+                        </div>
+                    @endif
                 </div>
 
                 <div x-show="step === 2" x-cloak class="space-y-4">
@@ -218,7 +241,7 @@
                 cameraActive: false,
                 isLookingUp: false,
                 isSubmitting: false,
-                manualCode: '',
+                selectedDropdownCode: '',
                 lastCamCode: '',
                 lastCamAt: 0,
                 allScans: allScans || [],
@@ -264,6 +287,11 @@
                     }
                     this.cameraActive = false;
                 },
+                onDropdownPick() {
+                    const code = String(this.selectedDropdownCode || '').trim();
+                    if (!code) return;
+                    this.handleScan(code, false);
+                },
                 async handleScan(rawCode, fromCamera = false) {
                     const c = String(rawCode || '').trim();
                     if (!c || this.isLookingUp) return;
@@ -308,7 +336,6 @@
                         this.scannedItem = data.item;
                         this.itemLots = Array.isArray(data.lots) ? data.lots : [];
                         this.selectedLotId = this.itemLots.length === 1 ? String(this.itemLots[0].id) : '';
-                        this.manualCode = '';
                         this.lastCamCode = '';
                         this.lastCamAt = 0;
                         this.step = 2;
@@ -316,6 +343,7 @@
                     } catch (err) {
                         this.notifyError((err && err.message) ? err.message : 'Gagal menghubungi server. Periksa koneksi jaringan.');
                     } finally {
+                        this.selectedDropdownCode = '';
                         this.isLookingUp = false;
                     }
                 },
@@ -396,7 +424,7 @@
                     this.itemLots = [];
                     this.selectedLotId = '';
                     this.qtyNg = '';
-                    this.manualCode = '';
+                    this.selectedDropdownCode = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
                     this.clearToast();

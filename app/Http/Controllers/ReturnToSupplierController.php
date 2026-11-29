@@ -38,7 +38,26 @@ class ReturnToSupplierController extends Controller
                     ];
                 })->values();
 
-            return view('return_to_suppliers.scanner', compact('allScansData'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $ppicOptions = Item::with(['company', 'inventoryStock'])
+                    ->whereIn('type', ['RM', 'KOMPONEN', 'TRANSIT'])
+                    ->whereHas('company', fn ($q) => $q->where('type_company', 'SUPPLIER'))
+                    ->whereHas('inventoryStock', fn ($q) => $q->where('current_stock', '>', 0))
+                    ->orderBy('part_name', 'asc')
+                    ->get()
+                    ->map(function (Item $it) {
+                        $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                        $comp   = $it->company?->company_code ?? '-';
+                        $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                        return [
+                            'code'  => 'ITEM:' . $it->id,
+                            'label' => "{$prefix}{$it->part_name} [{$it->type} · {$comp} · Stok: {$stock} {$it->uom}]",
+                        ];
+                    })->values();
+            }
+
+            return view('return_to_suppliers.scanner', compact('allScansData', 'ppicOptions'));
         }
 
         $returns = ReturnToSupplier::with(['item.company', 'user', 'correctedBy'])

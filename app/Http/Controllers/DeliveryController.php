@@ -38,7 +38,38 @@ class DeliveryController extends Controller
                     ];
                 })->values();
 
-            return view('deliveries.scanner', compact('allScansData'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $ppicOptions = Item::with(['company', 'inventoryStock'])
+                    ->whereIn('type', ['FG', 'FG/KOMPONEN', 'TRANSIT'])
+                    ->whereHas('inventoryStock', fn ($q) => $q->where('current_stock', '>', 0))
+                    ->orderBy('part_name', 'asc')
+                    ->get()
+                    ->filter(function (Item $it) {
+                        $compType = $it->company?->type_company ?? 'INTERNAL';
+                        if ($it->type === 'FG') {
+                            return $compType === 'CUSTOMER';
+                        }
+                        if ($it->type === 'FG/KOMPONEN') {
+                            return in_array($compType, ['INTERNAL', 'CUSTOMER'], true);
+                        }
+                        if ($it->type === 'TRANSIT') {
+                            return in_array($compType, ['SUPPLIER', 'CUSTOMER'], true);
+                        }
+                        return false;
+                    })
+                    ->map(function (Item $it) {
+                        $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                        $comp   = $it->company?->company_code ?? '-';
+                        $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                        return [
+                            'code'  => 'ITEM:' . $it->id,
+                            'label' => "{$prefix}{$it->part_name} [{$it->type} · {$comp} · Stok: {$stock} {$it->uom}]",
+                        ];
+                    })->values();
+            }
+
+            return view('deliveries.scanner', compact('allScansData', 'ppicOptions'));
         }
 
         $deliveries = Delivery::with(['item.company', 'user', 'correctedBy'])

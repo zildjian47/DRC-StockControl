@@ -121,7 +121,77 @@ class MaterialReturnController extends Controller
                     ];
                 })->values();
 
-            return view('material_returns.scanner', compact('allScansData'));
+            $ppicOptions = collect();
+            if ($request->user()?->isPpic()) {
+                $activeLotNos = LotTracer::where('status_lot', 'ON PROGRESS')
+                    ->pluck('lot_number')
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (!empty($activeLotNos)) {
+                    $allBoms = Bom::withTrashed()
+                        ->orderByRaw('deleted_at IS NULL DESC')
+                        ->orderBy('id', 'asc')
+                        ->get();
+
+                    $allLotRows = LotTracer::with('targetItem')
+                        ->whereIn('lot_number', $activeLotNos)
+                        ->get();
+
+                    $returnableByMat = [];
+                    foreach ($allLotRows->groupBy('lot_number') as $lotRows) {
+                        if ($lotRows->contains('status_lot', 'FINISH')) {
+                            continue;
+                        }
+                        if (!$lotRows->contains(fn ($lr) => $lr->targetItem && !$lr->targetItem->trashed())) {
+                            continue;
+                        }
+
+                        $first   = $lotRows->first();
+                        $maxUsed = 0.0;
+                        foreach ($lotRows as $lr) {
+                            $meta  = $this->resolveBomMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                            $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
+                            $used  = (float) $lr->actual_qty_prod * $usage;
+                            if ($used > $maxUsed) {
+                                $maxUsed = $used;
+                            }
+                        }
+
+                        $remMat = round(max(0, (float) $first->qty_material_out - (float) $first->qty_material_return - $maxUsed), 2);
+                        if ($remMat <= 0) {
+                            continue;
+                        }
+
+                        $mId = (int) $first->material_item_id;
+                        if (!isset($returnableByMat[$mId])) {
+                            $returnableByMat[$mId] = ['lot_cnt' => 0, 'sum_rem' => 0.0];
+                        }
+                        $returnableByMat[$mId]['lot_cnt']++;
+                        $returnableByMat[$mId]['sum_rem'] = round($returnableByMat[$mId]['sum_rem'] + $remMat, 2);
+                    }
+
+                    if (!empty($returnableByMat)) {
+                        $ppicOptions = Item::with('company')
+                            ->whereIn('id', array_keys($returnableByMat))
+                            ->orderBy('part_name', 'asc')
+                            ->get()
+                            ->map(function (Item $it) use ($returnableByMat) {
+                                $meta   = $returnableByMat[$it->id];
+                                $cnt    = (int) $meta['lot_cnt'];
+                                $rem    = floatval($meta['sum_rem']);
+                                $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
+                                return [
+                                    'code'  => 'ITEM:' . $it->id,
+                                    'label' => "{$prefix}{$it->part_name} [{$it->type} · {$cnt} Lot · Sisa Mesin: {$rem} {$it->uom}]",
+                                ];
+                            })->values();
+                    }
+                }
+            }
+
+            return view('material_returns.scanner', compact('allScansData', 'ppicOptions'));
         }
 
         // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
@@ -305,10 +375,11 @@ class MaterialReturnController extends Controller
                 ]);
             }
 
-            $allLotRows    = LotTracer::whereIn('lot_number', $candidateLotNos)->get();
+            $allLotRows    = LotTracer::with(['targetItem', 'process'])->whereIn('lot_number', $candidateLotNos)->get();
             $hasReturnable = false;
+            $targetsMeta   = [];
 
-            foreach ($allLotRows->groupBy('lot_number') as $lotRows) {
+            foreach ($allLotRows->groupBy('lot_number') as $lotNo => $lotRows) {
                 if ($lotRows->contains('status_lot', 'FINISH')) {
                     continue;
                 }
@@ -323,9 +394,38 @@ class MaterialReturnController extends Controller
                     }
                 }
                 $remMat = round(max(0, (float) $first->qty_material_out - (float) $first->qty_material_return - $maxUsed), 2);
-                if ($remMat > 0) {
-                    $hasReturnable = true;
-                    break;
+                if ($remMat <= 0) {
+                    continue;
+                }
+
+                $hasReturnable = true;
+
+                // Kumpulkan Target Output aktif dari Lot ON PROGRESS yang masih bersisa material di mesin
+                foreach ($lotRows as $lr) {
+                    if ((int) $lr->material_item_id !== (int) $item->id) {
+                        continue;
+                    }
+                    $tItem = $lr->targetItem;
+                    if (!$tItem || $tItem->trashed()) {
+                        continue;
+                    }
+                    $tId = (int) $tItem->id;
+                    if (!isset($targetsMeta[$tId])) {
+                        $targetsMeta[$tId] = [
+                            'item'      => $tItem,
+                            'lots'      => [],
+                            'processes' => [],
+                            'sum_rem'   => 0.0,
+                        ];
+                    }
+                    if (!isset($targetsMeta[$tId]['lots'][$lotNo])) {
+                        $targetsMeta[$tId]['lots'][$lotNo] = true;
+                        $targetsMeta[$tId]['sum_rem']      = round($targetsMeta[$tId]['sum_rem'] + $remMat, 2);
+                    }
+                    $pName = $lr->process?->process_name;
+                    if ($pName) {
+                        $targetsMeta[$tId]['processes'][$pName] = true;
+                    }
                 }
             }
 
@@ -336,9 +436,31 @@ class MaterialReturnController extends Controller
                 ]);
             }
 
+            // Daftar Target Output dari lot_tracers aktif untuk Searchable Dropdown Langkah 2 (PPIC & Staff)
+            $step2Options = collect($targetsMeta)
+                ->map(function (array $entry) use ($item) {
+                    $tItem    = $entry['item'];
+                    $lotCnt   = count($entry['lots']);
+                    $sumRem   = floatval($entry['sum_rem']);
+                    $procList = implode(', ', array_keys($entry['processes']));
+                    $procPart = $procList !== '' ? " · {$procList}" : '';
+                    $prefix   = $tItem->part_no ? ($tItem->part_no . ' — ') : '';
+
+                    return [
+                        'sort_name' => mb_strtoupper((string) $tItem->part_name, 'UTF-8'),
+                        'code'      => 'ITEM:' . $tItem->id,
+                        'label'     => "{$prefix}{$tItem->part_name} [{$tItem->type}{$procPart} · {$lotCnt} Lot · Sisa: {$sumRem} {$item->uom}]",
+                    ];
+                })
+                ->sortBy('sort_name')
+                ->map(fn ($r) => ['code' => $r['code'], 'label' => $r['label']])
+                ->values()
+                ->all();
+
             return response()->json([
-                'ok'   => true,
-                'item' => $formatItem($item),
+                'ok'            => true,
+                'item'          => $formatItem($item),
+                'step2_options' => $step2Options,
             ]);
         }
 
