@@ -58,7 +58,7 @@ class LotTracer extends Model
     }
 
     /**
-     * Preload seluruh sibling Lot & resep BOM (termasuk arsip/nonaktif untuk histori Lot lama) dalam 2 query.
+     * Preload seluruh sibling Lot & resep BOM (prioritas BOM aktif sebelum arsip) dalam 2 query.
      */
     public static function preloadForCollection(Collection $lots, ?Collection $allBoms = null): void
     {
@@ -71,7 +71,11 @@ class LotTracer extends Model
             ->get()
             ->groupBy('lot_number');
 
-        $bomsPool = $allBoms ?? Bom::withTrashed()->with('inputItem')->get();
+        $bomsPool = $allBoms ?? Bom::withTrashed()
+            ->with('inputItem')
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         foreach ($lots as $lot) {
             if ($lot instanceof self) {
@@ -133,6 +137,8 @@ class LotTracer extends Model
                 ->where('output_item_id', $this->target_item_id)
                 ->where('input_item_id', $this->material_item_id)
                 ->where('is_trigger', true)
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
                 ->first();
             if ($byGroup) {
                 return $byGroup;
@@ -144,11 +150,15 @@ class LotTracer extends Model
             ->where('output_item_id', $this->target_item_id)
             ->where('input_item_id', $this->material_item_id)
             ->where('is_trigger', true)
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
             ->first()
             ?: Bom::withTrashed()
                 ->where('output_item_id', $this->target_item_id)
                 ->where('input_item_id', $this->material_item_id)
                 ->where('is_trigger', true)
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
                 ->first();
     }
 
@@ -257,6 +267,8 @@ class LotTracer extends Model
                     ->where('output_item_id', $row->target_item_id)
                     ->where('is_trigger', false)
                     ->when($groupKey, fn ($q) => $q->where('bom_group', $groupKey))
+                    ->orderByRaw('deleted_at IS NULL DESC')
+                    ->orderBy('id', 'asc')
                     ->get();
             }
 

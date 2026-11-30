@@ -210,7 +210,7 @@ class MaterialReturnController extends Controller
             $meta          = $this->resolveBomMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
             $row->bom_type = $meta['bom_type'];
             $rawEst        = $meta['qty_usage'] > 0 ? ((float) $row->qty / $meta['qty_usage']) : 0;
-            $estRet        = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : $rawEst;
+            $estRet        = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : round($rawEst, 2);
 
             $compList = [];
             foreach ($meta['companions'] as $comp) {
@@ -610,10 +610,10 @@ class MaterialReturnController extends Controller
                 $lotMetas           = [];
 
                 foreach ($lotRows as $lot) {
-                    $meta                = $this->resolveBomMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $allBoms, $lot->bom_group);
-                    $lotMetas[$lot->id]  = $meta;
-                    $rawEstRet           = $meta['qty_usage'] > 0 ? ($qtyReturn / $meta['qty_usage']) : 0;
-                    $estReturnedTarget   = abs($rawEstRet - round($rawEstRet)) < 0.001 ? round($rawEstRet) : $rawEstRet;
+                    $meta              = $this->resolveBomMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $allBoms, $lot->bom_group);
+                    $lotMetas[$lot->id] = $meta;
+                    $rawEstRet         = $meta['qty_usage'] > 0 ? ($qtyReturn / $meta['qty_usage']) : 0;
+                    $estReturnedTarget = abs($rawEstRet - round($rawEstRet)) < 0.001 ? round($rawEstRet) : round($rawEstRet, 2);
 
                     foreach ($meta['companions'] as $compBom) {
                         $cAdd = round($estReturnedTarget * (float) $compBom->qty_usage, 2);
@@ -779,9 +779,9 @@ class MaterialReturnController extends Controller
                             $siblingMetas[$sib->id] = $meta;
 
                             $rawOldEst = $meta['qty_usage'] > 0 ? ($oldQty / $meta['qty_usage']) : 0;
-                            $oldEst    = abs($rawOldEst - round($rawOldEst)) < 0.001 ? round($rawOldEst) : $rawOldEst;
+                            $oldEst    = abs($rawOldEst - round($rawOldEst)) < 0.001 ? round($rawOldEst) : round($rawOldEst, 2);
                             $rawNewEst = $meta['qty_usage'] > 0 ? ($newQty / $meta['qty_usage']) : 0;
-                            $newEst    = abs($rawNewEst - round($rawNewEst)) < 0.001 ? round($rawNewEst) : $rawNewEst;
+                            $newEst    = abs($rawNewEst - round($rawNewEst)) < 0.001 ? round($rawNewEst) : round($rawNewEst, 2);
 
                             foreach ($meta['companions'] as $compBom) {
                                 $oldComp  = round($oldEst * (float) $compBom->qty_usage, 2);

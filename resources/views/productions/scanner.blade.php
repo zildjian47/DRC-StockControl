@@ -112,10 +112,11 @@
 
                         <div>
                             <label class="lbl">Nomor Lot Aktif</label>
-                            <select name="lot_number" x-model="lotNumber" required class="w-full h-11 text-xs font-semibold">
+                            <select name="lot_number" x-ref="lotSelect" x-model="lotNumber" required class="w-full h-11 text-xs font-semibold">
                                 <option value="">-- Pilih Nomor Lot --</option>
                                 <template x-for="lt in itemLots" :key="lt.id">
-                                    <option :value="lt.lot_number"
+                                    <option :value="String(lt.lot_number)"
+                                            :selected="String(lt.lot_number) === String(lotNumber)"
                                             x-text="lt.lot_number + ' (' + lt.process_name + ') · Sisa WIP: ' + lt.qty_wip + ' ' + lt.uom"></option>
                                 </template>
                             </select>
@@ -323,10 +324,15 @@
                         this.clearToast();
                         this.scannedItem = data.item;
                         this.itemLots = Array.isArray(data.lots) ? data.lots : [];
-                        this.lotNumber = this.itemLots.length === 1 ? this.itemLots[0].lot_number : '';
+                        this.lotNumber = this.itemLots.length === 1 ? String(this.itemLots[0].lot_number) : '';
                         this.lastCamCode = '';
                         this.lastCamAt = 0;
                         this.step = 2;
+                        this.$nextTick(() => {
+                            if (this.$refs.lotSelect) {
+                                this.$refs.lotSelect.value = String(this.lotNumber || '');
+                            }
+                        });
                         await this.stopCamera();
                     } catch (err) {
                         this.notifyError((err && err.message) ? err.message : 'Gagal menghubungi server. Periksa koneksi jaringan.');
@@ -336,18 +342,10 @@
                     }
                 },
                 get selectedLotObj() {
-                    return this.itemLots.find(l => l.lot_number === this.lotNumber) || null;
+                    return this.itemLots.find(l => String(l.lot_number) === String(this.lotNumber)) || null;
                 },
                 evalCalc(raw) {
-                    if (raw === null || raw === undefined) return null;
-                    const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9\.\+\-\*\/\(\)]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 get parsedQty() {
                     const r = this.evalCalc(this.rawQty);
@@ -388,6 +386,9 @@
                         this.notifyError(`Qty melebihi sisa WIP (tersedia ${this.selectedLotObj.qty_wip} ${this.scannedItem?.uom || ''}).`);
                         return;
                     }
+                    if (this.$refs.lotSelect) {
+                        this.$refs.lotSelect.value = String(this.lotNumber);
+                    }
                     this.isSubmitting = true;
                     formEl.submit();
                 },
@@ -411,6 +412,9 @@
                     this.selectedDropdownCode = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
+                    if (this.$refs.lotSelect) {
+                        this.$refs.lotSelect.value = '';
+                    }
                     this.clearToast();
                     this.step = 1;
                     if (window.DRCScanner && window.DRCScanner.isPermitted()) {

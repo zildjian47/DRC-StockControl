@@ -355,15 +355,7 @@
                     this.editOpen = true;
                 },
                 evalCalc(raw) {
-                    if (raw === null || raw === undefined) return null;
-                    const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9.+\-*\/()]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 submitEdit(formEl) {
                     this.editError = '';
@@ -436,9 +428,10 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let c = 0;
-                        this.$el.querySelectorAll('tbody tr[data-row]').forEach(tr => {
+                        root.querySelectorAll('tbody tr[data-row]').forEach(tr => {
                             if (this.matchRow(tr)) {
                                 c++;
                                 const noCell = tr.querySelector('[data-col-no]');

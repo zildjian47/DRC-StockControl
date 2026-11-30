@@ -263,7 +263,7 @@
                                     </button>
                                 </div>
 
-                                <template x-for="(inp, iIdx) in formInputs" :key="iIdx">
+                                <template x-for="(inp, iIdx) in formInputs" :key="inp._uid">
                                     <div class="nodec inp" data-n="in">
                                         <div class="rr">
                                             <label class="trg">
@@ -278,7 +278,9 @@
                                         <select :name="'inputs[' + iIdx + '][item_id]'" x-model="inp.item_id" required class="w-full h-9 text-xs">
                                             <option value="">-- Pilih Material / Komponen Input --</option>
                                             <template x-for="it in inputItemsList" :key="it.id">
-                                                <option :value="it.id" x-text="it.label"></option>
+                                                <option :value="String(it.id)"
+                                                        :selected="String(it.id) === String(inp.item_id)"
+                                                        x-text="it.label"></option>
                                             </template>
                                         </select>
                                     </div>
@@ -309,7 +311,7 @@
                                     </button>
                                 </div>
 
-                                <template x-for="(out, oIdx) in formOutputs" :key="oIdx">
+                                <template x-for="(out, oIdx) in formOutputs" :key="out._uid">
                                     <div class="nodec out" data-n="out">
                                         <div class="rr">
                                             <b class="text-xs text-accent uppercase" x-text="'OUTPUT #' + (oIdx + 1)"></b>
@@ -319,7 +321,9 @@
                                         <select :name="'outputs[' + oIdx + '][item_id]'" x-model="out.item_id" required class="w-full h-9 text-xs">
                                             <option value="">-- Pilih Barang Target Output --</option>
                                             <template x-for="it in outputItemsList" :key="it.id">
-                                                <option :value="it.id" x-text="it.label"></option>
+                                                <option :value="String(it.id)"
+                                                        :selected="String(it.id) === String(out.item_id)"
+                                                        x-text="it.label"></option>
                                             </template>
                                         </select>
 
@@ -329,7 +333,7 @@
                                                     ? ('Rasio pemakaian material per 1 ' + (getItemUom(out.item_id, false) || 'Output') + ':')
                                                     : 'Rasio pemakaian material untuk output ini (isi 0 bila pendamping tidak dipakai):'"></div>
 
-                                            <template x-for="(inp, iIdx) in formInputs" :key="'u-' + oIdx + '-' + iIdx">
+                                            <template x-for="(inp, iIdx) in formInputs" :key="'u-' + out._uid + '-' + inp._uid">
                                                 <div>
                                                     <div class="flex items-center justify-between gap-1 mb-1">
                                                         <span class="hasil font-semibold text-slate-700"
@@ -341,7 +345,7 @@
                                                     <div class="inp-calc">
                                                         <input type="text"
                                                                :name="'outputs[' + oIdx + '][usages][' + iIdx + ']'"
-                                                               x-model="out.usages[iIdx]"
+                                                               x-model="out.usages[inp._uid]"
                                                                :required="formOutputs.length === 1 || triggerIndex === iIdx"
                                                                aria-label="Rasio pemakaian"
                                                                placeholder="Contoh: 1/3, 0.7, atau 2"
@@ -350,11 +354,11 @@
                                                             <x-icon name="calc" />
                                                         </span>
                                                     </div>
-                                                    <div class="calc-preview" x-show="evalFormula(out.usages[iIdx]) !== null">
-                                                        Hasil: <b x-text="evalFormula(out.usages[iIdx])"></b>
+                                                    <div class="calc-preview" x-show="evalFormula(out.usages[inp._uid]) !== null">
+                                                        Hasil: <b x-text="evalFormula(out.usages[inp._uid])"></b>
                                                         <span x-text="(getItemUom(inp.item_id, true) ? getItemUom(inp.item_id, true) + ' ' : '') + 'per 1 ' + (getItemUom(out.item_id, false) || 'Output')"></span>
                                                     </div>
-                                                    <div class="calc-err" x-show="String(out.usages[iIdx] || '').trim() !== '' && evalFormula(out.usages[iIdx]) === null" x-cloak>
+                                                    <div class="calc-err" x-show="String(out.usages[inp._uid] || '').trim() !== '' && evalFormula(out.usages[inp._uid]) === null" x-cloak>
                                                         <x-icon name="alert" />
                                                         <span>Format perhitungan tidak valid</span>
                                                     </div>
@@ -466,8 +470,9 @@
                 inputItemsList: inputItemsList,
                 outputItemsList: outputItemsList,
                 triggerIndex: 0,
-                formInputs: [{ item_id: '' }],
-                formOutputs: [{ item_id: '', usages: { 0: '1' } }],
+                _uidSeq: 2,
+                formInputs: [{ _uid: 1, item_id: '' }],
+                formOutputs: [{ _uid: 2, item_id: '', usages: { 1: '1' } }],
 
                 delOpen: false,
                 delData: {
@@ -552,25 +557,25 @@
                     return 'KOMBINASI';
                 },
                 addInput() {
-                    const newIdx = this.formInputs.length;
-                    this.formInputs.push({ item_id: '' });
+                    const uid = ++this._uidSeq;
+                    this.formInputs.push({ _uid: uid, item_id: '' });
                     this.formOutputs.forEach(o => {
                         if (!o.usages) o.usages = {};
-                        if (o.usages[newIdx] === undefined) o.usages[newIdx] = '1';
+                        if (o.usages[uid] === undefined) o.usages[uid] = '1';
                     });
                     this.$nextTick(() => this.drawLinks());
                 },
                 removeInput(idx) {
                     if (this.formInputs.length <= 1) return;
+                    const removed = this.formInputs[idx];
                     this.formInputs.splice(idx, 1);
-                    this.formOutputs.forEach(o => {
-                        const nextUsages = {};
-                        this.formInputs.forEach((_, newIdx) => {
-                            const oldIdx = newIdx >= idx ? newIdx + 1 : newIdx;
-                            nextUsages[newIdx] = (o.usages && o.usages[oldIdx] !== undefined) ? o.usages[oldIdx] : '1';
+                    if (removed) {
+                        this.formOutputs.forEach(o => {
+                            if (o.usages && Object.prototype.hasOwnProperty.call(o.usages, removed._uid)) {
+                                delete o.usages[removed._uid];
+                            }
                         });
-                        o.usages = nextUsages;
-                    });
+                    }
                     if (this.triggerIndex === idx) {
                         this.triggerIndex = 0;
                     } else if (this.triggerIndex > idx) {
@@ -584,12 +589,12 @@
                 addOutput() {
                     const firstUsages = (this.formOutputs[0] && this.formOutputs[0].usages) ? this.formOutputs[0].usages : {};
                     const usageInit = {};
-                    this.formInputs.forEach((_, idx) => {
-                        usageInit[idx] = (firstUsages[idx] !== undefined && String(firstUsages[idx]).trim() !== '')
-                            ? String(firstUsages[idx])
+                    this.formInputs.forEach((inp) => {
+                        usageInit[inp._uid] = (firstUsages[inp._uid] !== undefined && String(firstUsages[inp._uid]).trim() !== '')
+                            ? String(firstUsages[inp._uid])
                             : '1';
                     });
-                    this.formOutputs.push({ item_id: '', usages: usageInit });
+                    this.formOutputs.push({ _uid: ++this._uidSeq, item_id: '', usages: usageInit });
                     this.$nextTick(() => this.drawLinks());
                 },
                 removeOutput(idx) {
@@ -608,24 +613,7 @@
                     return f ? f.uom : '';
                 },
                 evalFormula(val) {
-                    if (val === undefined || val === null || String(val).trim() === '') return null;
-                    const expr = String(val).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!/^[0-9.+\-*\/()]+$/.test(expr)) return null;
-                    if (
-                        /[+\-*\/]{2,}/.test(expr)
-                        || /\(\)/.test(expr)
-                        || /\d\(|\)\d|\)\(/.test(expr)
-                        || /^[+*\/]|[+\-*\/]$/.test(expr)
-                        || /\([+*\/]|[+\-*\/]\)/.test(expr)
-                    ) {
-                        return null;
-                    }
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r) && r >= 0) ? Math.round(r * 100000000) / 100000000 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.evalNonNegative(val, 8) : null;
                 },
                 submitAdd(formEl) {
                     this.addError = '';
@@ -661,7 +649,8 @@
                     if (this.formOutputs.length === 1) {
                         const out = this.formOutputs[0];
                         for (let iIdx = 0; iIdx < this.formInputs.length; iIdx++) {
-                            const raw = out.usages ? out.usages[iIdx] : '';
+                            const inp = this.formInputs[iIdx];
+                            const raw = out.usages ? out.usages[inp._uid] : '';
                             const val = this.evalFormula(raw);
                             if (val === null || val <= 0) {
                                 this.addError = 'Qty Usage pada setiap Material Input wajib berformat valid dan lebih besar dari 0.';
@@ -676,7 +665,8 @@
                         for (let oIdx = 0; oIdx < this.formOutputs.length; oIdx++) {
                             const out = this.formOutputs[oIdx];
                             for (let iIdx = 0; iIdx < this.formInputs.length; iIdx++) {
-                                const raw = out.usages ? out.usages[iIdx] : '';
+                                const inp = this.formInputs[iIdx];
+                                const raw = out.usages ? out.usages[inp._uid] : '';
                                 const isTrig = (iIdx === this.triggerIndex);
                                 if (isTrig) {
                                     const val = this.evalFormula(raw);
@@ -715,10 +705,11 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let gCount = 0;
                         let rCount = 0;
-                        this.$el.querySelectorAll('tbody tr[data-bom-row]').forEach(tr => {
+                        root.querySelectorAll('tbody tr[data-bom-row]').forEach(tr => {
                             if (this.matchRow(tr)) {
                                 gCount++;
                                 rCount += parseInt(tr.dataset.rows || '0', 10);

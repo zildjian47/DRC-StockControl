@@ -39,6 +39,8 @@ class ItemController extends Controller
             'lotTracersAsTarget',
             'bomsAsOutput',
             'bomsAsInput',
+            'bomsAsOutput as boms_as_output_all_count' => fn ($q) => $q->withTrashed(),
+            'bomsAsInput as boms_as_input_all_count'   => fn ($q) => $q->withTrashed(),
         ]);
 
         if ($request->filled('search')) {
@@ -343,9 +345,10 @@ class ItemController extends Controller
                     'std_day_1'       => $calc['std_day_1'],
                 ]);
 
-                InventoryStock::with('item')->get()->each(function ($st) {
-                    $st->update(['status_stock' => $st->calculateDynamicStatus()]);
-                });
+                InventoryStock::with('item')
+                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                    ->get()
+                    ->each(fn ($st) => $st->updateDynamicStatus());
             });
         } else {
             if (in_array($item->type, ['RM', 'KOMPONEN'], true)) {
@@ -376,9 +379,10 @@ class ItemController extends Controller
                     'std_day_1'       => $calc['std_day_1'],
                 ]);
 
-                InventoryStock::with('item')->get()->each(function ($st) {
-                    $st->update(['status_stock' => $st->calculateDynamicStatus()]);
-                });
+                InventoryStock::with('item')
+                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                    ->get()
+                    ->each(fn ($st) => $st->updateDynamicStatus());
             });
         }
 
@@ -392,9 +396,10 @@ class ItemController extends Controller
                 $item->delete();
 
                 // Segarkan status_stock seluruh item aktif (termasuk RM & KOMPONEN yang terhubung via BOM)
-                InventoryStock::with('item')->whereHas('item')->get()->each(function ($st) {
-                    $st->update(['status_stock' => $st->calculateDynamicStatus()]);
-                });
+                InventoryStock::with('item')
+                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                    ->get()
+                    ->each(fn ($st) => $st->updateDynamicStatus());
             });
 
             return redirect()->route('items.index')->with('success', 'Item berhasil dinonaktifkan karena sudah memiliki riwayat transaksi.');
@@ -429,9 +434,10 @@ class ItemController extends Controller
             );
 
             // Segarkan status_stock seluruh item aktif (termasuk RM & KOMPONEN pembentuknya di BOM)
-            InventoryStock::with('item')->whereHas('item')->get()->each(function ($st) {
-                $st->update(['status_stock' => $st->calculateDynamicStatus()]);
-            });
+            InventoryStock::with('item')
+                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                ->get()
+                ->each(fn ($st) => $st->updateDynamicStatus());
         });
 
         return redirect()->route('items.trashed')->with('success', 'Item berhasil diaktifkan kembali.');

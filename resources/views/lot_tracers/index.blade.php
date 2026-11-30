@@ -413,10 +413,11 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let gCount = 0;
                         let tCount = 0;
-                        const rows = this.$el.querySelectorAll('tbody tr[data-search]');
+                        const rows = root.querySelectorAll('tbody tr[data-search]');
                         rows.forEach(tr => {
                             if (this.matchGroup(tr)) {
                                 gCount++;

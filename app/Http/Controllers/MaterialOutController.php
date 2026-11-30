@@ -170,7 +170,7 @@ class MaterialOutController extends Controller
             $meta          = $this->resolveBomMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
             $row->bom_type = $meta['bom_type'];
             $rawEst        = $meta['qty_usage'] > 0 ? ((float) $row->qty / $meta['qty_usage']) : 0;
-            $estOut        = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : $rawEst;
+            $estOut        = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : round($rawEst, 2);
 
             $compList = [];
             foreach ($meta['companions'] as $comp) {
@@ -404,6 +404,8 @@ class MaterialOutController extends Controller
         }
 
         $candidateGroups = [];
+        $inactiveItems   = [];
+
         foreach ($matchedTriggers as $mt) {
             $groupKey   = $mt->bom_group;
             $displayKey = $groupKey ?: ('LEGACY-' . $mt->process_id . '-' . $mt->output_item_id);
@@ -421,14 +423,21 @@ class MaterialOutController extends Controller
 
             $triggersPayload   = [];
             $companionsPayload = [];
+            $groupHasInactive  = false;
 
             foreach ($triggerBomsInGroup as $tBom) {
-                $outIt             = $tBom->outputItem;
+                $outIt = $tBom->outputItem;
+                if (!$outIt || $outIt->trashed()) {
+                    $groupHasInactive = true;
+                    $inactiveItems[$tBom->output_item_id] = $outIt?->part_name ?? ('Item #' . $tBom->output_item_id);
+                    continue;
+                }
+
                 $triggersPayload[] = [
                     'output_item_id'    => $tBom->output_item_id,
-                    'part_no'           => $outIt && $outIt->part_no ? strtoupper(trim($outIt->part_no)) : '-',
-                    'part_name'         => $outIt ? strtoupper(trim($outIt->part_name)) : '-',
-                    'uom'               => $outIt?->uom ?? 'PCS',
+                    'part_no'           => $outIt->part_no ? strtoupper(trim($outIt->part_no)) : '-',
+                    'part_name'         => strtoupper(trim($outIt->part_name)),
+                    'uom'               => $outIt->uom ?? 'PCS',
                     'qty_usage'         => (float) $tBom->qty_usage,
                     'qty_usage_display' => $tBom->formatted_qty_usage,
                 ];
@@ -444,9 +453,12 @@ class MaterialOutController extends Controller
 
                 foreach ($compQuery->get() as $cBom) {
                     $cIt = $cBom->inputItem;
-                    if (!$cIt) {
+                    if (!$cIt || $cIt->trashed()) {
+                        $groupHasInactive = true;
+                        $inactiveItems[$cBom->input_item_id] = $cIt?->part_name ?? ('Item #' . $cBom->input_item_id);
                         continue;
                     }
+
                     $companionsPayload[] = [
                         'output_item_id' => $cBom->output_item_id,
                         'input_item_id'  => $cIt->id,
@@ -457,6 +469,10 @@ class MaterialOutController extends Controller
                         'qty_usage'      => (float) $cBom->qty_usage,
                     ];
                 }
+            }
+
+            if ($groupHasInactive || empty($triggersPayload)) {
+                continue;
             }
 
             $outputsLabel = collect($triggersPayload)
@@ -472,6 +488,16 @@ class MaterialOutController extends Controller
                 'triggers'      => $triggersPayload,
                 'companions'    => $companionsPayload,
             ];
+        }
+
+        if (empty($candidateGroups)) {
+            $inactiveList = implode(', ', array_values($inactiveItems));
+            return response()->json([
+                'ok'      => false,
+                'message' => $inactiveList !== ''
+                    ? "Resep BOM untuk {$materialItem->part_name} → {$item->part_name} tidak dapat digunakan karena terdapat item nonaktif: {$inactiveList}."
+                    : "Pasangan {$materialItem->part_name} → {$item->part_name} tidak memiliki resep BOM aktif yang valid.",
+            ]);
         }
 
         $existingLots = LotTracer::pluck('lot_number')->unique()->values()->all();
@@ -525,7 +551,8 @@ class MaterialOutController extends Controller
         }
 
         // Hanya BOM aktif yang boleh dipakai untuk transaksi Material Out baru
-        $bomQuery = Bom::where('input_item_id', $materialItem->id)
+        $bomQuery = Bom::with('outputItem')
+            ->where('input_item_id', $materialItem->id)
             ->where('output_item_id', $targetItem->id)
             ->where('is_trigger', true);
 
@@ -540,7 +567,8 @@ class MaterialOutController extends Controller
 
         $groupKey = $triggerBom->bom_group;
         if (!empty($groupKey) && (str_starts_with($groupKey, 'MO-') || str_starts_with($groupKey, 'CB-'))) {
-            $triggerBomsInGroup = Bom::where('bom_group', $groupKey)
+            $triggerBomsInGroup = Bom::with('outputItem')
+                ->where('bom_group', $groupKey)
                 ->where('input_item_id', $materialItem->id)
                 ->where('is_trigger', true)
                 ->get();
@@ -550,6 +578,11 @@ class MaterialOutController extends Controller
 
         $companionDeductions = [];
         foreach ($triggerBomsInGroup as $tBom) {
+            if (!$tBom->outputItem || $tBom->outputItem->trashed()) {
+                $outName = $tBom->outputItem?->part_name ?? ('Item #' . $tBom->output_item_id);
+                return back()->withInput()->with('error', "Target Output {$outName} pada grup BOM ini sudah dinonaktifkan. Perbarui resep BOM terlebih dahulu.");
+            }
+
             $rawEst       = (float) $tBom->qty_usage > 0 ? ($qtyOut / (float) $tBom->qty_usage) : 0;
             $estTargetQty = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : round($rawEst, 2);
 
@@ -567,6 +600,11 @@ class MaterialOutController extends Controller
             }
 
             foreach ($compQuery->get() as $compBom) {
+                if (!$compBom->inputItem || $compBom->inputItem->trashed()) {
+                    $cName = $compBom->inputItem?->part_name ?? ('Item #' . $compBom->input_item_id);
+                    return back()->withInput()->with('error', "Komponen pendamping {$cName} pada resep BOM ini sudah dinonaktifkan. Perbarui resep BOM terlebih dahulu.");
+                }
+
                 $needed = round($estTargetQty * (float) $compBom->qty_usage, 2);
                 if ($needed > 0) {
                     $cId = (int) $compBom->input_item_id;
@@ -733,7 +771,7 @@ class MaterialOutController extends Controller
                             }
                         }
 
-                        // Hitung total selisih setiap komponen pendamping lintas sibling terlebih dahulu
+                        // Hitung total selisih setiap komponen pendamping lintas sibling (selaras pembulatan dengan store)
                         $companionDiffs = [];
                         $siblingMetas   = [];
 
@@ -742,9 +780,9 @@ class MaterialOutController extends Controller
                             $siblingMetas[$sib->id] = $meta;
 
                             $rawOldEst = $meta['qty_usage'] > 0 ? ($oldQty / $meta['qty_usage']) : 0;
-                            $oldEst    = abs($rawOldEst - round($rawOldEst)) < 0.001 ? round($rawOldEst) : $rawOldEst;
+                            $oldEst    = abs($rawOldEst - round($rawOldEst)) < 0.001 ? round($rawOldEst) : round($rawOldEst, 2);
                             $rawNewEst = $meta['qty_usage'] > 0 ? ($newQty / $meta['qty_usage']) : 0;
-                            $newEst    = abs($rawNewEst - round($rawNewEst)) < 0.001 ? round($rawNewEst) : $rawNewEst;
+                            $newEst    = abs($rawNewEst - round($rawNewEst)) < 0.001 ? round($rawNewEst) : round($rawNewEst, 2);
 
                             if ($newEst > Item::MAX_QTY) {
                                 throw new \RuntimeException('Target estimasi hasil produksi hasil koreksi melebihi batas maksimal 99.999.999,99.');

@@ -7,8 +7,10 @@ use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules;
 use Illuminate\Validation\ValidationException;
@@ -67,6 +69,14 @@ class NewPasswordController extends Controller
                     'password'       => Hash::make($request->password),
                     'remember_token' => Str::random(60),
                 ])->save();
+
+                // Keluarkan seluruh sesi lama perangkat lain setelah password di-reset
+                $sessionTable = (string) config('session.table', 'sessions');
+                if (config('session.driver') === 'database' && Schema::hasTable($sessionTable)) {
+                    DB::table($sessionTable)
+                        ->where('user_id', $user->id)
+                        ->delete();
+                }
 
                 event(new PasswordReset($user));
             }

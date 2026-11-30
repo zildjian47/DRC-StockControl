@@ -1,0 +1,407 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Bom;
+use App\Models\Company;
+use App\Models\InventoryStock;
+use App\Models\Item;
+use App\Models\LotTracer;
+use App\Models\Process;
+use App\Models\User;
+use App\Services\StockSnapshotService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use Tests\TestCase;
+
+class StabilizationRegressionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function createPpic(): User
+    {
+        return User::create([
+            'name'              => 'Admin PPIC',
+            'username'          => 'ppic.reg',
+            'email'             => 'ppic.reg@drc.co.id',
+            'password'          => Hash::make('password123'),
+            'role'              => User::ROLE_PPIC,
+            'status'            => User::STATUS_ACTIVE,
+            'email_verified_at' => now(),
+        ]);
+    }
+
+    public function test_bom_store_rejects_supplier_komponen_as_target_output(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP1', 'company_name' => 'PT Supplier 1', 'type_company' => 'SUPPLIER']);
+        $internal = Company::create(['company_code' => 'DRC', 'company_name' => 'PT Internal', 'type_company' => 'INTERNAL']);
+        $process  = Process::create(['process_name' => 'STAMPING']);
+
+        $rm = Item::create([
+            'part_no'    => 'RM-01',
+            'part_name'  => 'COIL STEEL',
+            'type'       => 'RM',
+            'uom'        => 'KG',
+            'company_id' => $supplier->id,
+        ]);
+
+        $kompSupplier = Item::create([
+            'part_no'    => 'KM-SUP-01',
+            'part_name'  => 'BOLT SUPPLIER',
+            'type'       => 'KOMPONEN',
+            'uom'        => 'PCS',
+            'company_id' => $supplier->id,
+        ]);
+
+        $kompInternal = Item::create([
+            'part_no'    => 'KM-INT-01',
+            'part_name'  => 'BRACKET INTERNAL',
+            'type'       => 'KOMPONEN',
+            'uom'        => 'PCS',
+            'company_id' => $internal->id,
+        ]);
+
+        // Ditolak: KOMPONEN ber-perusahaan SUPPLIER tidak boleh jadi Target Output BOM
+        $respReject = $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $process->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $rm->id]],
+            'outputs'       => [['item_id' => $kompSupplier->id, 'usages' => [0 => '1']]],
+        ]);
+        $respReject->assertSessionHas('error');
+        $this->assertDatabaseCount('boms', 0);
+
+        // Diterima: KOMPONEN ber-perusahaan INTERNAL sah menjadi Target Output BOM
+        $respOk = $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $process->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $rm->id]],
+            'outputs'       => [['item_id' => $kompInternal->id, 'usages' => [0 => '1']]],
+        ]);
+        $respOk->assertSessionHas('success');
+        $this->assertDatabaseCount('boms', 1);
+    }
+
+    public function test_material_out_blocks_bom_with_archived_companion_item(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP2', 'company_name' => 'PT Supplier 2', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST2', 'company_name' => 'PT Customer 2', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'ASSY']);
+
+        $rm = Item::create([
+            'part_no' => 'RM-TRG', 'part_name' => 'PLATE TRIGGER', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id,
+        ]);
+        $comp = Item::create([
+            'part_no' => 'KM-PEND', 'part_name' => 'NUT PENDAMPING', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id,
+        ]);
+        $fg = Item::create([
+            'part_no' => 'FG-ASSY', 'part_name' => 'ASSY PART', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+        ]);
+
+        InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+        InventoryStock::create(['item_id' => $comp->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        Bom::create([
+            'bom_group' => 'MI-1-TEST1', 'process_id' => $process->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+        Bom::create([
+            'bom_group' => 'MI-1-TEST1', 'process_id' => $process->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $comp->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false,
+        ]);
+
+        // Arsipkan komponen pendamping
+        $comp->delete();
+
+        $lookup = $this->actingAs($ppic)->getJson(route('material_outs.lookup', [
+            'step'             => 2,
+            'code'             => 'ITEM:' . $fg->id,
+            'material_item_id' => $rm->id,
+        ]));
+        $lookup->assertOk()->assertJson(['ok' => false]);
+
+        $store = $this->actingAs($ppic)->post(route('material_outs.store'), [
+            'material_item_id' => $rm->id,
+            'target_item_id'   => $fg->id,
+            'lot_number'       => 'J260901',
+            'qty'              => '10',
+            'bom_group'        => 'MI-1-TEST1',
+        ]);
+        $store->assertSessionHas('error');
+        $this->assertDatabaseCount('material_outs', 0);
+        $this->assertEquals(50.0, (float) InventoryStock::where('item_id', $rm->id)->value('current_stock'));
+    }
+
+    public function test_production_ng_lookup_and_store_enforce_positive_stock_and_active_item(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP3', 'company_name' => 'PT Supplier 3', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST3', 'company_name' => 'PT Customer 3', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'PRESS']);
+
+        $rm = Item::create([
+            'part_no' => 'RM-03', 'part_name' => 'SHEET 03', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id,
+        ]);
+        $fg = Item::create([
+            'part_no' => 'FG-03', 'part_name' => 'PART 03', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+        ]);
+
+        // Stok gudang 0 padahal Act FG di Lot masih 20 (mis. barang sudah habis terkirim)
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        $lot = LotTracer::create([
+            'lot_number'          => 'J260902',
+            'process_id'          => $process->id,
+            'material_item_id'    => $rm->id,
+            'target_item_id'      => $fg->id,
+            'qty_material_out'    => 20,
+            'qty_material_return' => 0,
+            'target_qty_estimasi' => 20,
+            'actual_qty_prod'     => 20,
+            'qty_ng'              => 0,
+            'qty_wip'             => 0,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        $lookupZero = $this->actingAs($ppic)->getJson(route('production_ngs.lookup', ['code' => 'ITEM:' . $fg->id]));
+        $lookupZero->assertOk()->assertJson(['ok' => false]);
+
+        // Jika stok ada tetapi item sudah diarsipkan, store() wajib menolak
+        InventoryStock::where('item_id', $fg->id)->update(['current_stock' => 20]);
+        $fg->delete();
+
+        $storeArchived = $this->actingAs($ppic)->post(route('production_ngs.store'), [
+            'lot_tracer_id'  => $lot->id,
+            'qty_ng'         => '2',
+            'problem_reason' => 'MATERIAL',
+        ]);
+        $storeArchived->assertSessionHas('error');
+        $this->assertDatabaseCount('production_ngs', 0);
+    }
+
+    public function test_stock_snapshot_pot_max_avoids_float_precision_loss_and_rm_info_wip_matches(): void
+    {
+        $supplier = Company::create(['company_code' => 'SUP4', 'company_name' => 'PT Supplier 4', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST4', 'company_name' => 'PT Customer 4', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'SHEARING']);
+
+        $rm = Item::create([
+            'part_no' => 'RM-FLT', 'part_name' => 'COIL FLOAT', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id,
+        ]);
+        $fg = Item::create([
+            'part_no' => 'FG-FLT', 'part_name' => 'PART FLOAT', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+        ]);
+
+        // Kasus klasik IEEE-754: 0.3 / 0.1 = 2.9999999999999996 -> harus menghasilkan Potensi Max = 3
+        InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 0.30, 'status_stock' => 'NORMAL STOCK']);
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        Bom::create([
+            'bom_group'         => 'SG-1-FLT01',
+            'process_id'        => $process->id,
+            'output_item_id'    => $fg->id,
+            'input_item_id'     => $rm->id,
+            'qty_usage'         => 0.1,
+            'qty_usage_display' => '0.1',
+            'is_trigger'        => true,
+        ]);
+
+        LotTracer::create([
+            'lot_number'          => 'J260903',
+            'bom_group'           => 'SG-1-FLT01',
+            'process_id'          => $process->id,
+            'material_item_id'    => $rm->id,
+            'target_item_id'      => $fg->id,
+            'qty_material_out'    => 10,
+            'qty_material_return' => 2,
+            'target_qty_estimasi' => 80,
+            'actual_qty_prod'     => 30, // terpakai 3.0 KG, sisa di mesin = 5.0 KG
+            'qty_ng'              => 0,
+            'qty_wip'             => 50,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        $built = app(StockSnapshotService::class)->buildAll();
+        $fgRow = $built['items']->firstWhere('id', $fg->id);
+        $rmRow = $built['items']->firstWhere('id', $rm->id);
+
+        $this->assertEquals(3.0, (float) $fgRow['pot_max']);
+        $this->assertEquals(5.0, (float) $rmRow['wip_active']);
+
+        // Modal Informasi Item & Kartu Mobile untuk RM harus melaporkan wip_qty identik (5.0)
+        $rm->refresh()->load(['company', 'inventoryStock', 'bomsAsInput', 'bomsAsOutput']);
+        $this->assertEquals(5.0, (float) $rm->material_info_payload['wip_qty']);
+    }
+
+    public function test_lot_tracer_preload_prioritizes_active_bom_over_trashed_bom_for_legacy_lot(): void
+    {
+        $supplier = Company::create(['company_code' => 'SUP5', 'company_name' => 'PT Supplier 5', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST5', 'company_name' => 'PT Customer 5', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'STAMPING']);
+
+        $rm = Item::create(['part_no' => 'RM-LG', 'part_name' => 'RM LEGACY', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $fg = Item::create(['part_no' => 'FG-LG', 'part_name' => 'FG LEGACY', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        $oldBom = Bom::create([
+            'bom_group' => null, 'process_id' => $process->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rm->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => true,
+        ]);
+        $oldBom->delete();
+
+        $activeBom = Bom::create([
+            'bom_group' => 'SG-1-NEW01', 'process_id' => $process->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+
+        $lot = LotTracer::create([
+            'lot_number'          => 'J260904',
+            'bom_group'           => null,
+            'process_id'          => $process->id,
+            'material_item_id'    => $rm->id,
+            'target_item_id'      => $fg->id,
+            'qty_material_out'    => 10,
+            'qty_material_return' => 0,
+            'target_qty_estimasi' => 10,
+            'actual_qty_prod'     => 4,
+            'qty_ng'              => 0,
+            'qty_wip'             => 6,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        $lots = LotTracer::where('id', $lot->id)->get();
+        LotTracer::preloadForCollection($lots);
+
+        $resolved = $lots->first()->resolveTriggerBom();
+        $this->assertNotNull($resolved);
+        $this->assertEquals($activeBom->id, $resolved->id);
+    }
+
+    public function test_po_import_preview_wd_preserves_excel_row_wd_for_zero_po_item(): void
+    {
+        $ppic     = $this->createPpic();
+        $customer = Company::create(['company_code' => 'CUST6', 'company_name' => 'PT Customer 6', 'type_company' => 'CUSTOMER']);
+
+        $itemZeroPo = Item::create([
+            'part_no' => 'FG-ZPO', 'part_name' => 'ITEM ZERO PO', 'type' => 'FG', 'uom' => 'PCS',
+            'company_id' => $customer->id, 'qty_po' => 0, 'working_days' => 20, 'qty_kanban' => 10,
+        ]);
+        $itemWithPo = Item::create([
+            'part_no' => 'FG-WPO', 'part_name' => 'ITEM WITH PO', 'type' => 'FG', 'uom' => 'PCS',
+            'company_id' => $customer->id, 'qty_po' => 100, 'working_days' => 20, 'qty_kanban' => 10,
+        ]);
+
+        $spreadsheet = new Spreadsheet();
+        $sheet       = $spreadsheet->getActiveSheet();
+        $sheet->fromArray([
+            ['ID', 'Part No', 'Qty PO Baru', 'WD Baru'],
+            [$itemZeroPo->id, $itemZeroPo->part_no, null, 18],
+            [$itemWithPo->id, $itemWithPo->part_no, 200, null],
+        ]);
+
+        $tmpPath = tempnam(sys_get_temp_dir(), 'po_wd_') . '.xlsx';
+        (new Xlsx($spreadsheet))->save($tmpPath);
+        $spreadsheet->disconnectWorksheets();
+
+        try {
+            $upload = new UploadedFile(
+                $tmpPath,
+                'po_wd.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                null,
+                true
+            );
+
+            $this->actingAs($ppic)->post(route('items.po_import.preview'), ['file' => $upload])
+                ->assertRedirect(route('items.po_import.index'));
+
+            // Terapkan WD massal 22 hanya untuk item ber-PO > 0 (include_zero_po = 0)
+            $this->actingAs($ppic)->post(route('items.po_import.preview_wd'), [
+                'bulk_wd'          => 22,
+                'apply_to_preview' => 1,
+                'include_zero_po'  => 0,
+            ])->assertRedirect(route('items.po_import.index'));
+
+            $preview = session('po_import_preview');
+            $changes = collect($preview['changes'] ?? []);
+
+            $zeroRow = $changes->firstWhere('item_id', $itemZeroPo->id);
+            $withRow = $changes->firstWhere('item_id', $itemWithPo->id);
+
+            $this->assertNotNull($zeroRow, 'Baris WD Baru dari Excel untuk item Qty PO = 0 wajib dipertahankan.');
+            $this->assertEquals(18, (int) $zeroRow['new_working_days']);
+            $this->assertEquals(22, (int) $withRow['new_working_days']);
+            $this->assertEquals(200.0, (float) $withRow['new_qty_po']);
+        } finally {
+            @unlink($tmpPath);
+        }
+    }
+
+    public function test_password_reset_purges_existing_database_sessions(): void
+    {
+        $user = $this->createPpic();
+        config(['session.driver' => 'database']);
+
+        if (Schema::hasTable('sessions')) {
+            DB::table('sessions')->insert([
+                'id'            => 'stale-session-id-001',
+                'user_id'       => $user->id,
+                'ip_address'    => '127.0.0.1',
+                'user_agent'    => 'PHPUnit',
+                'payload'       => base64_encode('test'),
+                'last_activity' => time(),
+            ]);
+        }
+
+        $token = Password::broker()->createToken($user);
+
+        $resp = $this->post(route('password.store'), [
+            'token'                 => $token,
+            'email'                 => $user->email,
+            'password'              => 'NewStrongPass123!',
+            'password_confirmation' => 'NewStrongPass123!',
+        ]);
+
+        $resp->assertRedirect(route('login'));
+        if (Schema::hasTable('sessions')) {
+            $this->assertDatabaseMissing('sessions', ['id' => 'stale-session-id-001']);
+        }
+    }
+
+    public function test_blade_templates_follow_alpine_root_and_central_calc_guardrails(): void
+    {
+        $viewsDir = resource_path('views');
+        $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($viewsDir));
+
+        $badElFiles   = [];
+        $badFuncFiles = [];
+
+        foreach ($iterator as $file) {
+            if (!$file->isFile() || !str_ends_with($file->getFilename(), '.blade.php')) {
+                continue;
+            }
+            $content = file_get_contents($file->getPathname()) ?: '';
+            $relPath = str_replace(base_path() . DIRECTORY_SEPARATOR, '', $file->getPathname());
+
+            if (preg_match('/this\.\$el\.querySelectorAll\(\s*[\'"]tbody/i', $content)) {
+                $badElFiles[] = $relPath;
+            }
+            if (preg_match('/Function\(\s*[\'"]return\s*\(/i', $content)) {
+                $badFuncFiles[] = $relPath;
+            }
+        }
+
+        $this->assertSame([], $badElFiles, 'Ditemukan this.$el.querySelectorAll(tbody...) yang rawan bug Alpine scope: ' . implode(', ', $badElFiles));
+        $this->assertSame([], $badFuncFiles, 'Ditemukan kalkulator Function(return...) sloppy mode (wajib gunakan window.DRCCalc): ' . implode(', ', $badFuncFiles));
+    }
+}

@@ -209,9 +209,10 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let c = 0;
-                        this.$el.querySelectorAll('tbody tr[data-inv-row]').forEach(tr => {
+                        root.querySelectorAll('tbody tr[data-inv-row]').forEach(tr => {
                             if (this.matchRow(tr)) {
                                 c++;
                                 const noCell = tr.querySelector('[data-col-no]');

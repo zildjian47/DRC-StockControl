@@ -394,7 +394,7 @@
 
   .page-head {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
@@ -513,14 +513,14 @@
     height: 34px;
     min-height: 34px;
     margin: 0;
-    padding: 0 13px;
+    padding: 0 12px;
     border: 1px solid var(--line2);
     border-radius: var(--r);
     background: var(--surface);
     color: var(--ink);
     font-size: 12.5px;
     font-weight: 600;
-    line-height: 1 !important;
+    line-height: 1;
     text-decoration: none;
     white-space: nowrap;
     vertical-align: middle;
@@ -534,18 +534,23 @@
     flex: 0 0 15px;
     display: block;
     margin: 0;
+    stroke-width: 1.85;
   }
 
-  .btn > span {
+  .btn > span:not(.count-chip):not(.pill) {
     display: inline-flex;
     align-items: center;
     line-height: 1;
+    padding-top: 1px;
   }
 
+  /* Samakan persis tinggi (20px) & kompensasi optis (padding-top: 1px) dengan .count-chip pada header tabel */
   .btn > .count-chip {
-    height: 18px;
-    min-height: 18px;
-    padding: 0 6px;
+    height: 20px;
+    min-height: 20px;
+    min-width: 20px;
+    padding: 1px 6px 0;
+    margin-left: 1px;
     line-height: 1;
   }
 
@@ -638,16 +643,28 @@
   /* ===== Tombol Grup: Lurus Rata Piksel untuk Campuran <a> & <button> ===== */
   .btn-group {
     display: inline-flex;
-    align-items: stretch;
+    align-items: center;
+    height: 34px;
+    line-height: 0;
     vertical-align: middle;
+  }
+
+  .btn-group:has(> .btn-sm) {
+    height: 28px;
   }
 
   .btn-group > .btn {
     box-sizing: border-box;
     flex: 0 0 auto;
+    height: 100%;
+    min-height: 0;
     border-radius: 0;
     margin: 0;
     margin-left: -1px;
+  }
+
+  .btn-group > .btn.btn-sm {
+    height: 28px;
   }
 
   .btn-group > .btn:first-child {

@@ -17,8 +17,10 @@ use Illuminate\Validation\Rule;
 
 class BomController extends Controller
 {
-    private const ALLOWED_INPUT_TYPES  = ['RM', 'KOMPONEN', 'FG/KOMPONEN'];
-    private const ALLOWED_OUTPUT_TYPES = ['FG', 'FG/KOMPONEN', 'KOMPONEN'];
+    private const ALLOWED_INPUT_TYPES          = ['RM', 'KOMPONEN', 'FG/KOMPONEN'];
+    private const ALLOWED_OUTPUT_TYPES         = ['FG', 'FG/KOMPONEN', 'KOMPONEN'];
+    private const ALLOWED_INPUT_COMPANY_TYPES  = ['SUPPLIER', 'INTERNAL'];
+    private const ALLOWED_OUTPUT_COMPANY_TYPES = ['INTERNAL', 'CUSTOMER'];
 
     public static function evaluateMath($expr): float
     {
@@ -35,13 +37,23 @@ class BomController extends Controller
     {
         $processes = Process::orderBy('process_name', 'asc')->get();
 
+        // Target Output BOM wajib selaras dengan MaterialOut & Production (INTERNAL / CUSTOMER)
         $outputItems = Item::with('company')
             ->whereIn('type', self::ALLOWED_OUTPUT_TYPES)
+            ->where(function ($q) {
+                $q->whereNull('company_id')
+                    ->orWhereHas('company', fn ($cq) => $cq->whereIn('type_company', self::ALLOWED_OUTPUT_COMPANY_TYPES));
+            })
             ->orderBy('part_name', 'asc')
             ->get();
 
+        // Material Input BOM wajib selaras dengan MaterialOut (SUPPLIER / INTERNAL)
         $inputItems = Item::with('company')
             ->whereIn('type', self::ALLOWED_INPUT_TYPES)
+            ->where(function ($q) {
+                $q->whereNull('company_id')
+                    ->orWhereHas('company', fn ($cq) => $cq->whereIn('type_company', self::ALLOWED_INPUT_COMPANY_TYPES));
+            })
             ->orderBy('part_name', 'asc')
             ->get();
 
@@ -101,12 +113,13 @@ class BomController extends Controller
         ]);
 
         $processId = (int) $request->process_id;
+
+        // Pertahankan kunci asli $rawInputs agar tetap sinkron dengan trigger_index & outputs[*][usages][key]
         $rawInputs = collect($request->input('inputs', []))
-            ->filter(fn ($i) => !empty($i['item_id']))
-            ->values();
+            ->filter(fn ($i) => is_array($i) && !empty($i['item_id']));
 
         $rawOutputs = collect($request->input('outputs', []))
-            ->filter(fn ($o) => !empty($o['item_id']))
+            ->filter(fn ($o) => is_array($o) && !empty($o['item_id']))
             ->values();
 
         if ($rawInputs->isEmpty() || $rawOutputs->isEmpty()) {
@@ -124,30 +137,44 @@ class BomController extends Controller
             return back()->withInput()->with('error', 'Terdapat Target Output yang dipilih ganda dalam 1 resep.');
         }
 
-        // Validasi keaktifan dan kesesuaian tipe item Input vs Output di backend
-        $itemsById = Item::whereIn('id', $inputIds->merge($outputIds)->unique()->all())
+        // Validasi keaktifan, tipe item, dan tipe perusahaan Input vs Output secara simetris dengan MaterialOut & Production
+        $itemsById = Item::with('company')
+            ->whereIn('id', $inputIds->merge($outputIds)->unique()->all())
             ->get()
             ->keyBy('id');
 
         foreach ($inputIds as $inId) {
-            $inItem = $itemsById->get($inId);
+            $inItem   = $itemsById->get($inId);
+            $compType = $inItem?->company?->type_company ?? 'INTERNAL';
+
             if (!$inItem || !in_array($inItem->type, self::ALLOWED_INPUT_TYPES, true)) {
                 $label = $inItem ? "{$inItem->part_name} ({$inItem->type})" : "ID #{$inId}";
                 return back()->withInput()->with('error', "Item {$label} tidak dapat dijadikan Material Input (wajib RM, KOMPONEN, atau FG/KOMPONEN aktif).");
             }
+
+            if (!in_array($compType, self::ALLOWED_INPUT_COMPANY_TYPES, true)) {
+                return back()->withInput()->with('error', "Item {$inItem->part_name} ber-perusahaan {$compType} tidak dapat dijadikan Material Input (wajib SUPPLIER atau INTERNAL).");
+            }
         }
 
         foreach ($outputIds as $outId) {
-            $outItem = $itemsById->get($outId);
+            $outItem  = $itemsById->get($outId);
+            $compType = $outItem?->company?->type_company ?? 'INTERNAL';
+
             if (!$outItem || !in_array($outItem->type, self::ALLOWED_OUTPUT_TYPES, true)) {
                 $label = $outItem ? "{$outItem->part_name} ({$outItem->type})" : "ID #{$outId}";
                 return back()->withInput()->with('error', "Item {$label} tidak dapat dijadikan Target Output (wajib FG, FG/KOMPONEN, atau KOMPONEN aktif).");
             }
+
+            if (!in_array($compType, self::ALLOWED_OUTPUT_COMPANY_TYPES, true)) {
+                return back()->withInput()->with('error', "Item {$outItem->part_name} ({$outItem->type} · {$compType}) tidak dapat dijadikan Target Output BOM (wajib ber-perusahaan INTERNAL atau CUSTOMER).");
+            }
         }
 
-        $triggerIndex = (int) $request->input('trigger_index', 0);
-        if (!isset($rawInputs[$triggerIndex])) {
-            $triggerIndex = 0;
+        $requestedTriggerKey = (string) $request->input('trigger_index', '');
+        $validInputKeys      = $rawInputs->keys()->map(fn ($k) => (string) $k);
+        if ($requestedTriggerKey === '' || !$validInputKeys->contains($requestedTriggerKey)) {
+            $requestedTriggerKey = (string) $rawInputs->keys()->first();
         }
 
         $inCount  = $rawInputs->count();
@@ -193,13 +220,13 @@ class BomController extends Controller
                     'input_item_id'     => $inItemId,
                     'qty_usage'         => $qtyVal,
                     'qty_usage_display' => Bom::formatDisplayInput($rawExpr, $qtyVal),
-                    'is_trigger'        => ($idx === $triggerIndex),
+                    'is_trigger'        => ((string) $idx === $requestedTriggerKey),
                     'created_at'        => now(),
                     'updated_at'        => now(),
                 ];
             }
         } else {
-            foreach ($rawOutputs as $oIdx => $outData) {
+            foreach ($rawOutputs as $outData) {
                 $outItemId = (int) $outData['item_id'];
                 $usagesMap = $outData['usages'] ?? [];
 
@@ -209,7 +236,7 @@ class BomController extends Controller
                         return back()->withInput()->with('error', 'Material Input dan Target Output tidak boleh item yang sama.');
                     }
 
-                    $isTrigger = ($iIdx === $triggerIndex);
+                    $isTrigger = ((string) $iIdx === $requestedTriggerKey);
                     $rawExpr   = (is_array($usagesMap) && array_key_exists($iIdx, $usagesMap))
                         ? $usagesMap[$iIdx]
                         : ($inData['qty_usage'] ?? 0);
@@ -253,7 +280,10 @@ class BomController extends Controller
 
         DB::transaction(function () use ($rowsToInsert) {
             Bom::insert($rowsToInsert);
-            InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::with('item')
+                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                ->get()
+                ->each(fn ($s) => $s->updateDynamicStatus());
         });
 
         return redirect()->route('boms.index')->with('success', "Resep BOM ({$bomGroup}) berhasil disimpan.");
@@ -308,7 +338,10 @@ class BomController extends Controller
                         ->where('output_item_id', $bom->output_item_id)
                         ->delete();
                 }
-                InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+                InventoryStock::with('item')
+                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                    ->get()
+                    ->each(fn ($s) => $s->updateDynamicStatus());
             });
 
             return redirect()->route('boms.index')
@@ -323,7 +356,10 @@ class BomController extends Controller
                     ->where('output_item_id', $bom->output_item_id)
                     ->forceDelete();
             }
-            InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::with('item')
+                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                ->get()
+                ->each(fn ($s) => $s->updateDynamicStatus());
         });
 
         return redirect()->route('boms.index')
@@ -386,7 +422,10 @@ class BomController extends Controller
                     ->where('output_item_id', $bom->output_item_id)
                     ->restore();
             }
-            InventoryStock::with('item')->get()->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::with('item')
+                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                ->get()
+                ->each(fn ($s) => $s->updateDynamicStatus());
         });
 
         return redirect()->route('boms.trashed')

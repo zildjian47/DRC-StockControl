@@ -28,9 +28,9 @@ class ItemPoImportController extends Controller
 
     public function index(Request $request): View
     {
-        $eligibleCount   = Item::whereIn('type', self::ALLOWED_TYPES)->count();
-        $activePoCount   = Item::whereIn('type', self::ALLOWED_TYPES)->where('qty_po', '>', 0)->count();
-        $preview         = $request->session()->get(self::SESSION_KEY);
+        $eligibleCount = Item::whereIn('type', self::ALLOWED_TYPES)->count();
+        $activePoCount = Item::whereIn('type', self::ALLOWED_TYPES)->where('qty_po', '>', 0)->count();
+        $preview       = $request->session()->get(self::SESSION_KEY);
 
         return view('items.po-import', compact('eligibleCount', 'activePoCount', 'preview'));
     }
@@ -443,24 +443,28 @@ class ItemPoImportController extends Controller
             $newCalc = Item::calculatePoKanbanStd($newQtyPo, $newWd, $kanban);
 
             $rowPayload = [
-                'row'              => $r,
-                'item_id'          => $item->id,
-                'part_no'          => $item->part_no ?: '-',
-                'part_name'        => $item->part_name,
-                'type'             => $item->type,
-                'uom'              => $item->uom,
-                'company_code'     => $item->company->company_code ?? 'INTERNAL',
-                'working_days'     => $newWd,
-                'old_working_days' => $oldWd,
-                'new_working_days' => $newWd,
-                'diff_wd'          => $newWd - $oldWd,
-                'qty_kanban'       => $kanban,
-                'old_qty_po'       => $oldQtyPo,
-                'new_qty_po'       => $newQtyPo,
-                'diff_qty_po'      => round($newQtyPo - $oldQtyPo, 2),
-                'old_std_1'        => $oldCalc['std_day_1'],
-                'new_std_1'        => $newCalc['std_day_1'],
-                'change_source'    => 'excel',
+                'row'                => $r,
+                'item_id'            => $item->id,
+                'part_no'            => $item->part_no ?: '-',
+                'part_name'          => $item->part_name,
+                'type'               => $item->type,
+                'uom'                => $item->uom,
+                'company_code'       => $item->company->company_code ?? 'INTERNAL',
+                'working_days'       => $newWd,
+                'old_working_days'   => $oldWd,
+                'new_working_days'   => $newWd,
+                'diff_wd'            => $newWd - $oldWd,
+                'qty_kanban'         => $kanban,
+                'old_qty_po'         => $oldQtyPo,
+                'new_qty_po'         => $newQtyPo,
+                'diff_qty_po'        => round($newQtyPo - $oldQtyPo, 2),
+                'old_std_1'          => $oldCalc['std_day_1'],
+                'new_std_1'          => $newCalc['std_day_1'],
+                'change_source'      => 'excel',
+                'excel_has_po'       => $rawPoStr !== '',
+                'excel_qty_po'       => $rawPoStr !== '' ? $newQtyPo : null,
+                'excel_has_wd'       => $rawWdStr !== '',
+                'excel_working_days' => $rawWdStr !== '' ? $newWd : null,
             ];
 
             $poChanged = abs($newQtyPo - $oldQtyPo) >= 0.0001;
@@ -492,8 +496,8 @@ class ItemPoImportController extends Controller
 
     /**
      * Terapkan perubahan Working Days (WD) massal ke layar Pratinjau —
-     * baik digabungkan di atas Pratinjau Import Excel yang sedang terbuka maupun
-     * langsung tanpa unggah Excel untuk bulan ketika hanya hari kerja yang berubah.
+     * baik digabungkan di atas Pratinjau Import Excel yang sedang terbuka (tetap mempertahankan
+     * nilai PO Baru & WD Baru asli per baris dari Excel) maupun langsung tanpa unggah Excel.
      */
     public function previewWd(Request $request): RedirectResponse
     {
@@ -511,13 +515,12 @@ class ItemPoImportController extends Controller
         $applyOnActive = $request->boolean('apply_to_preview');
         $existing      = $applyOnActive ? $request->session()->get(self::SESSION_KEY) : null;
 
-        // Kumpulkan nilai Qty PO & WD dari pratinjau Excel sebelumnya (jika sedang digabungkan)
-        $excelPoByItem  = [];
-        $excelRowByItem = [];
-        $excelErrors    = [];
-        $blankSkipped   = 0;
-        $baseFilename   = "Update Working Days Massal ({$bulkWd} Hari)";
-        $isWdOnly       = true;
+        // Kumpulkan nilai asli Qty PO & WD dari pratinjau Excel sebelumnya (jika sedang digabungkan)
+        $excelRowsByItem = [];
+        $excelErrors     = [];
+        $blankSkipped    = 0;
+        $baseFilename    = "Update Working Days Massal ({$bulkWd} Hari)";
+        $isWdOnly        = true;
 
         if (is_array($existing) && empty($existing['is_wd_only'])) {
             $isWdOnly     = false;
@@ -527,10 +530,28 @@ class ItemPoImportController extends Controller
 
             foreach (array_merge($existing['changes'] ?? [], $existing['unchanged'] ?? []) as $row) {
                 $iid = (int) ($row['item_id'] ?? 0);
-                if ($iid > 0) {
-                    $excelPoByItem[$iid]  = (float) ($row['new_qty_po'] ?? $row['old_qty_po'] ?? 0);
-                    $excelRowByItem[$iid] = $row['row'] ?? null;
+                if ($iid <= 0) {
+                    continue;
                 }
+
+                $hasExcelPo = array_key_exists('excel_has_po', $row)
+                    ? (bool) $row['excel_has_po']
+                    : (($row['row'] ?? 'WD') !== 'WD');
+                $hasExcelWd = array_key_exists('excel_has_wd', $row)
+                    ? (bool) $row['excel_has_wd']
+                    : false;
+
+                if (!$hasExcelPo && !$hasExcelWd) {
+                    continue;
+                }
+
+                $excelRowsByItem[$iid] = [
+                    'row'                => $row['row'] ?? null,
+                    'excel_has_po'       => $hasExcelPo,
+                    'excel_qty_po'       => $hasExcelPo ? (float) ($row['excel_qty_po'] ?? $row['new_qty_po'] ?? $row['old_qty_po'] ?? 0) : null,
+                    'excel_has_wd'       => $hasExcelWd,
+                    'excel_working_days' => $hasExcelWd ? (int) ($row['excel_working_days'] ?? $row['new_working_days'] ?? $row['old_working_days'] ?? 0) : null,
+                ];
             }
         }
 
@@ -548,47 +569,62 @@ class ItemPoImportController extends Controller
             $oldWd    = (int) $item->working_days;
             $kanban   = (float) $item->qty_kanban;
 
-            $hasExcelPo = array_key_exists($item->id, $excelPoByItem);
-            $newQtyPo   = $hasExcelPo ? round((float) $excelPoByItem[$item->id], 2) : $oldQtyPo;
+            $excelMeta   = $excelRowsByItem[$item->id] ?? null;
+            $hasExcelRow = $excelMeta !== null;
+            $hasExcelPo  = $hasExcelRow && !empty($excelMeta['excel_has_po']);
+            $hasExcelWd  = $hasExcelRow && !empty($excelMeta['excel_has_wd']);
 
-            // Terapkan WD massal ke item yang memiliki PO > 0 (atau semua item eligible jika dicentang)
+            $newQtyPo = $hasExcelPo ? round((float) $excelMeta['excel_qty_po'], 2) : $oldQtyPo;
+
+            // Terapkan WD massal ke item yang memiliki PO > 0 (atau semua item eligible jika dicentang);
+            // untuk item di luar cakupan WD massal yang memiliki WD Baru di Excel, tetap pertahankan nilai Excel-nya
             $qualifiesForBulkWd = $includeZeroPo || ($newQtyPo > 0);
-            $newWd              = $qualifiesForBulkWd ? $bulkWd : $oldWd;
+            if ($qualifiesForBulkWd) {
+                $newWd = $bulkWd;
+            } elseif ($hasExcelWd) {
+                $newWd = (int) $excelMeta['excel_working_days'];
+            } else {
+                $newWd = $oldWd;
+            }
 
             $poChanged = abs($newQtyPo - $oldQtyPo) >= 0.0001;
             $wdChanged = $newWd !== $oldWd;
 
             // Lewati item yang tidak disentuh Excel dan juga tidak masuk cakupan WD massal
-            if (!$hasExcelPo && !$qualifiesForBulkWd) {
+            if (!$hasExcelRow && !$qualifiesForBulkWd) {
                 continue;
             }
 
             $oldCalc = Item::calculatePoKanbanStd($oldQtyPo, $oldWd, $kanban);
             $newCalc = Item::calculatePoKanbanStd($newQtyPo, $newWd, $kanban);
 
-            $sourceTag = ($hasExcelPo && $qualifiesForBulkWd)
+            $sourceTag = ($hasExcelRow && $qualifiesForBulkWd)
                 ? 'excel_and_wd'
-                : ($hasExcelPo ? 'excel' : 'bulk_wd');
+                : ($hasExcelRow ? 'excel' : 'bulk_wd');
 
             $rowPayload = [
-                'row'              => $excelRowByItem[$item->id] ?? 'WD',
-                'item_id'          => $item->id,
-                'part_no'          => $item->part_no ?: '-',
-                'part_name'        => $item->part_name,
-                'type'             => $item->type,
-                'uom'              => $item->uom,
-                'company_code'     => $item->company->company_code ?? 'INTERNAL',
-                'working_days'     => $newWd,
-                'old_working_days' => $oldWd,
-                'new_working_days' => $newWd,
-                'diff_wd'          => $newWd - $oldWd,
-                'qty_kanban'       => $kanban,
-                'old_qty_po'       => $oldQtyPo,
-                'new_qty_po'       => $newQtyPo,
-                'diff_qty_po'      => round($newQtyPo - $oldQtyPo, 2),
-                'old_std_1'        => $oldCalc['std_day_1'],
-                'new_std_1'        => $newCalc['std_day_1'],
-                'change_source'    => $sourceTag,
+                'row'                => $excelMeta['row'] ?? 'WD',
+                'item_id'            => $item->id,
+                'part_no'            => $item->part_no ?: '-',
+                'part_name'          => $item->part_name,
+                'type'               => $item->type,
+                'uom'                => $item->uom,
+                'company_code'       => $item->company->company_code ?? 'INTERNAL',
+                'working_days'       => $newWd,
+                'old_working_days'   => $oldWd,
+                'new_working_days'   => $newWd,
+                'diff_wd'            => $newWd - $oldWd,
+                'qty_kanban'         => $kanban,
+                'old_qty_po'         => $oldQtyPo,
+                'new_qty_po'         => $newQtyPo,
+                'diff_qty_po'        => round($newQtyPo - $oldQtyPo, 2),
+                'old_std_1'          => $oldCalc['std_day_1'],
+                'new_std_1'          => $newCalc['std_day_1'],
+                'change_source'      => $sourceTag,
+                'excel_has_po'       => $hasExcelPo,
+                'excel_qty_po'       => $hasExcelPo ? $excelMeta['excel_qty_po'] : null,
+                'excel_has_wd'       => $hasExcelWd,
+                'excel_working_days' => $hasExcelWd ? $excelMeta['excel_working_days'] : null,
             ];
 
             if ($poChanged || $wdChanged) {
@@ -623,7 +659,7 @@ class ItemPoImportController extends Controller
 
     /**
      * Eksekusi simpan perubahan Qty PO & Working Days secara atomik
-     * lalu menyegarkan status stok seluruh item (termasuk RM & KOMPONEN via BOM).
+     * lalu menyegarkan status stok seluruh item aktif (termasuk RM & KOMPONEN via BOM).
      */
     public function commit(Request $request): RedirectResponse
     {
@@ -677,10 +713,11 @@ class ItemPoImportController extends Controller
                 $updatedCount++;
             }
 
-            // Segarkan status_stock seluruh item (termasuk RM & KOMPONEN yang ikut berubah via BOM)
-            InventoryStock::with('item')->get()->each(function ($st) {
-                $st->update(['status_stock' => $st->calculateDynamicStatus()]);
-            });
+            // Segarkan status_stock seluruh item aktif (termasuk RM & KOMPONEN yang ikut berubah via BOM)
+            InventoryStock::with('item')
+                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                ->get()
+                ->each(fn ($st) => $st->updateDynamicStatus());
         });
 
         $request->session()->forget(self::SESSION_KEY);

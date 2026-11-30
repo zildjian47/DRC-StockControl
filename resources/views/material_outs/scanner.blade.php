@@ -126,13 +126,16 @@
                     <div x-show="step === 2" x-cloak>
                         <label class="lbl" for="mo_step2_select">Pilih Target Output (Sesuai Resep BOM Aktif)</label>
                         <select id="mo_step2_select"
+                                x-ref="step2Select"
                                 x-model="selectedStep2Code"
                                 @change="onStep2Pick()"
                                 :disabled="isLookingUp || step2Options.length === 0"
                                 class="w-full h-10 text-xs font-semibold">
                             <option value="">-- Cari &amp; Pilih Target Output --</option>
                             <template x-for="opt in step2Options" :key="opt.code">
-                                <option :value="opt.code" x-text="opt.label"></option>
+                                <option :value="String(opt.code)"
+                                        :selected="String(opt.code) === String(selectedStep2Code)"
+                                        x-text="opt.label"></option>
                             </template>
                         </select>
                         <p class="hint" x-show="step2Options.length > 0">
@@ -166,9 +169,11 @@
                     {{-- Pilihan Kelompok Cetakan jika ada lebih dari 1 Grup BOM untuk pasangan Material + Target yang sama --}}
                     <div x-show="candidateGroups.length > 1" class="p-3 rounded bg-amber-50/70 border border-amber-200 space-y-2">
                         <label class="lbl text-amber-900">Kelompok BOM</label>
-                        <select x-model="selectedBomGroup" class="w-full h-10 text-xs font-semibold">
+                        <select x-ref="bomGroupSelect" x-model="selectedBomGroup" class="w-full h-10 text-xs font-semibold">
                             <template x-for="cg in candidateGroups" :key="cg.bom_group">
-                                <option :value="cg.bom_group" x-text="cg.bom_group + ' (' + cg.group_type + '): ' + cg.outputs_label"></option>
+                                <option :value="String(cg.bom_group)"
+                                        :selected="String(cg.bom_group) === String(selectedBomGroup)"
+                                        x-text="cg.bom_group + ' (' + cg.group_type + '): ' + cg.outputs_label"></option>
                             </template>
                         </select>
                     </div>
@@ -443,6 +448,11 @@
                                 this.lastCamAt = Date.now() + 600;
                             }
                             this.step = 2;
+                            this.$nextTick(() => {
+                                if (this.$refs.step2Select) {
+                                    this.$refs.step2Select.value = '';
+                                }
+                            });
                         } else if (this.step === 2) {
                             this.clearToast();
                             if (data.material_item) {
@@ -451,10 +461,15 @@
                             this.targetItem = data.item;
                             this.candidateGroups = Array.isArray(data.candidate_groups) ? data.candidate_groups : [];
                             this.existingLots = Array.isArray(data.existing_lots) ? data.existing_lots : [];
-                            this.selectedBomGroup = this.candidateGroups.length > 0 ? this.candidateGroups[0].bom_group : '';
+                            this.selectedBomGroup = this.candidateGroups.length > 0 ? String(this.candidateGroups[0].bom_group) : '';
                             this.lastCamCode = '';
                             this.lastCamAt = 0;
                             this.step = 3;
+                            this.$nextTick(() => {
+                                if (this.$refs.bomGroupSelect) {
+                                    this.$refs.bomGroupSelect.value = String(this.selectedBomGroup || '');
+                                }
+                            });
                             await this.stopCamera();
                         }
                     } catch (err) {
@@ -466,22 +481,14 @@
                     }
                 },
                 evalCalc(raw) {
-                    if (raw === null || raw === undefined) return null;
-                    const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9\.\+\-\*\/\(\)]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 get parsedQty() {
                     const r = this.evalCalc(this.rawQty);
                     return (r !== null && r > 0) ? r : 0;
                 },
                 get activeGroupObj() {
-                    return this.candidateGroups.find(x => x.bom_group === this.selectedBomGroup) || null;
+                    return this.candidateGroups.find(x => String(x.bom_group) === String(this.selectedBomGroup)) || null;
                 },
                 get activeGroupType() {
                     return this.activeGroupObj ? this.activeGroupObj.group_type : 'SINGLE';
@@ -620,6 +627,12 @@
                     this.selectedStep2Code = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
+                    if (this.$refs.step2Select) {
+                        this.$refs.step2Select.value = '';
+                    }
+                    if (this.$refs.bomGroupSelect) {
+                        this.$refs.bomGroupSelect.value = '';
+                    }
                     this.clearToast();
                     this.step = 1;
                     if (window.DRCScanner && window.DRCScanner.isPermitted()) {

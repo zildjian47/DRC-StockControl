@@ -118,13 +118,16 @@
                     <div x-show="step === 2" x-cloak>
                         <label class="lbl" for="mr_step2_select">Pilih Target Output (Lot ON PROGRESS Bersisa Mesin)</label>
                         <select id="mr_step2_select"
+                                x-ref="step2Select"
                                 x-model="selectedStep2Code"
                                 @change="onStep2Pick()"
                                 :disabled="isLookingUp || step2Options.length === 0"
                                 class="w-full h-10 text-xs font-semibold">
                             <option value="">-- Cari &amp; Pilih Target Output --</option>
                             <template x-for="opt in step2Options" :key="opt.code">
-                                <option :value="opt.code" x-text="opt.label"></option>
+                                <option :value="String(opt.code)"
+                                        :selected="String(opt.code) === String(selectedStep2Code)"
+                                        x-text="opt.label"></option>
                             </template>
                         </select>
                         <p class="hint" x-show="step2Options.length > 0">
@@ -167,10 +170,11 @@
 
                         <div>
                             <label class="lbl">Nomor Lot Aktif</label>
-                            <select name="lot_number" x-model="lotNumber" required class="w-full h-11 text-xs font-semibold">
+                            <select name="lot_number" x-ref="lotSelect" x-model="lotNumber" required class="w-full h-11 text-xs font-semibold">
                                 <option value="">-- Pilih Nomor Lot --</option>
                                 <template x-for="lt in matchingLots" :key="lt.lot_number">
-                                    <option :value="lt.lot_number"
+                                    <option :value="String(lt.lot_number)"
+                                            :selected="String(lt.lot_number) === String(lotNumber)"
                                             x-text="lt.lot_number + ' · Sisa: ' + lt.mat_saat_ini + ' ' + lt.mat_uom"></option>
                                 </template>
                             </select>
@@ -385,6 +389,11 @@
                                 this.lastCamAt = Date.now() + 600;
                             }
                             this.step = 2;
+                            this.$nextTick(() => {
+                                if (this.$refs.step2Select) {
+                                    this.$refs.step2Select.value = '';
+                                }
+                            });
                         } else if (this.step === 2) {
                             this.clearToast();
                             if (data.material_item) {
@@ -392,10 +401,15 @@
                             }
                             this.targetItem = data.item;
                             this.matchingLots = Array.isArray(data.lots) ? data.lots : [];
-                            this.lotNumber = this.matchingLots.length === 1 ? this.matchingLots[0].lot_number : '';
+                            this.lotNumber = this.matchingLots.length === 1 ? String(this.matchingLots[0].lot_number) : '';
                             this.lastCamCode = '';
                             this.lastCamAt = 0;
                             this.step = 3;
+                            this.$nextTick(() => {
+                                if (this.$refs.lotSelect) {
+                                    this.$refs.lotSelect.value = String(this.lotNumber || '');
+                                }
+                            });
                             await this.stopCamera();
                         }
                     } catch (err) {
@@ -407,18 +421,10 @@
                     }
                 },
                 get selectedLotObj() {
-                    return this.matchingLots.find(l => l.lot_number === this.lotNumber) || null;
+                    return this.matchingLots.find(l => String(l.lot_number) === String(this.lotNumber)) || null;
                 },
                 evalCalc(raw) {
-                    if (raw === null || raw === undefined) return null;
-                    const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9\.\+\-\*\/\(\)]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 get parsedQty() {
                     const r = this.evalCalc(this.rawQty);
@@ -459,6 +465,9 @@
                         this.notifyError(`Qty melebihi sisa material di mesin (tersedia ${this.selectedLotObj.mat_saat_ini} ${this.materialItem?.uom || ''}).`);
                         return;
                     }
+                    if (this.$refs.lotSelect) {
+                        this.$refs.lotSelect.value = String(this.lotNumber);
+                    }
                     this.isSubmitting = true;
                     formEl.submit();
                 },
@@ -485,6 +494,12 @@
                     this.selectedStep2Code = '';
                     this.lastCamCode = '';
                     this.lastCamAt = 0;
+                    if (this.$refs.step2Select) {
+                        this.$refs.step2Select.value = '';
+                    }
+                    if (this.$refs.lotSelect) {
+                        this.$refs.lotSelect.value = '';
+                    }
                     this.clearToast();
                     this.step = 1;
                     if (window.DRCScanner && window.DRCScanner.isPermitted()) {

@@ -33,3 +33,26 @@ ptabs, ptab-n.
 - Warna kategori hanya boleh dipakai bila lolos uji buta warna; selain itu pakai `pill-neu` untuk nama kategori.
 - Font utama dan angka menggunakan `Inter` (`tabular-nums`).
 - Jangan mengubah nama input, nama event, controller, route, atau logika Alpine saat merapikan tampilan.
+
+# Aturan minimalisir bug
+
+note 4 pola struktural yang memang rawan memproduksi bug berulang:
+
+Logika sama disalin ke 16–18 file (tidak terpusat / belum DRY): Fungsi evalCalc() disalin ke 16 halaman dan recalc() disalin ke 18 halaman. Begitu ada 1 kesalahan kecil (seperti this.$el atau angka awalan nol 010 terbaca oktal di Function()), 1 celah langsung berubah jadi 16–18 bug sekaligus.   
+
+Tes otomatis baru mengecek backend PHP, belum frontend Alpine.js: php artisan test lulus 49/49 karena hanya menguji HTTP/database, tidak menjalankan JavaScript di browser. Akibatnya jebakan khas Alpine.js 3 (this.$el berubah jadi elemen pemicu event, atau <select x-model> yang di-set sebelum <template x-for> selesai render) lolos dari PHPUnit.   
+
+Aturan bisnis tersebar di beberapa controller: Contohnya aturan Target Output BOM di BomController mengizinkan KOMPONEN (SUPPLIER), sementara MaterialOutController & ProductionController menolaknya.   
+
+Celah edge case saat data mulai diarsipkan (SoftDeletes): Setelah fitur arsip item & BOM ditambahkan, beberapa query lama masih lupa memasang filter aktif atau prioritas deleted_at IS NULL DESC.   
+
+
+solusi note 4 Aturan Baku Mulai Sekarang (Agar Bug Seperti Ini Tidak Berulang)
+
+Satu Sumber Logika (Single Source of Truth): Parser kalkulator ditarik ke 1 engine terpusat (window.DRCCalc di resources/js/app.js) tanpa Function()/eval() — bebas bug oktal dan 100% sama dengan parser PHP.
+
+Checklist Wajib Alpine.js Sebelum Kode Ditulis: Setiap akses DOM komponen wajib pakai this.$root (bukan this.$el), setiap <select> berisi <template x-for> wajib memakai :selected + sinkronisasi $nextTick(), dan setiap daftar dinamis wajib memakai :key unik (bukan indeks array).
+
+Validasi Lintas Modul Harus Simetris: Setiap perubahan aturan master (seperti tipe item/perusahaan atau SoftDeletes) selalu dicek silang antara Master → Lookup → Store → VerifyBatch → Export.
+
+Regression Test per Bug: Di paket penutup nanti, setiap celah backend yang diperbaiki langsung kita kunci dengan tes PHPUnit baru agar tidak pernah kambuh saat nanti ada penambahan fitur.

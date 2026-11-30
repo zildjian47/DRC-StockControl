@@ -722,10 +722,10 @@
 
                         <div class="panel-body space-y-4">
                             <div class="flex flex-wrap items-center gap-3 px-3 py-2 rounded border border-slate-200 bg-slate-50 text-xs">
-                                <span class="font-semibold text-slate-600">Bulan:</span>
-                                <template x-for="mLeg in activeMonthsLegend" :key="mLeg.month_num">
+                                <span class="font-semibold text-slate-600">Periode:</span>
+                                <template x-for="mLeg in activeMonthsLegend" :key="mLeg.month_key">
                                     <span class="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                                        <i class="inline-block w-3 h-3 rounded-sm" :style="'background:' + monthColor(mLeg.month_num)"></i>
+                                        <i class="inline-block w-3 h-3 rounded-sm" :style="'background:' + monthColor(mLeg.month_key)"></i>
                                         <span x-text="mLeg.label"></span>
                                     </span>
                                 </template>
@@ -746,15 +746,15 @@
                                         <template x-for="cGrp in companyGroups" :key="cGrp.company_id">
                                             <div class="flex flex-col items-center justify-end h-[175px] flex-1">
                                                 <div class="flex items-end justify-center gap-2 h-full px-2">
-                                                    <template x-for="mBar in cGrp.months" :key="cGrp.company_id + '-' + mBar.month_num">
+                                                    <template x-for="mBar in cGrp.months" :key="cGrp.company_id + '-' + mBar.month_key">
                                                         <div class="flex flex-col items-center justify-end h-full group">
                                                             <span class="num text-[11px] font-bold mb-1 text-slate-700"
                                                                   x-text="mBar.count"></span>
                                                             <div class="w-7 rounded-t transition-all duration-200 group-hover:brightness-110"
-                                                                 :style="'height:' + Math.max(4, Math.round((mBar.count / compYMax) * 155)) + 'px; background:' + monthColor(mBar.month_num) + '; box-shadow: inset 0 0 0 1px rgba(11,74,142,.25);'"
+                                                                 :style="'height:' + Math.max(4, Math.round((mBar.count / compYMax) * 155)) + 'px; background:' + monthColor(mBar.month_key) + '; box-shadow: inset 0 0 0 1px rgba(11,74,142,.25);'"
                                                                  :title="cGrp.company_code + ' (' + mBar.month_label + '): ' + mBar.count + ' kasus'">
                                                             </div>
-                                                            <span class="num text-[10px] font-semibold text-slate-500 mt-1" x-text="mBar.month_short"></span>
+                                                            <span class="num text-[10px] font-semibold text-slate-500 mt-1 whitespace-nowrap" x-text="mBar.month_short"></span>
                                                         </div>
                                                     </template>
                                                 </div>
@@ -825,10 +825,10 @@
 
                         <div class="panel-body space-y-4">
                             <div class="flex flex-wrap items-center gap-3 px-3 py-2 rounded border border-slate-200 bg-slate-50 text-xs">
-                                <span class="font-semibold text-slate-600">Bulan:</span>
-                                <template x-for="mLeg in activeMonthsLegend" :key="'r-' + mLeg.month_num">
+                                <span class="font-semibold text-slate-600">Periode:</span>
+                                <template x-for="mLeg in activeMonthsLegend" :key="'r-' + mLeg.month_key">
                                     <span class="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                                        <i class="inline-block w-3 h-3 rounded-sm" :style="'background:' + monthColor(mLeg.month_num)"></i>
+                                        <i class="inline-block w-3 h-3 rounded-sm" :style="'background:' + monthColor(mLeg.month_key)"></i>
                                         <span x-text="mLeg.label"></span>
                                     </span>
                                 </template>
@@ -849,15 +849,15 @@
                                         <template x-for="rGrp in reasonGroups" :key="rGrp.reason">
                                             <div class="flex flex-col items-center justify-end h-[175px] flex-1">
                                                 <div class="flex items-end justify-center gap-1.5 h-full px-1">
-                                                    <template x-for="mBar in rGrp.months" :key="rGrp.reason + '-' + mBar.month_num">
+                                                    <template x-for="mBar in rGrp.months" :key="rGrp.reason + '-' + mBar.month_key">
                                                         <div class="flex flex-col items-center justify-end h-full group">
                                                             <span class="num text-[11px] font-bold mb-1 text-slate-700"
                                                                   x-text="mBar.count"></span>
                                                             <div class="w-6 rounded-t transition-all duration-200 group-hover:brightness-110"
-                                                                 :style="'height:' + Math.max(4, Math.round((mBar.count / reasonYMax) * 155)) + 'px; background:' + monthColor(mBar.month_num) + '; box-shadow: inset 0 0 0 1px rgba(11,74,142,.25);'"
+                                                                 :style="'height:' + Math.max(4, Math.round((mBar.count / reasonYMax) * 155)) + 'px; background:' + monthColor(mBar.month_key) + '; box-shadow: inset 0 0 0 1px rgba(11,74,142,.25);'"
                                                                  :title="rGrp.reason + ' (' + mBar.month_label + '): ' + mBar.count + ' kasus'">
                                                             </div>
-                                                            <span class="num text-[9.5px] font-semibold text-slate-500 mt-1" x-text="mBar.month_short"></span>
+                                                            <span class="num text-[9.5px] font-semibold text-slate-500 mt-1 whitespace-nowrap" x-text="mBar.month_short"></span>
                                                         </div>
                                                     </template>
                                                 </div>
@@ -1209,9 +1209,9 @@
                     this.fCompany = '';
                     this.selectAllMonths();
                 },
-                monthColor(mNum) {
-                    const order = this.activeMonthsLegend.map(m => Number(m.month_num));
-                    const i = order.indexOf(Number(mNum));
+                monthColor(mKey) {
+                    const order = this.activeMonthsLegend.map(m => String(m.month_key));
+                    const i = order.indexOf(String(mKey));
                     const n = order.length;
                     const t = (n <= 1 || i < 0) ? 1 : i / (n - 1);
                     const a = [188, 211, 234];
@@ -1231,19 +1231,23 @@
                 },
                 get activeMonthsLegend() {
                     const map = {};
+                    const showYear = this.fYear === '';
                     this.filteredDelays.forEach(d => {
-                        if (!map[d.month_num]) {
+                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
+                        if (!map[mKey]) {
                             const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
-                            map[d.month_num] = {
+                            map[mKey] = {
+                                month_key: mKey,
                                 month_num: Number(d.month_num),
-                                label: mObj ? mObj.full : d.month_label
+                                label: showYear ? d.month_label : (mObj ? mObj.full : d.month_label)
                             };
                         }
                     });
-                    return Object.values(map).sort((a, b) => a.month_num - b.month_num);
+                    return Object.values(map).sort((a, b) => a.month_key.localeCompare(b.month_key));
                 },
                 get companyGroups() {
                     const map = {};
+                    const showYear = this.fYear === '';
                     this.filteredDelays.forEach(d => {
                         const cid = d.company_id;
                         if (!map[cid]) {
@@ -1256,12 +1260,13 @@
                             };
                         }
                         map[cid].total++;
-                        const mKey = d.month_num;
+                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
                         if (!map[cid].monthMap[mKey]) {
-                            const mObj = ALL_MONTHS.find(x => x.num === Number(mKey));
+                            const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
                             map[cid].monthMap[mKey] = {
-                                month_num: Number(mKey),
-                                month_short: mObj ? mObj.short : d.month_short,
+                                month_key: mKey,
+                                month_num: Number(d.month_num),
+                                month_short: showYear ? d.month_short : (mObj ? mObj.short : d.month_short),
                                 month_label: d.month_label,
                                 count: 0
                             };
@@ -1272,7 +1277,7 @@
                     return Object.values(map)
                         .map(g => ({
                             ...g,
-                            months: Object.values(g.monthMap).sort((a, b) => a.month_num - b.month_num)
+                            months: Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key))
                         }))
                         .sort((a, b) => b.total - a.total);
                 },
@@ -1305,6 +1310,7 @@
                 },
                 get reasonGroups() {
                     const map = {};
+                    const showYear = this.fYear === '';
                     this.filteredDelays.forEach(d => {
                         const r = d.problem_reason;
                         if (!map[r]) {
@@ -1315,12 +1321,13 @@
                             };
                         }
                         map[r].total++;
-                        const mKey = d.month_num;
+                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
                         if (!map[r].monthMap[mKey]) {
-                            const mObj = ALL_MONTHS.find(x => x.num === Number(mKey));
+                            const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
                             map[r].monthMap[mKey] = {
-                                month_num: Number(mKey),
-                                month_short: mObj ? mObj.short : d.month_short,
+                                month_key: mKey,
+                                month_num: Number(d.month_num),
+                                month_short: showYear ? d.month_short : (mObj ? mObj.short : d.month_short),
                                 month_label: d.month_label,
                                 count: 0
                             };
@@ -1331,7 +1338,7 @@
                     return Object.values(map)
                         .map(g => ({
                             ...g,
-                            months: Object.values(g.monthMap).sort((a, b) => a.month_num - b.month_num)
+                            months: Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key))
                         }))
                         .sort((a, b) => b.total - a.total);
                 },

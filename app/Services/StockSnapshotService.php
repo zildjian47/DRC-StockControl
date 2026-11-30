@@ -273,7 +273,7 @@ class StockSnapshotService
             $std2      = (float) $itm->std_day_2;
             $std3      = (float) $itm->std_day_3;
             $ratioFg   = $std1 > 0 ? round($currStock / $std1, 2) : 0.0;
-            $statusNow = $st ? $st->calculateDynamicStatus() : 'EMPTY STOCK';
+            $statusNow = $this->classifyStockStatus($currStock, $std1, $std2, $std3);
 
             $deltaAfter07 = (float) ($netAfter07[$itm->id] ?? 0.0);
             $stock07      = round(max(0, $currStock - $deltaAfter07), 2);
@@ -311,7 +311,8 @@ class StockSnapshotService
                             $hasSharedInput = true;
                         }
 
-                        $canMakeMax = floor($inStock / $usage);
+                        // Pembulatan 6 desimal sebelum floor() mencegah artefak IEEE-754 (mis. 0.3 / 0.1 = 2.9999999999999996)
+                        $canMakeMax = floor(round($inStock / $usage, 6));
                         if ($minMax === null || $canMakeMax < $minMax) {
                             $minMax       = $canMakeMax;
                             $minInputMeta = [

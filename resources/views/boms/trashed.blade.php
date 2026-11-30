@@ -204,10 +204,11 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let gCount = 0;
                         let rCount = 0;
-                        this.$el.querySelectorAll('tbody tr[data-bom-row]').forEach(tr => {
+                        root.querySelectorAll('tbody tr[data-bom-row]').forEach(tr => {
                             if (this.matchRow(tr)) {
                                 gCount++;
                                 rCount += parseInt(tr.dataset.rows || '0', 10);

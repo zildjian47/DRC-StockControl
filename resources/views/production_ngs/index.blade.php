@@ -52,11 +52,17 @@
             'stock'     => floatval($lt->targetItem?->inventoryStock?->current_stock ?? 0),
         ])->values();
 
-        $reopenAdd = $errors->any() && old('_modal') === 'add';
+        $defaultReason = $reasons[0] ?? 'MATERIAL';
+        $reopenAdd     = ($errors->any() || session('error')) && old('_modal') === 'add';
+        $oldAddPayload = [
+            'lot_tracer_id'  => $reopenAdd ? (string) old('lot_tracer_id', '') : '',
+            'problem_reason' => $reopenAdd ? (string) old('problem_reason', $defaultReason) : $defaultReason,
+            'qty_ng'         => $reopenAdd ? (string) old('qty_ng', '') : '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($reasons[0] ?? 'MATERIAL') }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from(route('exports.production_ngs')) }})"
+         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.production_ngs')) }})"
          @open-add-ng.window="addOpen = true; addError = ''"
          @export-prod-ng.window="exportData($event.detail)"
          x-init="recalc()"
@@ -442,7 +448,7 @@
     </div>
 
     <script>
-        function prodNgPage(initialCount, lotsList, defaultReason, openInitially, exportBase) {
+        function prodNgPage(initialCount, lotsList, defaultReason, openInitially, oldAdd, exportBase) {
             const MAX_QTY = 99999999.99;
             return {
                 q: '',
@@ -457,9 +463,9 @@
                 lotsList: lotsList,
                 addOpen: openInitially,
                 addError: '',
-                selectedLotId: '',
-                selectedReason: defaultReason || 'MATERIAL',
-                qtyNg: '',
+                selectedLotId: (oldAdd && oldAdd.lot_tracer_id) ? String(oldAdd.lot_tracer_id) : '',
+                selectedReason: (oldAdd && oldAdd.problem_reason) ? oldAdd.problem_reason : (defaultReason || 'MATERIAL'),
+                qtyNg: (oldAdd && oldAdd.qty_ng !== undefined) ? String(oldAdd.qty_ng) : '',
 
                 editOpen: false,
                 editError: '',
@@ -514,15 +520,7 @@
                     this.editOpen = true;
                 },
                 evalCalc(raw) {
-                    if (raw === null || raw === undefined) return null;
-                    const expr = String(raw).replace(/,/g, '.').replace(/[xX]/g, '*').replace(/:/g, '/').replace(/\s+/g, '');
-                    if (!expr || !/^[0-9.+\-*\/()]+$/.test(expr) || /[\+\-\*\/]{2,}/.test(expr)) return null;
-                    try {
-                        const r = Function('return (' + expr + ')')();
-                        return (typeof r === 'number' && isFinite(r)) ? Math.round(r * 100) / 100 : null;
-                    } catch (e) {
-                        return null;
-                    }
+                    return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 submitAdd(formEl) {
                     this.addError = '';
@@ -631,9 +629,10 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let c = 0;
-                        this.$el.querySelectorAll('tbody tr[data-row]').forEach(tr => {
+                        root.querySelectorAll('tbody tr[data-row]').forEach(tr => {
                             if (this.matchRow(tr)) {
                                 c++;
                                 const noCell = tr.querySelector('[data-col-no]');

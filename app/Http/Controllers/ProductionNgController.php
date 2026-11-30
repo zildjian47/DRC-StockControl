@@ -86,9 +86,11 @@ class ProductionNgController extends Controller
             return view('production_ngs.scanner', compact('allScansData', 'reasons', 'ppicOptions'));
         }
 
+        // Hanya Lot aktif yang targetItem-nya masih aktif (bukan arsip)
         $activeLots = LotTracer::with(['targetItem.inventoryStock', 'process'])
             ->where('status_lot', 'ON PROGRESS')
             ->whereColumn('actual_qty_prod', '>', 'qty_ng')
+            ->whereHas('targetItem', fn ($q) => $q->whereNull('deleted_at'))
             ->orderBy('id', 'desc')
             ->get();
 
@@ -188,6 +190,14 @@ class ProductionNgController extends Controller
             ]);
         }
 
+        $stock = $item->inventoryStock ? (float) $item->inventoryStock->current_stock : 0.0;
+        if ($stock <= 0) {
+            return response()->json([
+                'ok'      => false,
+                'message' => "Stok gudang {$item->part_name} kosong (0 {$item->uom}), tidak dapat mencatat Production NG.",
+            ]);
+        }
+
         return response()->json([
             'ok'   => true,
             'item' => [
@@ -196,7 +206,7 @@ class ProductionNgController extends Controller
                 'part_name' => strtoupper(trim($item->part_name)),
                 'type'      => $item->type,
                 'uom'       => $item->uom,
-                'stock'     => $item->inventoryStock ? (float) $item->inventoryStock->current_stock : 0.0,
+                'stock'     => $stock,
             ],
             'lots' => $lots,
         ]);
@@ -245,11 +255,15 @@ class ProductionNgController extends Controller
                     throw new \RuntimeException('Data Lot Tracer tidak ditemukan.');
                 }
 
+                if (!$lot->targetItem || $lot->targetItem->trashed()) {
+                    throw new \RuntimeException('Item pada Lot ini sudah dinonaktifkan sehingga tidak dapat mencatat Production NG baru.');
+                }
+
                 if ($lot->status_lot !== 'ON PROGRESS') {
                     throw new \RuntimeException("Lot {$lot->lot_number} sudah berstatus FINISH.");
                 }
 
-                $targetUom = $lot->targetItem?->uom ?? '';
+                $targetUom = $lot->targetItem->uom ?? '';
                 $maxAllow  = round(max(0, (float) $lot->actual_qty_prod - (float) $lot->qty_ng), 2);
                 if ($qtyNg > $maxAllow) {
                     throw new \RuntimeException('Qty NG melebihi saldo Act FG (maksimal ' . floatval($maxAllow) . " {$targetUom}).");

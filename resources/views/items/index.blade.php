@@ -173,7 +173,7 @@
                                 'part_name'    => $item->part_name,
                                 'type'         => $item->type,
                                 'uom'          => $item->uom,
-                                'company_id'   => $item->company_id,
+                                'company_id'   => $item->company_id !== null ? (string) $item->company_id : '',
                                 'qty_po'       => floatval($item->qty_po),
                                 'working_days' => intval($item->working_days),
                                 'qty_kanban'   => floatval($item->qty_kanban),
@@ -182,16 +182,20 @@
 
                             $txCount = (int) ($item->inbounds_count ?? 0)
                                 + (int) ($item->material_outs_as_material_count ?? 0)
+                                + (int) ($item->material_outs_as_target_count ?? 0)
                                 + (int) ($item->material_returns_as_material_count ?? 0)
+                                + (int) ($item->material_returns_as_target_count ?? 0)
                                 + (int) ($item->productions_count ?? 0)
                                 + (int) ($item->production_ngs_count ?? 0)
                                 + (int) ($item->deliveries_count ?? 0)
                                 + (int) ($item->return_to_suppliers_count ?? 0)
                                 + (int) ($item->stock_adjustments_count ?? 0)
-                                + (int) ($item->problem_delays_count ?? 0);
+                                + (int) ($item->problem_delays_count ?? 0)
+                                + (int) ($item->lot_tracers_as_material_count ?? 0)
+                                + (int) ($item->lot_tracers_as_target_count ?? 0);
 
-                            $bomCount = (int) ($item->boms_as_output_count ?? 0)
-                                + (int) ($item->boms_as_input_count ?? 0);
+                            $bomCount = (int) ($item->boms_as_output_all_count ?? $item->boms_as_output_count ?? 0)
+                                + (int) ($item->boms_as_input_all_count ?? $item->boms_as_input_count ?? 0);
 
                             $delPayload = [
                                 'id'          => $item->id,
@@ -376,10 +380,12 @@
                                 </div>
                                 <div class="min-w-0">
                                     <label class="lbl" for="add_company">Perusahaan</label>
-                                    <select id="add_company" name="company_id" x-model="addCompanyId" required class="w-full h-9">
+                                    <select id="add_company" x-ref="addCompanySelect" name="company_id" x-model="addCompanyId" required class="w-full h-9">
                                         <option value="">-- Pilih Perusahaan --</option>
                                         <template x-for="c in allowedCompanies(addType)" :key="c.id">
-                                            <option :value="c.id" x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
+                                            <option :value="String(c.id)"
+                                                    :selected="String(c.id) === String(addCompanyId)"
+                                                    x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
                                         </template>
                                     </select>
                                     <p class="hint" x-text="companyGuide(addType)"></p>
@@ -522,9 +528,11 @@
                                 </div>
                                 <div class="min-w-0">
                                     <label class="lbl" for="edit_company">Perusahaan</label>
-                                    <select id="edit_company" name="company_id" x-model="editData.company_id" :disabled="editData.has_history" class="w-full h-9">
+                                    <select id="edit_company" x-ref="editCompanySelect" name="company_id" x-model="editData.company_id" :disabled="editData.has_history" class="w-full h-9">
                                         <template x-for="c in allowedCompanies(editData.type)" :key="c.id">
-                                            <option :value="c.id" x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
+                                            <option :value="String(c.id)"
+                                                    :selected="String(c.id) === String(editData.company_id)"
+                                                    x-text="c.code + ' — ' + c.name + ' (' + c.type + ')'"></option>
                                         </template>
                                     </select>
                                     <p class="hint" x-show="!editData.has_history" x-text="companyGuide(editData.type)"></p>
@@ -655,7 +663,7 @@
                 companiesList: companiesList,
                 addOpen: openInitially,
                 addType: (oldAdd && oldAdd.type) ? oldAdd.type : 'FG',
-                addCompanyId: (oldAdd && oldAdd.company_id) ? oldAdd.company_id : '',
+                addCompanyId: (oldAdd && oldAdd.company_id) ? String(oldAdd.company_id) : '',
                 addPartNo: (oldAdd && oldAdd.part_no) ? oldAdd.part_no : '',
                 addPartName: (oldAdd && oldAdd.part_name) ? oldAdd.part_name : '',
                 addUom: (oldAdd && oldAdd.uom) ? oldAdd.uom : {{ Js::from($defaultUom) }},
@@ -784,19 +792,33 @@
                 syncAddCompany() {
                     const list = this.allowedCompanies(this.addType);
                     if (list.length > 0 && !list.some(c => String(c.id) === String(this.addCompanyId))) {
-                        this.addCompanyId = list[0].id;
+                        this.addCompanyId = String(list[0].id);
                     } else if (list.length === 0) {
                         this.addCompanyId = '';
+                    } else {
+                        this.addCompanyId = String(this.addCompanyId);
                     }
+                    this.$nextTick(() => {
+                        if (this.$refs.addCompanySelect) {
+                            this.$refs.addCompanySelect.value = String(this.addCompanyId || '');
+                        }
+                    });
                 },
                 syncEditCompany() {
                     if (this.editData.has_history) return;
                     const list = this.allowedCompanies(this.editData.type);
                     if (list.length > 0 && !list.some(c => String(c.id) === String(this.editData.company_id))) {
-                        this.editData.company_id = list[0].id;
+                        this.editData.company_id = String(list[0].id);
                     } else if (list.length === 0) {
                         this.editData.company_id = '';
+                    } else {
+                        this.editData.company_id = String(this.editData.company_id);
                     }
+                    this.$nextTick(() => {
+                        if (this.$refs.editCompanySelect) {
+                            this.$refs.editCompanySelect.value = String(this.editData.company_id || '');
+                        }
+                    });
                 },
                 validatePoParams(po, wd, kb) {
                     if (po !== '' && po !== null && (isNaN(Number(po)) || Number(po) < 0)) {
@@ -849,6 +871,9 @@
                             return;
                         }
                     }
+                    if (this.$refs.addCompanySelect) {
+                        this.$refs.addCompanySelect.value = String(this.addCompanyId);
+                    }
                     formEl.submit();
                 },
                 submitEdit(formEl) {
@@ -895,12 +920,22 @@
                             return;
                         }
                     }
+                    if (this.$refs.editCompanySelect) {
+                        this.$refs.editCompanySelect.value = String(this.editData.company_id);
+                    }
                     formEl.submit();
                 },
                 openEdit(payload) {
-                    this.editData = Object.assign({}, payload);
+                    this.editData = Object.assign({}, payload, {
+                        company_id: payload.company_id !== null && payload.company_id !== undefined ? String(payload.company_id) : ''
+                    });
                     this.editError = '';
                     this.editOpen = true;
+                    this.$nextTick(() => {
+                        if (this.$refs.editCompanySelect) {
+                            this.$refs.editCompanySelect.value = String(this.editData.company_id || '');
+                        }
+                    });
                 },
                 openDelete(d) {
                     this.delData = Object.assign({}, d);
@@ -916,20 +951,26 @@
                     return true;
                 },
                 recalc() {
+                    const root = this.$root;
                     this.$nextTick(() => {
                         let c = 0;
                         const vis = [];
-                        this.$el.querySelectorAll('tbody tr[data-item-row]').forEach(tr => {
+                        const allIds = new Set();
+                        root.querySelectorAll('tbody tr[data-item-row]').forEach(tr => {
+                            const rowId = Number(tr.dataset.itemId || 0);
+                            if (rowId > 0) allIds.add(rowId);
                             if (this.matchRow(tr)) {
                                 c++;
                                 const noCell = tr.querySelector('[data-col-no]');
                                 if (noCell) noCell.textContent = c;
-                                const rowId = Number(tr.dataset.itemId || 0);
                                 if (rowId > 0) vis.push(rowId);
                             }
                         });
                         this.visibleCount = c;
                         this.visibleIds = vis;
+                        if (this.selectedIds.length > 0) {
+                            this.selectedIds = this.selectedIds.filter(id => allIds.has(id));
+                        }
                     });
                 }
             };

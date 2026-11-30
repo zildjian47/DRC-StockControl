@@ -222,6 +222,10 @@ class Item extends Model
                 return true;
             }
 
+            if (array_key_exists('boms_as_output_all_count', $this->attributes) && array_key_exists('boms_as_input_all_count', $this->attributes)) {
+                return ((int) $this->attributes['boms_as_output_all_count'] + (int) $this->attributes['boms_as_input_all_count']) > 0;
+            }
+
             return $this->bomsAsOutput()->withTrashed()->exists()
                 || $this->bomsAsInput()->withTrashed()->exists();
         }
@@ -336,6 +340,60 @@ class Item extends Model
     public function getStdDay3Attribute(): float
     {
         return round($this->calculated_std_day_1 * 3, 2);
+    }
+
+    /**
+     * Hitung sisa material RM yang sedang berada di mesin (Lot ON PROGRESS),
+     * baik sebagai Material Trigger maupun Komponen Pendamping, selaras dengan StockSnapshotService.
+     */
+    public function computeRmMaterialInMachine(): float
+    {
+        $total = 0.0;
+
+        $triggerLots = LotTracer::where('status_lot', 'ON PROGRESS')
+            ->where('material_item_id', $this->id)
+            ->get();
+
+        if ($triggerLots->isNotEmpty()) {
+            LotTracer::preloadForCollection($triggerLots);
+            foreach ($triggerLots->groupBy('lot_number') as $rows) {
+                $first = $rows->first();
+                if ($first) {
+                    $total = round($total + (float) $first->material_saat_ini, 2);
+                }
+            }
+        }
+
+        $companionOutputIds = Bom::withTrashed()
+            ->where('input_item_id', $this->id)
+            ->where('is_trigger', false)
+            ->pluck('output_item_id')
+            ->unique()
+            ->values()
+            ->all();
+
+        if (!empty($companionOutputIds)) {
+            $compLots = LotTracer::where('status_lot', 'ON PROGRESS')
+                ->whereIn('target_item_id', $companionOutputIds)
+                ->get();
+
+            if ($compLots->isNotEmpty()) {
+                LotTracer::preloadForCollection($compLots);
+                foreach ($compLots->groupBy('lot_number') as $rows) {
+                    $first = $rows->first();
+                    if (!$first) {
+                        continue;
+                    }
+                    foreach ($first->companion_items as $ci) {
+                        if ((int) ($ci['input_item_id'] ?? 0) === (int) $this->id) {
+                            $total = round($total + (float) ($ci['qty_saat_ini'] ?? 0), 2);
+                        }
+                    }
+                }
+            }
+        }
+
+        return round($total, 2);
     }
 
     public function getStockMutationHistory(): array
@@ -753,7 +811,9 @@ class Item extends Model
         $std1         = $this->calculated_std_day_1;
         $ratio        = $std1 > 0 ? round($currentStock / $std1, 2) : 0.0;
         $status       = $stock ? $stock->calculateDynamicStatus() : 'EMPTY STOCK';
-        $wipQty       = round((float) $this->lotTracersAsTarget()->where('status_lot', 'ON PROGRESS')->sum('qty_wip'), 2);
+        $wipQty       = $this->type === 'RM'
+            ? $this->computeRmMaterialInMachine()
+            : round((float) $this->lotTracersAsTarget()->where('status_lot', 'ON PROGRESS')->sum('qty_wip'), 2);
 
         $bomsOut = $this->relationLoaded('bomsAsOutput')
             ? $this->bomsAsOutput
