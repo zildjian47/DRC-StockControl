@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Process;
 use App\Models\Bom;
 use App\Models\LotTracer;
+use App\Models\Process;
 use Illuminate\Http\Request;
 
 class ProcessController extends Controller
@@ -60,11 +60,12 @@ class ProcessController extends Controller
 
     public function destroy(Process $process)
     {
-        $isUsed = Bom::where('process_id', $process->id)->exists()
+        // Sertakan BOM arsip (withTrashed) karena FK boms.process_id memakai onDelete('restrict')
+        $isUsed = Bom::withTrashed()->where('process_id', $process->id)->exists()
             || LotTracer::where('process_id', $process->id)->exists();
 
         if ($isUsed) {
-            return back()->with('error', 'Proses tidak dapat dihapus karena sudah digunakan pada BOM atau Lot Tracer.');
+            return back()->with('error', 'Proses tidak dapat dihapus karena sudah digunakan pada BOM (aktif/arsip) atau Lot Tracer.');
         }
 
         $process->delete();

@@ -13,7 +13,13 @@ class LotTracerController extends Controller
     public function index(Request $request)
     {
         $processes = Process::orderBy('process_name', 'asc')->get();
-        $allBoms   = Bom::with('inputItem')->get();
+
+        // Sertakan BOM arsip (withTrashed) dengan prioritas BOM aktif agar Lot lama & komponen pendamping tetap akurat
+        $allBoms = Bom::withTrashed()
+            ->with('inputItem')
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         $lotTracers = LotTracer::with(['process', 'materialItem.company', 'targetItem.company'])
             ->orderByRaw("CASE WHEN status_lot = 'ON PROGRESS' THEN 0 ELSE 1 END")

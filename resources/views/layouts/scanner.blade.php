@@ -306,6 +306,11 @@
                     localStorage.setItem('drc_cam_permitted', '1');
                 } catch (e) {}
             },
+            clearPermitted() {
+                try {
+                    localStorage.removeItem('drc_cam_permitted');
+                } catch (e) {}
+            },
             async stop() {
                 if (this.instance) {
                     try {
@@ -327,8 +332,8 @@
                     return false;
                 }
 
+                const qr = new Html5Qrcode(elementId);
                 try {
-                    const qr = new Html5Qrcode(elementId);
                     this.instance = qr;
                     await qr.start(
                         { facingMode: 'environment' },
@@ -351,6 +356,13 @@
                     this.setPermitted();
                     return true;
                 } catch (err) {
+                    // Bersihkan instance & reset flag izin agar tidak spam toast saat izin kamera dicabut
+                    try {
+                        qr.clear();
+                    } catch (e) {}
+                    this.instance = null;
+                    this.clearPermitted();
+
                     if (typeof onErrorMsg === 'function') {
                         onErrorMsg('Kamera tidak dapat diakses. Aktifkan izin kamera pada browser Anda.');
                     }
@@ -510,8 +522,14 @@
             let filteredOptions = [];
             let highlightIndex = 0;
 
-            function isNativeSelect(sel) {
-                return sel.dataset.nativeSelect === '1' || sel.hasAttribute('data-native-select');
+            function isEnhancedSelect(sel) {
+                return Boolean(
+                    sel
+                    && sel.tagName === 'SELECT'
+                    && !sel.disabled
+                    && sel.dataset.nativeSelect !== '1'
+                    && !sel.hasAttribute('data-native-select')
+                );
             }
 
             function closePopover() {
@@ -583,7 +601,8 @@
                     item.addEventListener('mouseenter', () => {
                         highlightIndex = idx;
                     });
-                    item.addEventListener('mousedown', (e) => {
+                    // Gunakan click (bukan mousedown) agar scroll jari di HP tidak salah memilih opsi
+                    item.addEventListener('click', (e) => {
                         e.preventDefault();
                         selectOption(opt);
                     });
@@ -601,7 +620,10 @@
             }
 
             function openForSelect(selectEl) {
-                if (selectEl.disabled) return;
+                if (!isEnhancedSelect(selectEl)) return;
+                if (document.activeElement === selectEl) {
+                    selectEl.blur();
+                }
                 activeSelect = selectEl;
                 searchInput.value = '';
                 const allOpts = Array.from(selectEl.options).filter(o => !o.disabled || o.value === '');
@@ -611,15 +633,29 @@
                 updatePosition();
 
                 setTimeout(() => {
-                    if (activeSelect) searchInput.focus();
+                    if (activeSelect) {
+                        searchInput.focus({ preventScroll: true });
+                    }
                 }, 10);
             }
 
+            // Blokir picker bawaan desktop/HP pada mousedown & click, lalu buka popover hanya saat click
             document.addEventListener('mousedown', (e) => {
                 const sel = e.target.closest('select');
-                if (sel && !sel.disabled && !isNativeSelect(sel)) {
+                if (isEnhancedSelect(sel)) {
                     e.preventDefault();
-                    sel.focus();
+                    return;
+                }
+                if (activeSelect && !popover.contains(e.target)) {
+                    closePopover();
+                }
+            }, true);
+
+            document.addEventListener('click', (e) => {
+                const sel = e.target.closest('select');
+                if (isEnhancedSelect(sel)) {
+                    e.preventDefault();
+                    e.stopPropagation();
                     if (activeSelect === sel) closePopover();
                     else openForSelect(sel);
                     return;
@@ -635,7 +671,7 @@
                     return;
                 }
                 const sel = document.activeElement;
-                if (!sel || sel.tagName !== 'SELECT' || sel.disabled || isNativeSelect(sel)) return;
+                if (!isEnhancedSelect(sel)) return;
                 if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
                     e.preventDefault();
                     openForSelect(sel);

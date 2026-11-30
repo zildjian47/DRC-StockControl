@@ -6,8 +6,10 @@ use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -107,34 +109,54 @@ class UserManagementController extends Controller
             }
         }
 
-        // Guardrail wajib minimal 1 akun PPIC aktif
-        $wasActivePpic        = $user->isPpic() && $user->isActive();
-        $willRemainActivePpic = $validated['role'] === User::ROLE_PPIC && $validated['status'] === User::STATUS_ACTIVE;
+        try {
+            DB::transaction(function () use ($user, $validated) {
+                $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
 
-        if ($wasActivePpic && !$willRemainActivePpic) {
-            $hasOtherActivePpic = User::where('role', User::ROLE_PPIC)
-                ->where('status', User::STATUS_ACTIVE)
-                ->where('id', '!=', $user->id)
-                ->exists();
+                // Guardrail atomik: wajib minimal 1 akun PPIC aktif di sistem
+                $wasActivePpic        = $lockedUser->isPpic() && $lockedUser->isActive();
+                $willRemainActivePpic = $validated['role'] === User::ROLE_PPIC && $validated['status'] === User::STATUS_ACTIVE;
 
-            if (!$hasOtherActivePpic) {
-                return back()->with('error', 'Minimal harus ada 1 akun PPIC aktif di sistem.');
-            }
+                if ($wasActivePpic && !$willRemainActivePpic) {
+                    $otherActivePpicExists = User::where('role', User::ROLE_PPIC)
+                        ->where('status', User::STATUS_ACTIVE)
+                        ->where('id', '!=', $lockedUser->id)
+                        ->lockForUpdate()
+                        ->exists();
+
+                    if (!$otherActivePpicExists) {
+                        throw new \RuntimeException('Minimal harus ada 1 akun PPIC aktif di sistem.');
+                    }
+                }
+
+                $lockedUser->name     = $validated['name'];
+                $lockedUser->username = $validated['username'];
+                $lockedUser->email    = $validated['email'];
+                $lockedUser->role     = $validated['role'];
+                $lockedUser->status   = $validated['status'];
+
+                if ($validated['status'] === User::STATUS_ACTIVE && $lockedUser->email_verified_at === null) {
+                    $lockedUser->email_verified_at = now();
+                }
+
+                // Cabut remember_token dan hapus sesi aktif secara proaktif saat akun dinonaktifkan
+                if ($validated['status'] === User::STATUS_INACTIVE) {
+                    $lockedUser->remember_token = Str::random(60);
+                }
+
+                $lockedUser->save();
+
+                if ($validated['status'] === User::STATUS_INACTIVE && Schema::hasTable((string) config('session.table', 'sessions'))) {
+                    DB::table((string) config('session.table', 'sessions'))
+                        ->where('user_id', $lockedUser->id)
+                        ->delete();
+                }
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
         }
 
-        $payload = [
-            'name'     => $validated['name'],
-            'username' => $validated['username'],
-            'email'    => $validated['email'],
-            'role'     => $validated['role'],
-            'status'   => $validated['status'],
-        ];
-
-        if ($validated['status'] === User::STATUS_ACTIVE && $user->email_verified_at === null) {
-            $payload['email_verified_at'] = now();
-        }
-
-        $user->update($payload);
+        $user->refresh();
 
         return redirect()->route('users.index')
             ->with('success', "Data akun {$user->name} berhasil diperbarui.");

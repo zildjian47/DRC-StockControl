@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Inbound;
-use App\Models\InventoryStock;
 use App\Models\LotTracer;
 use App\Models\ProblemDelay;
 use App\Models\Production;
@@ -24,7 +23,6 @@ class DashboardController extends Controller
         $today = Carbon::today();
 
         $outputToday  = Production::whereDate('date_time', $today)->sum('qty');
-        $totalStock   = InventoryStock::whereHas('item', fn ($q) => $q->whereNull('deleted_at'))->sum('current_stock');
         $inboundToday = Inbound::whereDate('date_time', $today)->count();
 
         $totalProdAll = Production::sum('qty');
@@ -51,18 +49,17 @@ class DashboardController extends Controller
             ->groupBy('d')
             ->pluck('q', 'd');
 
-        $runningLots   = LotTracer::where('status_lot', 'ON PROGRESS')->count();
-        $lowStockItems = InventoryStock::whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-            ->whereIn('status_stock', ['EMPTY STOCK', 'VERY LOW', 'LOW STOCK'])
-            ->count();
-        $veryLowItems = InventoryStock::whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-            ->whereIn('status_stock', ['EMPTY STOCK', 'VERY LOW'])
-            ->count();
+        $runningLots = LotTracer::where('status_lot', 'ON PROGRESS')->count();
 
         // Sumber tunggal snapshot Stock Saat Ini, Stock 07:00, WIP, & Potensi Max (sama dengan Export & Kartu Mobile)
         $built               = $this->snapshot->buildAll();
         $dashboardItems      = $built['items'];
         $sharedMaterialsList = $built['shared_materials_list'];
+
+        // Hitung KPI & ringkasan "Perlu tindakan" dari status dinamis terbaru tanpa hitung ganda
+        $totalStock    = round((float) $dashboardItems->sum('current_stock'), 2);
+        $veryLowItems  = $dashboardItems->filter(fn (array $r) => in_array($r['status_stock'] ?? '', ['EMPTY STOCK', 'VERY LOW'], true))->count();
+        $lowStockItems = $dashboardItems->filter(fn (array $r) => ($r['status_stock'] ?? '') === 'LOW STOCK')->count();
 
         $allCompaniesList = Company::orderByRaw("CASE type_company WHEN 'CUSTOMER' THEN 1 WHEN 'INTERNAL' THEN 2 ELSE 3 END")
             ->orderBy('company_code')
@@ -105,9 +102,9 @@ class DashboardController extends Controller
                     'month_short'    => ($monthNamesShort[$mNum] ?? $dt->format('M')) . ' ' . substr((string) $yr, -2),
                     'month_label'    => ($monthNamesFull[$mNum] ?? $dt->format('M')) . ' ' . $yr,
                     'company_id'     => $d->company_id,
-                    'company_code'   => $d->company->company_code ?? '-',
-                    'company_name'   => $d->company->company_name ?? '-',
-                    'company_type'   => $d->company->type_company ?? 'CUSTOMER',
+                    'company_code'   => $d->company?->company_code ?? '-',
+                    'company_name'   => $d->company?->company_name ?? '-',
+                    'company_type'   => $d->company?->type_company ?? 'CUSTOMER',
                     'item_id'        => $d->item_id,
                     'part_no'        => $d->item?->part_no ?: '-',
                     'part_name'      => $d->item?->part_name ?? '-',

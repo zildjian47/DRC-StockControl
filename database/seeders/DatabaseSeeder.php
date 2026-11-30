@@ -2,9 +2,9 @@
 
 namespace Database\Seeders;
 
+use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
-use App\Models\User;
 
 class DatabaseSeeder extends Seeder
 {
@@ -40,8 +40,9 @@ class DatabaseSeeder extends Seeder
             ],
         ];
 
+        // Gunakan firstOrCreate agar db:seed ulang tidak pernah menimpa password/role akun produksi
         foreach ($accounts as $acc) {
-            User::updateOrCreate(
+            User::firstOrCreate(
                 ['email' => $acc['email']],
                 $acc
             );

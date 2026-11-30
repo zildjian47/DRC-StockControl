@@ -175,15 +175,14 @@
     </div>
 </div>
 
-{{-- GLOBAL SEARCHABLE SELECT ENGINE (Ketik & Pilih untuk Seluruh Dropdown) --}}
+{{-- GLOBAL SEARCHABLE SELECT ENGINE (Ketik & Pilih untuk Seluruh Dropdown Desktop/Tablet) --}}
 <div x-data="globalSearchSelect()"
      x-init="initEngine()"
      @keydown.escape.window="close()"
      x-show="isOpen"
      x-cloak
      :style="popoverStyle"
-     class="sselect-popover"
-     @mousedown.outside="close()">
+     class="sselect-popover">
     <div class="sselect-search-wrap">
         <input type="text"
                x-ref="searchInput"
@@ -201,7 +200,7 @@
             <div class="sselect-opt"
                  :class="{ 'active': idx === activeIndex, 'selected': String(opt.value) === String(currentValue) }"
                  @mouseenter="activeIndex = idx"
-                 @mousedown.prevent="selectOption(opt)">
+                 @click.prevent="selectOption(opt)">
                 <span x-text="opt.label" class="truncate"></span>
                 <span x-show="String(opt.value) === String(currentValue)" class="text-accent font-bold text-xs">✓</span>
             </div>
@@ -223,19 +222,44 @@
             activeIndex: 0,
             popoverStyle: '',
 
+            isEnhancedSelect(sel) {
+                return Boolean(
+                    sel
+                    && sel.tagName === 'SELECT'
+                    && !sel.disabled
+                    && sel.dataset.nativeSelect !== '1'
+                    && !sel.hasAttribute('data-native-select')
+                );
+            },
+
             initEngine() {
                 document.addEventListener('mousedown', (e) => {
                     const sel = e.target.closest('select');
-                    if (!sel || sel.disabled || sel.dataset.nativeSelect === '1' || sel.hasAttribute('data-native-select')) return;
+                    if (this.isEnhancedSelect(sel)) {
+                        e.preventDefault();
+                        return;
+                    }
+                    if (this.isOpen && this.$el && !this.$el.contains(e.target)) {
+                        this.close();
+                    }
+                }, true);
 
-                    e.preventDefault();
-                    sel.focus();
-                    this.openFor(sel);
+                document.addEventListener('click', (e) => {
+                    const sel = e.target.closest('select');
+                    if (this.isEnhancedSelect(sel)) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        this.openFor(sel);
+                        return;
+                    }
+                    if (this.isOpen && this.$el && !this.$el.contains(e.target)) {
+                        this.close();
+                    }
                 }, true);
 
                 document.addEventListener('keydown', (e) => {
                     const sel = document.activeElement;
-                    if (!sel || sel.tagName !== 'SELECT' || sel.disabled || sel.dataset.nativeSelect === '1' || sel.hasAttribute('data-native-select')) return;
+                    if (!this.isEnhancedSelect(sel)) return;
                     if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
                         e.preventDefault();
                         this.openFor(sel);
@@ -258,6 +282,9 @@
                     this.close();
                     return;
                 }
+                if (document.activeElement === sel) {
+                    sel.blur();
+                }
                 this.targetSelect = sel;
                 this.readOptions();
                 this.q = '';
@@ -267,7 +294,7 @@
 
                 this.$nextTick(() => {
                     if (this.$refs.searchInput) {
-                        this.$refs.searchInput.focus();
+                        this.$refs.searchInput.focus({ preventScroll: true });
                     }
                 });
             },
@@ -285,6 +312,10 @@
 
             updatePosition() {
                 if (!this.targetSelect) return;
+                if (!document.body.contains(this.targetSelect) || this.targetSelect.offsetParent === null) {
+                    this.close();
+                    return;
+                }
                 const rect = this.targetSelect.getBoundingClientRect();
                 const width = Math.max(rect.width, 230);
                 const spaceBelow = window.innerHeight - rect.bottom;
@@ -315,10 +346,11 @@
 
             selectOption(opt) {
                 if (!this.targetSelect) return;
-                this.targetSelect.value = opt.value;
+                const target = this.targetSelect;
+                target.value = opt.value;
                 this.currentValue = opt.value;
-                this.targetSelect.dispatchEvent(new Event('input', { bubbles: true }));
-                this.targetSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                target.dispatchEvent(new Event('input', { bubbles: true }));
+                target.dispatchEvent(new Event('change', { bubbles: true }));
                 this.close();
             },
 
@@ -350,9 +382,11 @@
         }, true);
     })();
 
-    // Auto-Update Tabel Saat Idle (Setiap 15 Detik · Anti Kedip saat Filter Aktif)
+    // Auto-Update Tabel Saat Idle (Setiap 15 Detik · Anti Kedip & Berhenti Saat Sesi Habis)
     (function () {
         let lastActivity = Date.now();
+        let sessionExpired = false;
+
         ['mousemove', 'keydown', 'mousedown', 'touchstart', 'input'].forEach(evt => {
             window.addEventListener(evt, () => { lastActivity = Date.now(); }, { passive: true });
         });
@@ -385,7 +419,7 @@
         }
 
         setInterval(async () => {
-            if (document.hidden) return;
+            if (sessionExpired || document.hidden) return;
             if (Date.now() - lastActivity < 6000) return;
 
             const activeEl = document.activeElement;
@@ -402,15 +436,29 @@
                 activeController = new AbortController();
 
                 const res = await fetch(window.location.href, {
+                    credentials: 'same-origin',
                     headers: { 'X-Requested-With': 'XMLHttpRequest' },
                     signal: activeController.signal
                 });
+
+                // Hentikan polling jika sesi login habis atau dialihkan ke halaman login
+                if (res.redirected || res.status === 401 || res.status === 419) {
+                    sessionExpired = true;
+                    return;
+                }
                 if (!res.ok) return;
+
+                const contentType = (res.headers.get('content-type') || '').toLowerCase();
+                if (!contentType.includes('text/html')) return;
 
                 const html = await res.text();
                 const doc = new DOMParser().parseFromString(html, 'text/html');
-                const newTables = getServerTables(doc);
+                if (doc.querySelector('form[action$="/login"]') && !document.querySelector('form[action$="/login"]')) {
+                    sessionExpired = true;
+                    return;
+                }
 
+                const newTables = getServerTables(doc);
                 if (newTables.length !== currentTables.length) return;
 
                 let anyUpdated = false;

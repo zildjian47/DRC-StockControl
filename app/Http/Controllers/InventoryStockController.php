@@ -23,10 +23,11 @@ class InventoryStockController extends Controller
             );
         }
 
+        // Eksplisit whereNull('deleted_at') karena relasi InventoryStock::item() memakai withTrashed()
         $allStocks = InventoryStock::with([
             'item.company',
             'item.bomsAsInput.outputItem',
-        ])->whereHas('item')->get();
+        ])->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))->get();
 
         foreach ($allStocks as $st) {
             $newStatus = $st->calculateDynamicStatus();
@@ -38,7 +39,7 @@ class InventoryStockController extends Controller
 
         $filtered = $allStocks->filter(function ($st) use ($request) {
             $item = $st->item;
-            if (!$item) {
+            if (!$item || $item->trashed()) {
                 return false;
             }
 
@@ -58,7 +59,7 @@ class InventoryStockController extends Controller
             }
 
             if ($request->filled('search')) {
-                $s = strtolower(trim($request->search));
+                $s         = strtolower(trim($request->search));
                 $matchNo   = str_contains(strtolower((string) $item->part_no), $s);
                 $matchName = str_contains(strtolower((string) $item->part_name), $s);
                 if (!$matchNo && !$matchName) {
@@ -67,7 +68,7 @@ class InventoryStockController extends Controller
             }
 
             return true;
-        })->sortBy(fn($st) => $st->item->part_name ?? '')->values();
+        })->sortBy(fn ($st) => $st->item?->part_name ?? '')->values();
 
         $stocks       = $filtered;
         $types        = self::TYPES;
