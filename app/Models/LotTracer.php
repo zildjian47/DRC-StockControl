@@ -275,11 +275,15 @@ class LotTracer extends Model
             $estInit = (float) $row->qty_material_out / (float) $tb->qty_usage;
             if (abs($estInit - round($estInit)) < 0.001) {
                 $estInit = round($estInit);
+            } else {
+                $estInit = round($estInit, 2);
             }
 
             $estRet = (float) $row->qty_material_return / (float) $tb->qty_usage;
             if (abs($estRet - round($estRet)) < 0.001) {
                 $estRet = round($estRet);
+            } else {
+                $estRet = round($estRet, 2);
             }
 
             $estNet  = max(0, $estInit - $estRet);

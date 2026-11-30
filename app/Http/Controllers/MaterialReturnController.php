@@ -429,7 +429,7 @@ class MaterialReturnController extends Controller
                 }
             }
 
-            if (!$hasReturnable) {
+            if (!$hasReturnable || empty($targetsMeta)) {
                 return response()->json([
                     'ok'      => false,
                     'message' => "{$item->part_name} tidak memiliki Lot aktif dengan sisa material untuk diretur.",

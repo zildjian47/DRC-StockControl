@@ -239,7 +239,7 @@
                         e.preventDefault();
                         return;
                     }
-                    if (this.isOpen && this.$el && !this.$el.contains(e.target)) {
+                    if (this.isOpen && this.$root && !this.$root.contains(e.target)) {
                         this.close();
                     }
                 }, true);
@@ -252,7 +252,7 @@
                         this.openFor(sel);
                         return;
                     }
-                    if (this.isOpen && this.$el && !this.$el.contains(e.target)) {
+                    if (this.isOpen && this.$root && !this.$root.contains(e.target)) {
                         this.close();
                     }
                 }, true);
@@ -268,7 +268,7 @@
 
                 window.addEventListener('scroll', (e) => {
                     if (!this.isOpen) return;
-                    if (this.$el && this.$el.contains(e.target)) return;
+                    if (this.$root && this.$root.contains(e.target)) return;
                     this.updatePosition();
                 }, true);
 

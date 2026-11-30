@@ -274,7 +274,7 @@
 
                             <div>
                                 <label class="lbl" for="delay_item">Pilih Item Terdampak</label>
-                                <select id="delay_item" name="item_id" x-model="selectedItemId" required class="w-full h-9 text-xs">
+                                <select id="delay_item" x-ref="addItemSelect" name="item_id" x-model="selectedItemId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     <template x-for="it in availableItems" :key="it.id">
                                         <option :value="String(it.id)" :selected="String(it.id) === String(selectedItemId)" x-text="it.label"></option>
@@ -363,7 +363,7 @@
 
                             <div>
                                 <label class="lbl" for="edit_delay_item">Pilih Item Terdampak</label>
-                                <select id="edit_delay_item" name="item_id" x-model="editItemId" required class="w-full h-9 text-xs">
+                                <select id="edit_delay_item" x-ref="editItemSelect" name="item_id" x-model="editItemId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     <template x-for="it in editAvailableItems" :key="'ed-' + it.id">
                                         <option :value="String(it.id)" :selected="String(it.id) === String(editItemId)" x-text="it.label"></option>

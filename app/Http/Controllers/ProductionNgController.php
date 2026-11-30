@@ -91,6 +91,7 @@ class ProductionNgController extends Controller
             ->where('status_lot', 'ON PROGRESS')
             ->whereColumn('actual_qty_prod', '>', 'qty_ng')
             ->whereHas('targetItem', fn ($q) => $q->whereNull('deleted_at'))
+            ->whereHas('targetItem.inventoryStock', fn ($q) => $q->where('current_stock', '>', 0))
             ->orderBy('id', 'desc')
             ->get();
 

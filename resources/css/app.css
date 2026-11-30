@@ -1673,6 +1673,7 @@
     background: #334155;
   }
 
+  /* Notifikasi .alert: kunci line-height 1.5 agar tidak ditimpa utility text-xs, ikon 16px sejajar tengah baris 1 */
   .alert {
     display: flex;
     align-items: flex-start;
@@ -1682,11 +1683,13 @@
     border-radius: var(--r);
     font-size: 12.5px;
     font-weight: 500;
-    line-height: 1.5;
+    line-height: 1.5 !important;
   }
 
   .alert > .ic {
-    margin-top: 2px;
+    width: 16px;
+    height: 16px;
+    margin-top: 1px;
     flex: 0 0 16px;
   }
 

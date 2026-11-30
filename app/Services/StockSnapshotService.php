@@ -126,11 +126,15 @@ class StockSnapshotService
                     $estInit = (float) $lr->qty_material_out / (float) $tb->qty_usage;
                     if (abs($estInit - round($estInit)) < 0.001) {
                         $estInit = round($estInit);
+                    } else {
+                        $estInit = round($estInit, 2);
                     }
 
                     $estRet = (float) $lr->qty_material_return / (float) $tb->qty_usage;
                     if (abs($estRet - round($estRet)) < 0.001) {
                         $estRet = round($estRet);
+                    } else {
+                        $estRet = round($estRet, 2);
                     }
 
                     $estNet  = max(0, $estInit - $estRet);
@@ -184,6 +188,8 @@ class StockSnapshotService
                     $estOut = (float) $mo->qty / (float) $tb->qty_usage;
                     if (abs($estOut - round($estOut)) < 0.001) {
                         $estOut = round($estOut);
+                    } else {
+                        $estOut = round($estOut, 2);
                     }
 
                     foreach ($ctx['companions'] as $cb) {
@@ -216,6 +222,8 @@ class StockSnapshotService
                     $estRet = (float) $mr->qty / (float) $tb->qty_usage;
                     if (abs($estRet - round($estRet)) < 0.001) {
                         $estRet = round($estRet);
+                    } else {
+                        $estRet = round($estRet, 2);
                     }
 
                     foreach ($ctx['companions'] as $cb) {

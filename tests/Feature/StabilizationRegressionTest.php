@@ -404,4 +404,81 @@ class StabilizationRegressionTest extends TestCase
         $this->assertSame([], $badElFiles, 'Ditemukan this.$el.querySelectorAll(tbody...) yang rawan bug Alpine scope: ' . implode(', ', $badElFiles));
         $this->assertSame([], $badFuncFiles, 'Ditemukan kalkulator Function(return...) sloppy mode (wajib gunakan window.DRCCalc): ' . implode(', ', $badFuncFiles));
     }
+
+    public function test_bom_calculator_parser_supports_unary_plus_matching_frontend_drccalc(): void
+    {
+        $this->assertEquals(15.0, Bom::parseCalculatorValue('+10+5'));
+        $this->assertEquals(6.0, Bom::parseCalculatorValue('(+2)*3'));
+        $this->assertEquals(10.0, Bom::parseCalculatorValue('010'));
+        $this->assertNull(Bom::parseCalculatorValue('10++5'));
+        $this->assertNull(Bom::parseCalculatorValue('10*-5'));
+    }
+
+    public function test_material_return_lookup_step1_rejects_when_all_lot_targets_are_archived(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP7', 'company_name' => 'PT Supplier 7', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST7', 'company_name' => 'PT Customer 7', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'BENDING']);
+
+        $rm = Item::create(['part_no' => 'RM-MR1', 'part_name' => 'RM RETURN ARCH', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+        $fg = Item::create(['part_no' => 'FG-MR1', 'part_name' => 'FG RETURN ARCH', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        LotTracer::create([
+            'lot_number'          => 'J260907',
+            'process_id'          => $process->id,
+            'material_item_id'    => $rm->id,
+            'target_item_id'      => $fg->id,
+            'qty_material_out'    => 10,
+            'qty_material_return' => 0,
+            'target_qty_estimasi' => 10,
+            'actual_qty_prod'     => 0,
+            'qty_ng'              => 0,
+            'qty_wip'             => 10,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        // Arsipkan satu-satunya target output pada Lot aktif
+        $fg->delete();
+
+        $res = $this->actingAs($ppic)->getJson(route('material_returns.lookup', [
+            'step' => 1,
+            'code' => 'ITEM:' . $rm->id,
+        ]));
+
+        $res->assertOk()->assertJson(['ok' => false]);
+    }
+
+    public function test_production_ng_desktop_index_excludes_lots_with_zero_warehouse_stock(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP8', 'company_name' => 'PT Supplier 8', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUST8', 'company_name' => 'PT Customer 8', 'type_company' => 'CUSTOMER']);
+        $process  = Process::create(['process_name' => 'WELDING']);
+
+        $rm  = Item::create(['part_no' => 'RM-NG8', 'part_name' => 'RM NG8', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $fg0 = Item::create(['part_no' => 'FG-NG0', 'part_name' => 'FG STOK NOL', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+        $fg1 = Item::create(['part_no' => 'FG-NG1', 'part_name' => 'FG STOK ADA', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        InventoryStock::create(['item_id' => $fg0->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+        InventoryStock::create(['item_id' => $fg1->id, 'current_stock' => 15, 'status_stock' => 'NORMAL STOCK']);
+
+        LotTracer::create([
+            'lot_number' => 'J260908', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg0->id,
+            'qty_material_out' => 20, 'qty_material_return' => 0, 'target_qty_estimasi' => 20,
+            'actual_qty_prod' => 20, 'qty_ng' => 0, 'qty_wip' => 0, 'status_lot' => 'ON PROGRESS',
+        ]);
+        LotTracer::create([
+            'lot_number' => 'J260909', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg1->id,
+            'qty_material_out' => 20, 'qty_material_return' => 0, 'target_qty_estimasi' => 20,
+            'actual_qty_prod' => 15, 'qty_ng' => 0, 'qty_wip' => 5, 'status_lot' => 'ON PROGRESS',
+        ]);
+
+        $resp = $this->actingAs($ppic)->get(route('production_ngs.index'));
+        $resp->assertOk();
+
+        $activeLots = $resp->viewData('activeLots');
+        $this->assertFalse($activeLots->contains('lot_number', 'J260908'));
+        $this->assertTrue($activeLots->contains('lot_number', 'J260909'));
+    }
 }

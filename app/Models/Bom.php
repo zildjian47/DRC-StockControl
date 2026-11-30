@@ -58,8 +58,8 @@ class Bom extends Model
             preg_match('/[+\-*\/]{2,}/', $expr)
             || preg_match('/\(\)/', $expr)
             || preg_match('/\d\(|\)\d|\)\(/', $expr)
-            || preg_match('/^[+*\/]|[+\-*\/]$/', $expr)
-            || preg_match('/\([+*\/]|[+\-*\/]\)/', $expr)
+            || preg_match('/^[*\/]|[+\-*\/]$/', $expr)
+            || preg_match('/\([*\/]|[+\-*\/]\)/', $expr)
         ) {
             return null;
         }
@@ -88,7 +88,7 @@ class Bom extends Model
                 }
                 array_pop($ops);
             } elseif (isset($prec[$t])) {
-                if ($t === '-' && ($idx === 0 || $tokens[$idx - 1] === '(')) {
+                if (($t === '-' || $t === '+') && ($idx === 0 || $tokens[$idx - 1] === '(')) {
                     $output[] = 0.0;
                 }
                 while (!empty($ops) && end($ops) !== '(' && $prec[end($ops)] >= $prec[$t]) {

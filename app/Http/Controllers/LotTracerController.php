@@ -97,11 +97,15 @@ class LotTracerController extends Controller
                 $estInitial = (float) $r->qty_material_out / $triggerUsage;
                 if (abs($estInitial - round($estInitial)) < 0.001) {
                     $estInitial = round($estInitial);
+                } else {
+                    $estInitial = round($estInitial, 2);
                 }
 
                 $estReturn = (float) $r->qty_material_return / $triggerUsage;
                 if (abs($estReturn - round($estReturn)) < 0.001) {
                     $estReturn = round($estReturn);
+                } else {
+                    $estReturn = round($estReturn, 2);
                 }
 
                 $actProd = (float) $r->actual_qty_prod;

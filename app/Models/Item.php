@@ -532,6 +532,8 @@ class Item extends Model
                     $estOut = (float) $mo->qty / (float) $triggerBom->qty_usage;
                     if (abs($estOut - round($estOut)) < 0.001) {
                         $estOut = round($estOut);
+                    } else {
+                        $estOut = round($estOut, 2);
                     }
                     $deducted = round($estOut * (float) $cb->qty_usage, 2);
                     if ($deducted <= 0) {
@@ -546,6 +548,8 @@ class Item extends Model
                         $estOrig = (float) $mo->qty_original / (float) $triggerBom->qty_usage;
                         if (abs($estOrig - round($estOrig)) < 0.001) {
                             $estOrig = round($estOrig);
+                        } else {
+                            $estOrig = round($estOrig, 2);
                         }
                         $origComp = round($estOrig * (float) $cb->qty_usage, 2);
                     }
@@ -609,6 +613,8 @@ class Item extends Model
                     $estRet = (float) $mr->qty / (float) $triggerBom->qty_usage;
                     if (abs($estRet - round($estRet)) < 0.001) {
                         $estRet = round($estRet);
+                    } else {
+                        $estRet = round($estRet, 2);
                     }
                     $restored = round($estRet * (float) $cb->qty_usage, 2);
                     if ($restored <= 0) {
@@ -623,6 +629,8 @@ class Item extends Model
                         $estOrig = (float) $mr->qty_original / (float) $triggerBom->qty_usage;
                         if (abs($estOrig - round($estOrig)) < 0.001) {
                             $estOrig = round($estOrig);
+                        } else {
+                            $estOrig = round($estOrig, 2);
                         }
                         $origComp = round($estOrig * (float) $cb->qty_usage, 2);
                     }
