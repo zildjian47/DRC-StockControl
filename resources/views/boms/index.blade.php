@@ -47,7 +47,7 @@
             'type'  => $i->type,
         ])->values();
 
-        $reopenAdd = $errors->any() && old('_modal') === 'add';
+        $reopenAdd = ($errors->any() || session('error')) && old('_modal') === 'add';
     @endphp
 
     <div class="panel"

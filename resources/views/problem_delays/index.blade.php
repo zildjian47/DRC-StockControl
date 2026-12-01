@@ -53,7 +53,7 @@
 
         $todayStr      = now()->toDateString();
         $defaultReason = $reasons[0] ?? 'MATERIAL';
-        $reopenAdd     = $errors->any() && old('_modal') === 'add';
+        $reopenAdd     = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddPayload = [
             'incident_date'  => $reopenAdd ? (string) old('incident_date', $todayStr) : $todayStr,
             'company_id'     => $reopenAdd ? (string) old('company_id', '') : '',
@@ -426,6 +426,7 @@
                     if (oldAdd && oldAdd.item_id) {
                         this.$nextTick(() => {
                             this.selectedItemId = String(oldAdd.item_id);
+                            if (this.$refs.addItemSelect) this.$refs.addItemSelect.value = this.selectedItemId;
                         });
                     }
                 },
@@ -478,6 +479,7 @@
                     this.editOpen = true;
                     this.$nextTick(() => {
                         this.editItemId = String(payload.item_id || '');
+                        if (this.$refs.editItemSelect) this.$refs.editItemSelect.value = this.editItemId;
                     });
                 },
                 submitAdd(formEl) {
@@ -498,6 +500,7 @@
                         this.addError = 'Problem Reason wajib dipilih.';
                         return;
                     }
+                    if (this.$refs.addItemSelect) this.$refs.addItemSelect.value = String(this.selectedItemId);
                     formEl.submit();
                 },
                 submitEdit(formEl) {
@@ -518,6 +521,7 @@
                         this.editError = 'Problem Reason wajib dipilih.';
                         return;
                     }
+                    if (this.$refs.editItemSelect) this.$refs.editItemSelect.value = String(this.editItemId);
                     formEl.submit();
                 },
                 resetFilter() {

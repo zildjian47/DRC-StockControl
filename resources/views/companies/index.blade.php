@@ -20,7 +20,7 @@
             'type' => strtoupper(trim((string) $c->type_company)),
         ])->values();
 
-        $reopenAdd = $errors->any() && old('_modal') === 'add';
+        $reopenAdd = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddPayload = [
             'code' => $reopenAdd ? strtoupper((string) old('company_code', '')) : '',
             'name' => $reopenAdd ? (string) old('company_name', '') : '',

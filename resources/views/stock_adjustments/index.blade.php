@@ -49,7 +49,7 @@
             'stock'        => floatval($it->inventoryStock?->current_stock ?? 0),
         ])->values();
 
-        $reopenAdd = $errors->any() && old('_modal') === 'add';
+        $reopenAdd = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddPayload = [
             'item_id'         => $reopenAdd ? (string) old('item_id', '') : '',
             'adjustment_type' => $reopenAdd ? (string) old('adjustment_type', $types[0] ?? 'STOCK OPNAME') : ($types[0] ?? 'STOCK OPNAME'),

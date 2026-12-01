@@ -19,7 +19,7 @@
             'name' => strtoupper(trim((string) $p->process_name)),
         ])->values();
 
-        $reopenAdd  = $errors->any() && old('_modal') === 'add';
+        $reopenAdd  = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddName = $reopenAdd ? strtoupper((string) old('process_name', '')) : '';
     @endphp
 

@@ -57,7 +57,7 @@
         ])->values();
 
         $defaultUom = collect($uoms)->first() ?? 'PCS';
-        $reopenAdd  = $errors->any() && old('_modal') === 'add';
+        $reopenAdd  = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddPayload = [
             'part_no'      => $reopenAdd ? strtoupper((string) old('part_no', '')) : '',
             'part_name'    => $reopenAdd ? strtoupper((string) old('part_name', '')) : '',
