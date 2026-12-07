@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Manufacture Process"
-                       subtitle="Daftar master tahapan proses produksi (Stamping, Shearing, Spot Welding, Assy Welding, dll.)">
+                       subtitle="Daftar master tahapan proses produksi beserta kode 1 huruf untuk Nomor Lot (Stamping, Shearing, Spot Welding, Assy Welding, dll.)">
             <x-slot name="actions">
                 <button type="button" class="btn btn-primary" @click="$dispatch('open-add-process')">
                     <x-icon name="plus" />
@@ -17,14 +17,16 @@
         $processesJs = $processes->map(fn ($p) => [
             'id'   => $p->id,
             'name' => strtoupper(trim((string) $p->process_name)),
+            'code' => strtoupper(trim((string) ($p->process_code ?? ''))),
         ])->values();
 
         $reopenAdd  = ($errors->any() || session('error')) && old('_modal') === 'add';
         $oldAddName = $reopenAdd ? strtoupper((string) old('process_name', '')) : '';
+        $oldAddCode = $reopenAdd ? strtoupper((string) old('process_code', '')) : '';
     @endphp
 
     <div class="panel"
-         x-data="processPage({{ $processes->count() }}, {{ Js::from($processesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddName) }})"
+         x-data="processPage({{ $processes->count() }}, {{ Js::from($processesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddName) }}, {{ Js::from($oldAddCode) }})"
          @open-add-process.window="addOpen = true; addError = ''"
          x-init="recalc()"
          @table-refreshed.window="recalc()">
@@ -37,7 +39,7 @@
 
             <div class="flex flex-wrap items-center gap-2">
                 <input type="text" x-model="q" @input="recalc()"
-                       placeholder="Cari Nama Proses..."
+                       placeholder="Cari Nama / Kode Proses..."
                        class="h-8 text-xs px-2.5 w-48">
 
                 <button type="button" x-show="q" x-cloak
@@ -52,21 +54,29 @@
                 <thead>
                     <tr>
                         <th class="w-[8%] text-center">No</th>
-                        <th class="w-[76%] text-left">Nama Proses Manufaktur</th>
+                        <th class="w-[14%] text-center">Kode Lot</th>
+                        <th class="w-[62%] text-left">Nama Proses Manufaktur</th>
                         <th class="w-[16%] text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
                     @forelse($processes as $idx => $proc)
                         <tr data-proc-row
-                            data-search="{{ strtolower($proc->process_name) }}"
+                            data-search="{{ strtolower(($proc->process_code ?? '') . ' ' . $proc->process_name) }}"
                             x-show="matchRow($el)">
                             <td class="text-center num font-semibold text-slate-500" data-col-no>{{ $idx + 1 }}</td>
+                            <td class="text-center">
+                                @if(!empty($proc->process_code))
+                                    <span class="pill pill-info num font-bold">{{ $proc->process_code }}</span>
+                                @else
+                                    <span class="pill pill-crit">BELUM DIISI</span>
+                                @endif
+                            </td>
                             <td class="text-left font-bold text-slate-900">{{ $proc->process_name }}</td>
                             <td class="text-center">
                                 <div class="inline-flex items-center justify-center gap-1">
                                     <button type="button" class="act-btn" title="Edit Proses"
-                                            @click="openEditModal({{ $proc->id }}, {{ Js::from($proc->process_name) }})">
+                                            @click="openEditModal({{ $proc->id }}, {{ Js::from($proc->process_name) }}, {{ Js::from($proc->process_code ?? '') }})">
                                         <x-icon name="edit" />
                                     </button>
                                     <form action="{{ route('processes.destroy', $proc->id) }}" method="POST" class="inline"
@@ -81,7 +91,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="3"><div class="empty">Belum ada data proses manufaktur.</div></td></tr>
+                        <tr><td colspan="4"><div class="empty">Belum ada data proses manufaktur.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -107,11 +117,11 @@
                             <div class="dlg-k">Proses terdaftar ({{ $processes->count() }})</div>
                             <div class="plist">
                                 @foreach($processes as $p)
-                                    <span>{{ $p->process_name }}</span>
+                                    <span>{{ ($p->process_code ?: '?') . ' · ' . $p->process_name }}</span>
                                 @endforeach
-                                <span class="new" x-show="addName" x-cloak x-text="addName"></span>
+                                <span class="new" x-show="addName || addCode" x-cloak x-text="(addCode || '?') + ' · ' + (addName || '...')"></span>
                             </div>
-                            <p class="hint" style="margin: 0">Nama proses harus berbeda dari daftar di atas.</p>
+                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus berbeda dari daftar di atas.</p>
                         </aside>
 
                         <div class="dlg-main">
@@ -126,6 +136,15 @@
                                        placeholder="Contoh: STAMPING"
                                        oninput="this.value = this.value.toUpperCase()"
                                        class="uppercase w-full h-9 font-semibold">
+                            </div>
+
+                            <div>
+                                <label class="lbl" for="add_proc_code">Kode Proses untuk Nomor Lot (1 Huruf A–Z)</label>
+                                <input id="add_proc_code" type="text" name="process_code" x-model="addCode" required
+                                       maxlength="1" placeholder="Contoh: S"
+                                       @input="addCode = addCode.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1)"
+                                       class="num uppercase w-24 h-9 text-center font-bold tracking-wider">
+                                <p class="hint">Dipakai pada karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="addCode || 'S'"></span>0001</b>).</p>
                             </div>
                         </div>
                     </div>
@@ -158,11 +177,11 @@
                             <div class="dlg-k">Proses terdaftar ({{ $processes->count() }})</div>
                             <div class="plist">
                                 @foreach($processes as $p)
-                                    <span x-show="editId !== {{ $p->id }}">{{ $p->process_name }}</span>
+                                    <span x-show="editId !== {{ $p->id }}">{{ ($p->process_code ?: '?') . ' · ' . $p->process_name }}</span>
                                 @endforeach
-                                <span class="new" x-show="editName" x-cloak x-text="editName"></span>
+                                <span class="new" x-show="editName || editCode" x-cloak x-text="(editCode || '?') + ' · ' + (editName || '...')"></span>
                             </div>
-                            <p class="hint" style="margin: 0">Nama proses harus berbeda dari daftar di atas.</p>
+                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus berbeda dari daftar di atas.</p>
                         </aside>
 
                         <div class="dlg-main">
@@ -177,6 +196,15 @@
                                        oninput="this.value = this.value.toUpperCase()"
                                        class="uppercase w-full h-9 font-semibold">
                             </div>
+
+                            <div>
+                                <label class="lbl" for="edit_proc_code">Kode Proses untuk Nomor Lot (1 Huruf A–Z)</label>
+                                <input id="edit_proc_code" type="text" name="process_code" x-model="editCode" required
+                                       maxlength="1" placeholder="Contoh: S"
+                                       @input="editCode = editCode.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1)"
+                                       class="num uppercase w-24 h-9 text-center font-bold tracking-wider">
+                                <p class="hint">Dipakai pada karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="editCode || 'S'"></span>0001</b>).</p>
+                            </div>
                         </div>
                     </div>
 
@@ -190,33 +218,45 @@
     </div>
 
     <script>
-        function processPage(initialCount, existingProcesses, openInitially, oldAddName) {
+        function processPage(initialCount, existingProcesses, openInitially, oldAddName, oldAddCode) {
             return {
                 q: '',
                 existingProcesses: existingProcesses || [],
                 addOpen: openInitially,
                 addName: oldAddName || '',
+                addCode: oldAddCode || '',
                 addError: '',
                 editOpen: false,
                 editId: null,
                 editName: '',
+                editCode: '',
                 editError: '',
                 visibleCount: initialCount,
-                openEditModal(id, name) {
+                openEditModal(id, name, code) {
                     this.editId = id;
                     this.editName = name;
+                    this.editCode = (code || '').toUpperCase();
                     this.editError = '';
                     this.editOpen = true;
                 },
                 submitAdd(formEl) {
                     this.addError = '';
                     const name = (this.addName || '').trim().toUpperCase();
+                    const code = (this.addCode || '').trim().toUpperCase();
                     if (!name) {
                         this.addError = 'Nama proses wajib diisi.';
                         return;
                     }
+                    if (!/^[A-Z]$/.test(code)) {
+                        this.addError = 'Kode proses wajib tepat 1 huruf kapital (A–Z).';
+                        return;
+                    }
                     if (this.existingProcesses.some(p => p.name === name)) {
                         this.addError = 'Nama proses ' + name + ' sudah terdaftar.';
+                        return;
+                    }
+                    if (this.existingProcesses.some(p => p.code === code)) {
+                        this.addError = 'Kode proses ' + code + ' sudah digunakan oleh proses lain.';
                         return;
                     }
                     formEl.submit();
@@ -224,12 +264,21 @@
                 submitEdit(formEl) {
                     this.editError = '';
                     const name = (this.editName || '').trim().toUpperCase();
+                    const code = (this.editCode || '').trim().toUpperCase();
                     if (!name) {
                         this.editError = 'Nama proses wajib diisi.';
                         return;
                     }
+                    if (!/^[A-Z]$/.test(code)) {
+                        this.editError = 'Kode proses wajib tepat 1 huruf kapital (A–Z).';
+                        return;
+                    }
                     if (this.existingProcesses.some(p => String(p.id) !== String(this.editId) && p.name === name)) {
                         this.editError = 'Nama proses ' + name + ' sudah terdaftar.';
+                        return;
+                    }
+                    if (this.existingProcesses.some(p => String(p.id) !== String(this.editId) && p.code === code)) {
+                        this.editError = 'Kode proses ' + code + ' sudah digunakan oleh proses lain.';
                         return;
                     }
                     formEl.submit();

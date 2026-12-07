@@ -11,6 +11,7 @@ class Process extends Model
 
     protected $fillable = [
         'process_name',
+        'process_code',
     ];
 
     public function boms()

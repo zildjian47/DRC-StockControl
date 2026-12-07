@@ -11,6 +11,7 @@ return new class extends Migration
         Schema::create('processes', function (Blueprint $table) {
             $table->id();
             $table->string('process_name')->unique(); // Contoh: STAMPING, WELDING, ASSY
+            $table->string('process_code', 1)->unique(); // Kode 1 huruf unik untuk Nomor Lot (contoh: S, W, A)
             $table->timestamps();
         });
     }

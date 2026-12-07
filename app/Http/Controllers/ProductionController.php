@@ -168,10 +168,11 @@ class ProductionController extends Controller
 
         $request->validate([
             'item_id'    => ['required', 'integer', Rule::exists('items', 'id')->whereNull('deleted_at')],
-            'lot_number' => ['required', 'string', 'regex:/^[A-Z][0-9]{6}$/'],
+            'lot_number' => ['required', 'string', 'regex:' . LotTracer::LOT_REGEX],
             'qty'        => 'required',
         ], [
-            'item_id.exists' => 'Item tidak ditemukan atau sudah dinonaktifkan.',
+            'item_id.exists'   => 'Item tidak ditemukan atau sudah dinonaktifkan.',
+            'lot_number.regex' => LotTracer::LOT_FORMAT_ERROR,
         ]);
 
         $qtyProd = round(BomController::evaluateMath($request->qty), 2);

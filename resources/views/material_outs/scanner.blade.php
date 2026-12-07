@@ -238,8 +238,11 @@
                             <label class="lbl">Nomor Lot</label>
                             <input type="text" name="lot_number" x-model="lotNumber"
                                    @input="lotNumber = lotNumber.toUpperCase()"
-                                   maxlength="7" required placeholder="Contoh: J260178"
+                                   maxlength="8" required :placeholder="'Contoh: ' + sampleLotCode"
                                    class="num uppercase w-full h-11 text-base font-bold tracking-wider">
+                            <p class="hint">
+                                Format 8 karakter: <b>2 angka tahun</b> + <b>1 huruf bulan (A–L)</b> + <b>kode proses <span class="text-accent" x-text="activeProcessCode || '?'"></span> (<span x-text="activeProcessName"></span>)</b> + <b>4 angka urut</b>.
+                            </p>
                         </div>
 
                         <div>
@@ -496,6 +499,16 @@
                 get activeProcessName() {
                     return this.activeGroupObj ? this.activeGroupObj.process_name : '-';
                 },
+                get activeProcessCode() {
+                    return this.activeGroupObj ? String(this.activeGroupObj.process_code || '').toUpperCase() : '';
+                },
+                get sampleLotCode() {
+                    const now = new Date();
+                    const yy = String(now.getFullYear()).slice(-2);
+                    const monthLetter = String.fromCharCode(65 + now.getMonth());
+                    const procCode = this.activeProcessCode || 'S';
+                    return `${yy}${monthLetter}${procCode}0001`;
+                },
                 get groupTargetOutputs() {
                     const grp = this.activeGroupObj;
                     if (!this.materialItem || !grp || !Array.isArray(grp.triggers)) return [];
@@ -543,7 +556,7 @@
                     return Object.values(map);
                 },
                 get isValidLotFormat() {
-                    return /^[A-Z][0-9]{6}$/.test(this.lotNumber);
+                    return /^[0-9]{2}[A-L][A-Z][0-9]{4}$/.test(this.lotNumber);
                 },
                 get isLotDuplicate() {
                     if (!this.lotNumber) return false;
@@ -562,7 +575,15 @@
                         return;
                     }
                     if (!this.isValidLotFormat) {
-                        this.notifyError('Format Lot wajib 1 huruf kapital + 6 angka (contoh: J260178).');
+                        this.notifyError(`Format Lot wajib 8 karakter: 2 angka tahun + 1 huruf bulan (A–L) + 1 huruf kode proses + 4 angka urut (contoh: ${this.sampleLotCode}).`);
+                        return;
+                    }
+                    if (!this.activeProcessCode) {
+                        this.notifyError(`Proses ${this.activeProcessName} belum memiliki Kode Proses (1 huruf). Atur di menu Manufacture Process.`);
+                        return;
+                    }
+                    if (lot.charAt(3) !== this.activeProcessCode) {
+                        this.notifyError(`Kode proses pada Nomor Lot (${lot.charAt(3)}) tidak sesuai dengan proses ${this.activeProcessName} (wajib huruf ${this.activeProcessCode}, contoh: ${this.sampleLotCode}).`);
                         return;
                     }
                     if (this.isLotDuplicate) {

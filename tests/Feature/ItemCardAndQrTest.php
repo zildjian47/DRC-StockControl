@@ -77,7 +77,10 @@ class ItemCardAndQrTest extends TestCase
         $intDrc = Company::where('company_code', 'INT-DRC')->firstOrFail();
         $cusDpm = Company::where('company_code', 'CUS-DPM')->firstOrFail();
 
-        $this->post(route('processes.store'), ['process_name' => 'STAMPING'])->assertSessionHasNoErrors();
+        $this->post(route('processes.store'), [
+            'process_name' => 'STAMPING',
+            'process_code' => 'S',
+        ])->assertSessionHasNoErrors();
         $pStamp = Process::where('process_name', 'STAMPING')->firstOrFail();
 
         // RM tanpa Part No (termasuk tanda kutip ")
@@ -336,21 +339,21 @@ class ItemCardAndQrTest extends TestCase
             'qty'     => '100',
         ])->assertSessionHas('success');
 
-        // Maju ke 09:00 WIB (setelah cut-off 07:00): Material Out 40 BATANG -> Lot K260001 (est 80 PCS)
+        // Maju ke 09:00 WIB (setelah cut-off 07:00): Material Out 40 BATANG -> Lot 26KS0001 (est 80 PCS)
         Carbon::setTestNow(Carbon::create(2026, 11, 26, 9, 0, 0, config('app.timezone')));
         $this->post(route('material_outs.store'), [
             'material_item_id' => $rm->id,
             'target_item_id'   => $kmp->id,
-            'lot_number'       => 'K260001',
+            'lot_number'       => '26KS0001',
             'qty'              => '40',
         ])->assertSessionHas('success');
 
-        // Produksi 30 PCS oleh STAFF_FG -> saldo KMP = 30, sisa WIP Lot K260001 = 50 PCS
+        // Produksi 30 PCS oleh STAFF_FG -> saldo KMP = 30, sisa WIP Lot 26KS0001 = 50 PCS
         Carbon::setTestNow(Carbon::create(2026, 11, 26, 10, 0, 0, config('app.timezone')));
         $this->actingAs($this->staffFg);
         $this->post(route('productions.store'), [
             'item_id'    => $kmp->id,
-            'lot_number' => 'K260001',
+            'lot_number' => '26KS0001',
             'qty'        => '30',
         ])->assertSessionHas('success');
 
@@ -358,7 +361,7 @@ class ItemCardAndQrTest extends TestCase
         $rmResp = $this->actingAs($this->staffMaterial)
             ->get(route('item_cards.show', $rm->id))
             ->assertOk()
-            ->assertSee('K260001')
+            ->assertSee('26KS0001')
             ->assertSee('DIPAKAI DI MESIN');
 
         $this->assertEquals(100.0, (float) $rmResp->viewData('stock07'));
@@ -371,7 +374,7 @@ class ItemCardAndQrTest extends TestCase
         $kmpResp = $this->actingAs($this->staffFg)
             ->get(route('item_cards.show', $kmp->id))
             ->assertOk()
-            ->assertSee('K260001')
+            ->assertSee('26KS0001')
             ->assertSee('SEDANG DIPRODUKSI');
 
         $this->assertEquals(0.0,  (float) $kmpResp->viewData('stock07'));

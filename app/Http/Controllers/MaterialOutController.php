@@ -484,6 +484,7 @@ class MaterialOutController extends Controller
                 'bom_group_raw' => $groupKey ?: '',
                 'group_type'    => $mt->group_type,
                 'process_name'  => $mt->process?->process_name ?? '-',
+                'process_code'  => strtoupper(trim((string) ($mt->process?->process_code ?? ''))),
                 'outputs_label' => $outputsLabel,
                 'triggers'      => $triggersPayload,
                 'companions'    => $companionsPayload,
@@ -520,13 +521,13 @@ class MaterialOutController extends Controller
         $request->validate([
             'material_item_id' => ['required', 'integer', Rule::exists('items', 'id')->whereNull('deleted_at')],
             'target_item_id'   => ['required', 'integer', Rule::exists('items', 'id')->whereNull('deleted_at')],
-            'lot_number'       => ['required', 'string', 'regex:/^[A-Z][0-9]{6}$/'],
+            'lot_number'       => ['required', 'string', 'regex:' . LotTracer::LOT_REGEX],
             'qty'              => 'required',
             'bom_group'        => 'nullable|string',
         ], [
             'material_item_id.exists' => 'Material Input tidak ditemukan atau sudah dinonaktifkan.',
             'target_item_id.exists'   => 'Target Output tidak ditemukan atau sudah dinonaktifkan.',
-            'lot_number.regex'        => 'Format Lot wajib 1 huruf kapital + 6 angka (contoh: J260178).',
+            'lot_number.regex'        => LotTracer::LOT_FORMAT_ERROR,
         ]);
 
         $qtyOut = round(BomController::evaluateMath($request->qty), 2);
@@ -551,7 +552,7 @@ class MaterialOutController extends Controller
         }
 
         // Hanya BOM aktif yang boleh dipakai untuk transaksi Material Out baru
-        $bomQuery = Bom::with('outputItem')
+        $bomQuery = Bom::with(['outputItem', 'process'])
             ->where('input_item_id', $materialItem->id)
             ->where('output_item_id', $targetItem->id)
             ->where('is_trigger', true);
@@ -563,6 +564,18 @@ class MaterialOutController extends Controller
         $triggerBom = $bomQuery->first();
         if (!$triggerBom) {
             return back()->withInput()->with('error', 'Pasangan Material & Target Output tidak terdaftar sebagai Trigger di BOM.');
+        }
+
+        $procName     = $triggerBom->process?->process_name ?? 'Proses';
+        $expectedCode = strtoupper(trim((string) ($triggerBom->process?->process_code ?? '')));
+        if ($expectedCode === '' || !preg_match('/^[A-Z]$/', $expectedCode)) {
+            return back()->withInput()->with('error', "Proses {$procName} belum memiliki Kode Proses (1 huruf). Atur terlebih dahulu di menu Manufacture Process.");
+        }
+
+        $lotProcCode = substr($request->lot_number, 3, 1);
+        if ($lotProcCode !== $expectedCode) {
+            $sampleLot = now()->format('y') . chr(64 + now()->month) . $expectedCode . '0001';
+            return back()->withInput()->with('error', "Kode proses pada Nomor Lot ({$lotProcCode}) tidak sesuai dengan proses {$procName} (wajib huruf {$expectedCode}, contoh: {$sampleLot}).");
         }
 
         $groupKey = $triggerBom->bom_group;

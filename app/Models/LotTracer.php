@@ -10,6 +10,9 @@ class LotTracer extends Model
 {
     use HasFactory;
 
+    public const LOT_REGEX        = '/^[0-9]{2}[A-L][A-Z][0-9]{4}$/';
+    public const LOT_FORMAT_ERROR = 'Format Lot wajib 8 karakter: 2 angka tahun + 1 huruf bulan (A–L) + 1 huruf kode proses + 4 angka urut (contoh: 26AS0001).';
+
     protected ?Collection $preloadedSiblings = null;
     protected ?Collection $preloadedBoms     = null;
 

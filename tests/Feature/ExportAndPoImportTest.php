@@ -116,7 +116,10 @@ class ExportAndPoImportTest extends TestCase
         $intDrc = Company::where('company_code', 'INT-DRC')->firstOrFail();
         $cusDpm = Company::where('company_code', 'CUS-DPM')->firstOrFail();
 
-        $this->post(route('processes.store'), ['process_name' => 'STAMPING'])->assertSessionHasNoErrors();
+        $this->post(route('processes.store'), [
+            'process_name' => 'STAMPING',
+            'process_code' => 'S',
+        ])->assertSessionHasNoErrors();
         $pStamp = Process::where('process_name', 'STAMPING')->firstOrFail();
 
         // RM Coil (KG)
@@ -356,7 +359,7 @@ class ExportAndPoImportTest extends TestCase
             'material_item_id' => $m['rm']->id,
             'target_item_id'   => $m['fg1']->id,
             'user_id'          => $this->staffMaterial->id,
-            'lot_number'       => 'S260001',
+            'lot_number'       => '26KS0001',
             'bom_group'        => 'SG-001',
             'qty'              => 10,
             'qty_check'        => 'TERCATAT',
@@ -366,7 +369,7 @@ class ExportAndPoImportTest extends TestCase
             'material_item_id' => $m['rm']->id,
             'target_item_id'   => $m['fg2']->id,
             'user_id'          => $this->staffMaterial->id,
-            'lot_number'       => 'M260002',
+            'lot_number'       => '26KS0002',
             'bom_group'        => 'MO-002',
             'qty'              => 20,
             'qty_check'        => 'TERCATAT',
@@ -377,7 +380,7 @@ class ExportAndPoImportTest extends TestCase
         ]))->assertOk();
 
         $sheetMo = $this->readSpreadsheetFromStreamedResponse($respMo)->getActiveSheet();
-        $this->assertSame('M260002', (string) $sheetMo->getCell('D6')->getValue());
+        $this->assertSame('26KS0002', (string) $sheetMo->getCell('D6')->getValue());
         $this->assertSame('MULTI-OUTPUT', (string) $sheetMo->getCell('F6')->getValue());
         $this->assertSame('TOTAL', (string) $sheetMo->getCell('B7')->getValue());
 
@@ -429,7 +432,7 @@ class ExportAndPoImportTest extends TestCase
         // Production NGs
         ProductionNg::create([
             'date_time'      => '2026-11-26 10:15:00',
-            'lot_number'     => 'L260001',
+            'lot_number'     => '26KS0001',
             'item_id'        => $m['fg1']->id,
             'user_id'        => $this->staffFg->id,
             'qty_ng'         => 4,
@@ -438,7 +441,7 @@ class ExportAndPoImportTest extends TestCase
         ]);
         ProductionNg::create([
             'date_time'      => '2026-11-26 11:15:00',
-            'lot_number'     => 'L260002',
+            'lot_number'     => '26KS0002',
             'item_id'        => $m['fg2']->id,
             'user_id'        => $this->staffFg->id,
             'qty_ng'         => 7,
@@ -480,7 +483,7 @@ class ExportAndPoImportTest extends TestCase
         $this->assertSame(2, $ngBook->getSheetCount());
         $this->assertSame('Detail NG', $ngBook->getSheet(0)->getTitle());
         $this->assertSame('Rekap Penyebab', $ngBook->getSheet(1)->getTitle());
-        $this->assertSame('L260001', (string) $ngBook->getSheet(0)->getCell('D6')->getValue());
+        $this->assertSame('26KS0001', (string) $ngBook->getSheet(0)->getCell('D6')->getValue());
         $this->assertSame('TOTAL', (string) $ngBook->getSheet(0)->getCell('B7')->getValue());
 
         $ngPdf = $this->get(route('exports.production_ngs', ['format' => 'pdf']))->assertOk();

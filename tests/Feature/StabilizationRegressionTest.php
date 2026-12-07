@@ -44,7 +44,7 @@ class StabilizationRegressionTest extends TestCase
         $ppic     = $this->createPpic();
         $supplier = Company::create(['company_code' => 'SUP1', 'company_name' => 'PT Supplier 1', 'type_company' => 'SUPPLIER']);
         $internal = Company::create(['company_code' => 'DRC', 'company_name' => 'PT Internal', 'type_company' => 'INTERNAL']);
-        $process  = Process::create(['process_name' => 'STAMPING']);
+        $process  = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
 
         $rm = Item::create([
             'part_no'    => 'RM-01',
@@ -96,7 +96,7 @@ class StabilizationRegressionTest extends TestCase
         $ppic     = $this->createPpic();
         $supplier = Company::create(['company_code' => 'SUP2', 'company_name' => 'PT Supplier 2', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST2', 'company_name' => 'PT Customer 2', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'ASSY']);
+        $process  = Process::create(['process_name' => 'ASSY', 'process_code' => 'A']);
 
         $rm = Item::create([
             'part_no' => 'RM-TRG', 'part_name' => 'PLATE TRIGGER', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id,
@@ -134,7 +134,7 @@ class StabilizationRegressionTest extends TestCase
         $store = $this->actingAs($ppic)->post(route('material_outs.store'), [
             'material_item_id' => $rm->id,
             'target_item_id'   => $fg->id,
-            'lot_number'       => 'J260901',
+            'lot_number'       => '26JA0901',
             'qty'              => '10',
             'bom_group'        => 'MI-1-TEST1',
         ]);
@@ -148,7 +148,7 @@ class StabilizationRegressionTest extends TestCase
         $ppic     = $this->createPpic();
         $supplier = Company::create(['company_code' => 'SUP3', 'company_name' => 'PT Supplier 3', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST3', 'company_name' => 'PT Customer 3', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'PRESS']);
+        $process  = Process::create(['process_name' => 'PRESS', 'process_code' => 'P']);
 
         $rm = Item::create([
             'part_no' => 'RM-03', 'part_name' => 'SHEET 03', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id,
@@ -161,7 +161,7 @@ class StabilizationRegressionTest extends TestCase
         InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
 
         $lot = LotTracer::create([
-            'lot_number'          => 'J260902',
+            'lot_number'          => '26JP0902',
             'process_id'          => $process->id,
             'material_item_id'    => $rm->id,
             'target_item_id'      => $fg->id,
@@ -194,7 +194,7 @@ class StabilizationRegressionTest extends TestCase
     {
         $supplier = Company::create(['company_code' => 'SUP4', 'company_name' => 'PT Supplier 4', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST4', 'company_name' => 'PT Customer 4', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'SHEARING']);
+        $process  = Process::create(['process_name' => 'SHEARING', 'process_code' => 'H']);
 
         $rm = Item::create([
             'part_no' => 'RM-FLT', 'part_name' => 'COIL FLOAT', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id,
@@ -218,7 +218,7 @@ class StabilizationRegressionTest extends TestCase
         ]);
 
         LotTracer::create([
-            'lot_number'          => 'J260903',
+            'lot_number'          => '26JH0903',
             'bom_group'           => 'SG-1-FLT01',
             'process_id'          => $process->id,
             'material_item_id'    => $rm->id,
@@ -248,7 +248,7 @@ class StabilizationRegressionTest extends TestCase
     {
         $supplier = Company::create(['company_code' => 'SUP5', 'company_name' => 'PT Supplier 5', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST5', 'company_name' => 'PT Customer 5', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'STAMPING']);
+        $process  = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
 
         $rm = Item::create(['part_no' => 'RM-LG', 'part_name' => 'RM LEGACY', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
         $fg = Item::create(['part_no' => 'FG-LG', 'part_name' => 'FG LEGACY', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
@@ -265,7 +265,7 @@ class StabilizationRegressionTest extends TestCase
         ]);
 
         $lot = LotTracer::create([
-            'lot_number'          => 'J260904',
+            'lot_number'          => '26JS0904',
             'bom_group'           => null,
             'process_id'          => $process->id,
             'material_item_id'    => $rm->id,
@@ -419,13 +419,13 @@ class StabilizationRegressionTest extends TestCase
         $ppic     = $this->createPpic();
         $supplier = Company::create(['company_code' => 'SUP7', 'company_name' => 'PT Supplier 7', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST7', 'company_name' => 'PT Customer 7', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'BENDING']);
+        $process  = Process::create(['process_name' => 'BENDING', 'process_code' => 'B']);
 
         $rm = Item::create(['part_no' => 'RM-MR1', 'part_name' => 'RM RETURN ARCH', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
         $fg = Item::create(['part_no' => 'FG-MR1', 'part_name' => 'FG RETURN ARCH', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
 
         LotTracer::create([
-            'lot_number'          => 'J260907',
+            'lot_number'          => '26JB0907',
             'process_id'          => $process->id,
             'material_item_id'    => $rm->id,
             'target_item_id'      => $fg->id,
@@ -454,7 +454,7 @@ class StabilizationRegressionTest extends TestCase
         $ppic     = $this->createPpic();
         $supplier = Company::create(['company_code' => 'SUP8', 'company_name' => 'PT Supplier 8', 'type_company' => 'SUPPLIER']);
         $customer = Company::create(['company_code' => 'CUST8', 'company_name' => 'PT Customer 8', 'type_company' => 'CUSTOMER']);
-        $process  = Process::create(['process_name' => 'WELDING']);
+        $process  = Process::create(['process_name' => 'WELDING', 'process_code' => 'W']);
 
         $rm  = Item::create(['part_no' => 'RM-NG8', 'part_name' => 'RM NG8', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
         $fg0 = Item::create(['part_no' => 'FG-NG0', 'part_name' => 'FG STOK NOL', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
@@ -464,12 +464,12 @@ class StabilizationRegressionTest extends TestCase
         InventoryStock::create(['item_id' => $fg1->id, 'current_stock' => 15, 'status_stock' => 'NORMAL STOCK']);
 
         LotTracer::create([
-            'lot_number' => 'J260908', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg0->id,
+            'lot_number' => '26JW0908', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg0->id,
             'qty_material_out' => 20, 'qty_material_return' => 0, 'target_qty_estimasi' => 20,
             'actual_qty_prod' => 20, 'qty_ng' => 0, 'qty_wip' => 0, 'status_lot' => 'ON PROGRESS',
         ]);
         LotTracer::create([
-            'lot_number' => 'J260909', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg1->id,
+            'lot_number' => '26JW0909', 'process_id' => $process->id, 'material_item_id' => $rm->id, 'target_item_id' => $fg1->id,
             'qty_material_out' => 20, 'qty_material_return' => 0, 'target_qty_estimasi' => 20,
             'actual_qty_prod' => 15, 'qty_ng' => 0, 'qty_wip' => 5, 'status_lot' => 'ON PROGRESS',
         ]);
@@ -478,7 +478,7 @@ class StabilizationRegressionTest extends TestCase
         $resp->assertOk();
 
         $activeLots = $resp->viewData('activeLots');
-        $this->assertFalse($activeLots->contains('lot_number', 'J260908'));
-        $this->assertTrue($activeLots->contains('lot_number', 'J260909'));
+        $this->assertFalse($activeLots->contains('lot_number', '26JW0908'));
+        $this->assertTrue($activeLots->contains('lot_number', '26JW0909'));
     }
 }
