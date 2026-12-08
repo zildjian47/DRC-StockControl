@@ -49,7 +49,7 @@ class StockSnapshotService
     }
 
     /**
-     * Membangun snapshot seluruh item aktif (Stock Saat Ini, Stock 07:00, WIP, Potensi Max,
+     * Membangun snapshot seluruh item aktif (Stock Saat Ini, Stock 07:00, WIP, Potensi Max Live & 07:00,
      * Rincian Material, Std Day 1/2/3, Ratio, Status) sebagai sumber tunggal untuk
      * DashboardController dan ExportController.
      *
@@ -268,18 +268,30 @@ class StockSnapshotService
             ];
         }
 
+        // Precompute Std Day 1/2/3 seluruh item aktif agar rincian material bebas N+1 query
+        $stdByItemId = [];
+        foreach ($allActiveItems as $activeItm) {
+            $s1 = (float) $activeItm->calculated_std_day_1;
+            $stdByItemId[$activeItm->id] = [
+                'std_day_1' => $s1,
+                'std_day_2' => round($s1 * 2, 2),
+                'std_day_3' => round($s1 * 3, 2),
+            ];
+        }
+
         $items = $allActiveItems->map(function ($itm) use (
             $wipByTargetItem,
             $wipDetailsByTargetItem,
             $matInMachineByItem,
             $netAfter07,
-            $outputCountByInputId
+            $outputCountByInputId,
+            $stdByItemId
         ) {
             $st        = $itm->inventoryStock;
             $currStock = $st ? (float) $st->current_stock : 0.0;
-            $std1      = (float) $itm->calculated_std_day_1;
-            $std2      = (float) $itm->std_day_2;
-            $std3      = (float) $itm->std_day_3;
+            $std1      = (float) ($stdByItemId[$itm->id]['std_day_1'] ?? $itm->calculated_std_day_1);
+            $std2      = (float) ($stdByItemId[$itm->id]['std_day_2'] ?? $itm->std_day_2);
+            $std3      = (float) ($stdByItemId[$itm->id]['std_day_3'] ?? $itm->std_day_3);
             $ratioFg   = $std1 > 0 ? round($currStock / $std1, 2) : 0.0;
             $statusNow = $this->classifyStockStatus($currStock, $std1, $std2, $std3);
 
@@ -292,19 +304,24 @@ class StockSnapshotService
             $matInMach = (float) ($matInMachineByItem[$itm->id] ?? 0);
             $wipActive = $itm->type === 'RM' ? $matInMach : round($wipTarget, 2);
 
-            $outBoms           = $itm->bomsAsOutput;
-            $hasBomInputs      = $outBoms->isNotEmpty();
-            $potMax            = 0.0;
-            $hasSharedInput    = false;
-            $materialsDetail   = [];
-            $bottleneckFormula = '';
+            $outBoms             = $itm->bomsAsOutput;
+            $hasBomInputs        = $outBoms->isNotEmpty();
+            $potMax              = 0.0;
+            $potMax07            = 0.0;
+            $hasSharedInput      = false;
+            $materialsDetail     = [];
+            $bottleneckFormula   = '';
+            $bottleneckFormula07 = '';
 
             if ($hasBomInputs) {
-                $byGroupMax = [];
+                $byGroupMax   = [];
+                $byGroupMax07 = [];
 
                 foreach ($outBoms->groupBy(fn ($b) => $b->bom_group ?: ('SG-' . $b->id)) as $gRows) {
-                    $minMax       = null;
-                    $minInputMeta = null;
+                    $minMax         = null;
+                    $minInputMeta   = null;
+                    $minMax07       = null;
+                    $minInputMeta07 = null;
 
                     foreach ($gRows as $bRow) {
                         $inItm = $bRow->inputItem;
@@ -314,13 +331,19 @@ class StockSnapshotService
                         }
 
                         $inStock   = $inItm->inventoryStock ? (float) $inItm->inventoryStock->current_stock : 0.0;
+                        $inDelta07 = (float) ($netAfter07[$inItm->id] ?? 0.0);
+                        $inStock07 = round(max(0, $inStock - $inDelta07), 2);
+                        $inStd1    = (float) ($stdByItemId[$inItm->id]['std_day_1'] ?? $inItm->calculated_std_day_1);
+                        $inStd2    = (float) ($stdByItemId[$inItm->id]['std_day_2'] ?? $inItm->std_day_2);
                         $usedCount = (int) ($outputCountByInputId[$inItm->id] ?? 1);
                         if ($usedCount > 1) {
                             $hasSharedInput = true;
                         }
 
                         // Pembulatan 6 desimal sebelum floor() mencegah artefak IEEE-754 (mis. 0.3 / 0.1 = 2.9999999999999996)
-                        $canMakeMax = floor(round($inStock / $usage, 6));
+                        $canMakeMax   = floor(round($inStock / $usage, 6));
+                        $canMakeMax07 = floor(round($inStock07 / $usage, 6));
+
                         if ($minMax === null || $canMakeMax < $minMax) {
                             $minMax       = $canMakeMax;
                             $minInputMeta = [
@@ -331,14 +354,28 @@ class StockSnapshotService
                             ];
                         }
 
+                        if ($minMax07 === null || $canMakeMax07 < $minMax07) {
+                            $minMax07       = $canMakeMax07;
+                            $minInputMeta07 = [
+                                'stock' => floatval($inStock07),
+                                'uom'   => $inItm->uom,
+                                'usage' => $bRow->formatted_qty_usage,
+                                'make'  => (int) $canMakeMax07,
+                            ];
+                        }
+
                         $materialsDetail[] = [
-                            'name'       => ($inItm->part_no ? $inItm->part_no . ' — ' : '') . $inItm->part_name,
-                            'stock'      => floatval($inStock),
-                            'uom'        => $inItm->uom,
-                            'usage'      => $bRow->formatted_qty_usage,
-                            'make_max'   => (int) $canMakeMax,
-                            'is_shared'  => $usedCount > 1,
-                            'used_count' => $usedCount,
+                            'name'        => ($inItm->part_no ? $inItm->part_no . ' — ' : '') . $inItm->part_name,
+                            'stock'       => floatval($inStock),
+                            'stock_07'    => floatval($inStock07),
+                            'uom'         => $inItm->uom,
+                            'usage'       => $bRow->formatted_qty_usage,
+                            'make_max'    => (int) $canMakeMax,
+                            'make_max_07' => (int) $canMakeMax07,
+                            'std_day_1'   => floatval($inStd1),
+                            'std_day_2'   => floatval($inStd2),
+                            'is_shared'   => $usedCount > 1,
+                            'used_count'  => $usedCount,
                         ];
                     }
 
@@ -346,6 +383,13 @@ class StockSnapshotService
                         $byGroupMax[] = [
                             'val'  => $minMax,
                             'meta' => $minInputMeta,
+                        ];
+                    }
+
+                    if ($minMax07 !== null) {
+                        $byGroupMax07[] = [
+                            'val'  => $minMax07,
+                            'meta' => $minInputMeta07,
                         ];
                     }
                 }
@@ -359,40 +403,52 @@ class StockSnapshotService
                         $bottleneckFormula = $m['stock'] . ' ' . $m['uom'] . ' ÷ ' . $m['usage'] . ' = ' . $m['make'] . ' ' . $itm->uom;
                     }
                 }
+
+                if (!empty($byGroupMax07)) {
+                    usort($byGroupMax07, fn ($a, $b) => $b['val'] <=> $a['val']);
+                    $bestGrp07 = $byGroupMax07[0];
+                    $potMax07  = round($bestGrp07['val'], 0);
+                    if (!empty($bestGrp07['meta'])) {
+                        $m07 = $bestGrp07['meta'];
+                        $bottleneckFormula07 = $m07['stock'] . ' ' . $m07['uom'] . ' ÷ ' . $m07['usage'] . ' = ' . $m07['make'] . ' ' . $itm->uom;
+                    }
+                }
             }
 
             $inputIds = $outBoms->pluck('input_item_id')->unique()->values()->all();
 
             return [
-                'id'                 => $itm->id,
-                'part_no'            => $itm->part_no ?: '-',
-                'part_name'          => $itm->part_name,
-                'type'               => $itm->type,
-                'uom'                => $itm->uom,
-                'company_id'         => $itm->company_id,
-                'company_code'       => $itm->company->company_code ?? 'INTERNAL',
-                'company_name'       => $itm->company->company_name ?? 'PT. Dian Raya Cipta',
-                'company_type'       => $itm->company->type_company ?? 'INTERNAL',
-                'qty_po'             => (float) $itm->qty_po,
-                'working_days'       => (int) $itm->working_days,
-                'qty_kanban'         => (float) $itm->qty_kanban,
-                'current_stock'      => $currStock,
-                'stock_07'           => $stock07,
-                'status_07'          => $status07,
-                'ratio_07'           => $ratio07,
-                'wip_active'         => $wipActive,
-                'wip_details'        => $wipDetailsByTargetItem[$itm->id] ?? [],
-                'has_bom_inputs'     => $hasBomInputs,
-                'pot_max'            => $potMax,
-                'bottleneck_formula' => $bottleneckFormula,
-                'has_shared_input'   => $hasSharedInput,
-                'input_ids'          => $inputIds,
-                'materials_detail'   => $materialsDetail,
-                'std_day_1'          => $std1,
-                'std_day_2'          => $std2,
-                'std_day_3'          => $std3,
-                'ratio_stock'        => $ratioFg,
-                'status_stock'       => $statusNow,
+                'id'                    => $itm->id,
+                'part_no'               => $itm->part_no ?: '-',
+                'part_name'             => $itm->part_name,
+                'type'                  => $itm->type,
+                'uom'                   => $itm->uom,
+                'company_id'            => $itm->company_id,
+                'company_code'          => $itm->company->company_code ?? 'INTERNAL',
+                'company_name'          => $itm->company->company_name ?? 'PT. Dian Raya Cipta',
+                'company_type'          => $itm->company->type_company ?? 'INTERNAL',
+                'qty_po'                => (float) $itm->qty_po,
+                'working_days'          => (int) $itm->working_days,
+                'qty_kanban'            => (float) $itm->qty_kanban,
+                'current_stock'         => $currStock,
+                'stock_07'              => $stock07,
+                'status_07'             => $status07,
+                'ratio_07'              => $ratio07,
+                'wip_active'            => $wipActive,
+                'wip_details'           => $wipDetailsByTargetItem[$itm->id] ?? [],
+                'has_bom_inputs'        => $hasBomInputs,
+                'pot_max'               => $potMax,
+                'pot_max_07'            => $potMax07,
+                'bottleneck_formula'    => $bottleneckFormula,
+                'bottleneck_formula_07' => $bottleneckFormula07,
+                'has_shared_input'      => $hasSharedInput,
+                'input_ids'             => $inputIds,
+                'materials_detail'      => $materialsDetail,
+                'std_day_1'             => $std1,
+                'std_day_2'             => $std2,
+                'std_day_3'             => $std3,
+                'ratio_stock'           => $ratioFg,
+                'status_stock'          => $statusNow,
             ];
         })->values();
 

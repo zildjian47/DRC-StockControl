@@ -386,16 +386,50 @@
                 </div>
             </section>
 
-            {{-- 5. DETAIL STOCK (FG, FG/KOMPONEN, & KOMPONEN BERUNTUN YANG MEMILIKI BOM) --}}
+            {{-- 5. DETAIL STOCK (SWITCH 3 BATANG & GAP / TOTAL TUMPUK + SWITCH LIVE / FREEZE 07:00) --}}
             <section class="panel"
                      x-data="dashboardStockVerticalChart({{ Js::from($dashboardItems) }}, {{ Js::from($sharedMaterialsList) }}, '{{ $defaultStockCompanyId }}', {{ Js::from(route('exports.stock')) }})">
                 <div class="panel-head" style="position: static;">
                     <div class="panel-title">
                         <span>Detail Stock</span>
                         <span class="count-chip"><span x-text="chartItems.length"></span><span>ITEM</span></span>
+                        <span class="pill" :class="snapshotMode === '07' ? 'pill-warn' : 'pill-good'"
+                              x-text="snapshotMode === '07' ? 'FREEZE 07:00' : 'LIVE'"></span>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
+                        {{-- Switch 1: Bentuk Grafik (3 Batang & Gap <-> Total Tumpuk) --}}
+                        <span class="btn-group" role="group" aria-label="Bentuk grafik">
+                            <button type="button" class="btn btn-sm"
+                                    :class="chartView === 'grouped' ? 'btn-primary' : ''"
+                                    @click="chartView = 'grouped'"
+                                    title="Tampilkan 3 batang terpisah (Material, WIP, FG) dengan simbol Standar 2 Hari & Gap pcs">
+                                <span>3 Batang &amp; Gap</span>
+                            </button>
+                            <button type="button" class="btn btn-sm"
+                                    :class="chartView === 'stacked' ? 'btn-primary' : ''"
+                                    @click="chartView = 'stacked'"
+                                    title="Tampilkan 1 batang bertumpuk (Total ketahanan FG + WIP + Material)">
+                                <span>Total Tumpuk</span>
+                            </button>
+                        </span>
+
+                        {{-- Switch 2: Waktu Data (Live <-> Freeze 07:00) --}}
+                        <span class="btn-group" role="group" aria-label="Waktu data">
+                            <button type="button" class="btn btn-sm"
+                                    :class="snapshotMode === 'now' ? 'btn-primary' : ''"
+                                    @click="snapshotMode = 'now'; syncHovered()"
+                                    title="Gunakan posisi stok real-time saat ini">
+                                <span>Live</span>
+                            </button>
+                            <button type="button" class="btn btn-sm"
+                                    :class="snapshotMode === '07' ? 'btn-primary' : ''"
+                                    @click="snapshotMode = '07'; syncHovered()"
+                                    title="Kunci angka pada posisi 07:00 WIB untuk panduan planning produksi pagi">
+                                <span>Freeze 07:00</span>
+                            </button>
+                        </span>
+
                         <select x-model="fCompany" @change="syncHovered()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Perusahaan">
                             <option value="">Semua Perusahaan</option>
                             @foreach($allCompaniesList as $c)
@@ -421,7 +455,7 @@
                         </select>
 
                         <button type="button"
-                                x-show="fCompany !== effectiveDefaultCompanyId || fCategory !== 'FG_FGK' || fSharedMat !== ''" x-cloak
+                                x-show="fCompany !== effectiveDefaultCompanyId || fCategory !== 'FG_FGK' || fSharedMat !== '' || snapshotMode !== 'now' || chartView !== 'grouped'" x-cloak
                                 @click="resetStockChart()"
                                 class="btn btn-sm">
                             Reset
@@ -429,7 +463,7 @@
 
                         <span class="btn-group">
                             <button type="button" class="btn btn-sm" @click="exportChart('xlsx')"
-                                    title="Export Detail Stock sesuai filter aktif ke Excel (.xlsx)">
+                                    title="Export Detail Stock sesuai filter & mode waktu aktif ke Excel (.xlsx)">
                                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                                     <polyline points="7 10 12 15 17 10"/>
@@ -438,7 +472,7 @@
                                 <span>Excel</span>
                             </button>
                             <button type="button" class="btn btn-sm" @click="exportChart('pdf')"
-                                    title="Export Detail Stock sesuai filter aktif ke PDF">
+                                    title="Export Detail Stock sesuai filter & mode waktu aktif ke PDF">
                                 <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                                     <polyline points="14 2 14 8 20 8"/>
@@ -452,88 +486,123 @@
                 </div>
 
                 <div class="panel-body space-y-3">
-                    {{-- Legenda Grafik Bersih --}}
-                    <div class="flex flex-wrap items-center gap-5 px-3 py-2 rounded border border-slate-200 bg-slate-50 text-xs">
-                        <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                            <i class="inline-block w-3 h-3 rounded-sm" style="background: #0B5CAD"></i>
-                            Stock FG
-                        </span>
-                        <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                            <i class="inline-block w-3 h-3 rounded-sm" style="background: #F59E0B"></i>
-                            WIP
-                        </span>
-                        <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
-                            <i class="inline-block w-3 h-3 rounded-sm" style="background: #94A3B8"></i>
-                            Material
-                        </span>
+                    {{-- Legenda Grafik & Simbol Standar 2 Hari --}}
+                    <div class="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded border border-slate-200 bg-slate-50 text-xs">
+                        <div class="flex flex-wrap items-center gap-4">
+                            <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                <i class="inline-block w-3 h-3 rounded-sm" style="background: #94A3B8"></i>
+                                Material
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                <i class="inline-block w-3 h-3 rounded-sm" style="background: #F59E0B"></i>
+                                WIP <span class="font-normal text-slate-500">(tanpa target 2 hr)</span>
+                            </span>
+                            <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                <i class="inline-block w-3 h-3 rounded-sm" style="background: #0B5CAD"></i>
+                                Stock FG
+                            </span>
+
+                            <template x-if="chartView === 'grouped'">
+                                <span class="inline-flex items-center gap-4 pl-3 border-l border-slate-300">
+                                    <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                        <i class="inline-block w-2.5 h-2.5 border-[1.5px] border-white shadow-sm" style="background: #334155"></i>
+                                        Std 2 Hr Material
+                                    </span>
+                                    <span class="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                                        <i class="inline-block w-2.5 h-2.5 rounded-full border-[1.5px] border-white shadow-sm" style="background: #0B5CAD"></i>
+                                        Std 2 Hr FG
+                                    </span>
+                                </span>
+                            </template>
+                        </div>
+
+                        <div class="text-[11px] text-slate-500" x-show="snapshotMode === '07'" x-cloak>
+                            Data FG &amp; Material dikunci pada posisi <b>07:00 WIB</b> (WIP tetap menampilkan Lot aktif berjalan).
+                        </div>
                     </div>
 
-                    {{-- Panel Ringkasan Saat Batang Di-hover (Beserta Ratio Hari, Rincian WIP, & Rumus Konversi) --}}
+                    {{-- Panel Ringkasan Saat Batang Di-hover (Gap FG, Gap Material, Saran Produksi, & Pembanding Live vs 07:00) --}}
                     <div class="rounded border px-3.5 py-2.5 transition-colors"
                          :class="hoveredItem ? 'border-[#0B5CAD] bg-[#E4EEF8]/50' : 'border-slate-200 bg-slate-50/60'">
                         <template x-if="!hoveredItem">
                             <div class="flex items-center justify-between text-xs text-slate-500">
-                                <span>Arahkan kursor pada batang grafik untuk melihat rincian stock dan rumus konversi hari, atau klik batang untuk membuka detail item.</span>
+                                <span>Arahkan kursor pada batang grafik untuk melihat rincian stock, gap standar 2 hari, dan rumus konversi, atau klik batang untuk membuka detail item.</span>
                                 <span class="pill pill-neu">PILIH BATANG</span>
                             </div>
                         </template>
 
                         <template x-if="hoveredItem">
                             <div class="space-y-2.5 text-xs">
-                                <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+                                <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
                                     {{-- Identitas Part --}}
-                                    <div class="lg:col-span-4 min-w-0">
+                                    <div class="lg:col-span-4 min-w-0 flex flex-col justify-center">
                                         <div class="flex items-center gap-1.5 flex-wrap">
                                             <span class="ty" :class="tyClass(hoveredItem.type)" x-text="hoveredItem.type"></span>
                                             <span class="num font-bold text-accent" x-text="hoveredItem.part_no !== '-' ? hoveredItem.part_no : ''"></span>
                                             <span class="pill pill-neu" x-text="hoveredItem.company_code"></span>
-                                            <span class="pill" :class="pillClass(hoveredItem.status_stock)" x-text="hoveredItem.status_stock"></span>
+                                            <span class="pill" :class="pillClass(activeStatus(hoveredItem))" x-text="activeStatus(hoveredItem)"></span>
                                             <span class="pill pill-info" x-show="hoveredItem.has_shared_input">SHARED RM</span>
                                         </div>
                                         <div class="font-bold text-slate-900 mt-1 truncate" x-text="hoveredItem.part_name"></div>
                                         <div class="text-[11px] text-slate-600 mt-0.5 num">
                                             Std 1: <b x-text="hoveredItem.std_day_1 + ' ' + hoveredItem.uom"></b> ·
-                                            Std 2: <b x-text="hoveredItem.std_day_2"></b> ·
+                                            Std 2: <b class="text-[#0B5CAD]" x-text="hoveredItem.std_day_2 + ' ' + hoveredItem.uom"></b> ·
                                             Std 3: <b x-text="hoveredItem.std_day_3"></b>
                                         </div>
                                     </div>
 
-                                    {{-- 4 Kotak Angka (Stock FG, WIP, Material, Total) + Ratio Hari + Rumus --}}
+                                    {{-- 4 Kotak Angka (Material, WIP, Stock FG, Gap & Saran Produksi) --}}
                                     <div class="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-2 text-center num">
-                                        {{-- Kotak 1: Stock FG --}}
+                                        {{-- Kotak 1: Material --}}
                                         <div class="p-2 rounded bg-white border border-slate-200 flex flex-col justify-between">
-                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">Stock FG</div>
-                                            <div class="text-sm font-bold text-[#0B5CAD] mt-0.5" x-text="hoveredItem.current_stock + ' ' + hoveredItem.uom"></div>
-                                            <div class="text-[11px] font-bold text-slate-800 mt-0.5" x-text="hoveredItem.ratio_stock + ' Hari'"></div>
+                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">
+                                                Material <span x-text="snapshotMode === '07' ? '(07:00)' : '(Live)'"></span>
+                                            </div>
+                                            <div class="text-sm font-bold text-slate-700 mt-0.5" x-text="activeMatPot(hoveredItem) + ' ' + hoveredItem.uom"></div>
+                                            <div class="text-[11px] font-bold text-slate-800 mt-0.5" x-text="matRatio(hoveredItem) + ' Hari'"></div>
+                                            <div class="text-[10px] font-bold mt-0.5"
+                                                 x-show="hoveredItem.has_bom_inputs && hoveredItem.std_day_2 > 0"
+                                                 :class="matGap(hoveredItem) < 0 ? 'text-rose-700' : 'text-emerald-700'"
+                                                 x-text="matGap(hoveredItem) < 0 ? ('Gap: ' + matGap(hoveredItem) + ' ' + hoveredItem.uom) : '≥ Std 2 Hr (Aman)'"></div>
                                             <div class="text-[10px] text-slate-500 border-t border-slate-100 pt-1 mt-1"
-                                                 x-text="dayFormula(hoveredItem.current_stock, hoveredItem.std_day_1)"></div>
+                                                 x-text="compareLabel(hoveredItem.pot_max, hoveredItem.pot_max_07)"></div>
                                         </div>
 
                                         {{-- Kotak 2: WIP --}}
                                         <div class="p-2 rounded bg-white border border-slate-200 flex flex-col justify-between">
-                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">WIP</div>
+                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">WIP Aktif</div>
                                             <div class="text-sm font-bold text-amber-600 mt-0.5" x-text="hoveredItem.wip_active + ' ' + hoveredItem.uom"></div>
                                             <div class="text-[11px] font-bold text-slate-800 mt-0.5" x-text="wipRatio(hoveredItem) + ' Hari'"></div>
+                                            <div class="text-[10px] text-slate-500 mt-0.5">Jembatan RM → FG</div>
                                             <div class="text-[10px] text-slate-500 border-t border-slate-100 pt-1 mt-1"
                                                  x-text="dayFormula(hoveredItem.wip_active, hoveredItem.std_day_1)"></div>
                                         </div>
 
-                                        {{-- Kotak 3: Material --}}
+                                        {{-- Kotak 3: Stock FG --}}
                                         <div class="p-2 rounded bg-white border border-slate-200 flex flex-col justify-between">
-                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">Material</div>
-                                            <div class="text-sm font-bold text-slate-700 mt-0.5" x-text="matPot(hoveredItem) + ' ' + hoveredItem.uom"></div>
-                                            <div class="text-[11px] font-bold text-slate-800 mt-0.5" x-text="matRatio(hoveredItem) + ' Hari'"></div>
+                                            <div class="text-[10px] font-semibold text-slate-500 uppercase">
+                                                Stock FG <span x-text="snapshotMode === '07' ? '(07:00)' : '(Live)'"></span>
+                                            </div>
+                                            <div class="text-sm font-bold text-[#0B5CAD] mt-0.5" x-text="activeStock(hoveredItem) + ' ' + hoveredItem.uom"></div>
+                                            <div class="text-[11px] font-bold text-slate-800 mt-0.5" x-text="activeRatio(hoveredItem) + ' Hari'"></div>
+                                            <div class="text-[10px] font-bold mt-0.5"
+                                                 x-show="hoveredItem.std_day_2 > 0"
+                                                 :class="fgGap(hoveredItem) < 0 ? 'text-rose-700' : 'text-emerald-700'"
+                                                 x-text="fgGap(hoveredItem) < 0 ? ('Gap: ' + fgGap(hoveredItem) + ' ' + hoveredItem.uom) : '≥ Std 2 Hr (Aman)'"></div>
                                             <div class="text-[10px] text-slate-500 border-t border-slate-100 pt-1 mt-1"
-                                                 x-text="dayFormula(matPot(hoveredItem), hoveredItem.std_day_1)"></div>
+                                                 x-text="compareLabel(hoveredItem.current_stock, hoveredItem.stock_07)"></div>
                                         </div>
 
-                                        {{-- Kotak 4: Total --}}
+                                        {{-- Kotak 4: Ringkasan Gap & Saran Produksi (Usulan #2) --}}
                                         <div class="p-2 rounded bg-slate-900 text-white flex flex-col justify-between">
-                                            <div class="text-[10px] font-semibold text-slate-300 uppercase">Total</div>
-                                            <div class="text-sm font-bold mt-0.5" x-text="totalPipeline(hoveredItem) + ' ' + hoveredItem.uom"></div>
-                                            <div class="text-[11px] font-bold text-amber-300 mt-0.5" x-text="pipelineRatio(hoveredItem) + ' Hari'"></div>
+                                            <div class="text-[10px] font-semibold text-slate-300 uppercase">Saran &amp; Total</div>
+                                            <div class="text-xs font-bold mt-0.5"
+                                                 :class="fgGap(hoveredItem) < 0 ? 'text-amber-300' : 'text-emerald-300'"
+                                                 x-text="productionAdviceTitle(hoveredItem)"></div>
+                                            <div class="text-[10.5px] leading-snug text-slate-200 mt-0.5"
+                                                 x-text="productionAdviceNote(hoveredItem)"></div>
                                             <div class="text-[10px] text-slate-300 border-t border-slate-700 pt-1 mt-1"
-                                                 x-text="dayFormula(totalPipeline(hoveredItem), hoveredItem.std_day_1)"></div>
+                                                 x-text="'Total: ' + totalPipeline(hoveredItem) + ' ' + hoveredItem.uom + ' (' + pipelineRatio(hoveredItem) + ' Hr)'"></div>
                                         </div>
                                     </div>
                                 </div>
@@ -548,24 +617,152 @@
                                     </template>
                                 </div>
 
-                                {{-- Rincian Rumus Konversi Material Pembentuk (Stock Bahan ÷ Qty Usage = Kapasitas PCS) --}}
+                                {{-- Rincian Rumus Konversi Material Pembentuk + Cek Std 2 Hari RM Asli (Anti Jebakan Shared RM) --}}
                                 <div class="flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-200/80 text-[11px]"
                                      x-show="hoveredItem.materials_detail && hoveredItem.materials_detail.length > 0">
-                                    <span class="font-semibold text-slate-600 mr-1">Konversi Material (Stock Bahan ÷ Usage):</span>
+                                    <span class="font-semibold text-slate-600 mr-1"
+                                          x-text="snapshotMode === '07' ? 'Konversi Material 07:00 (Stock Bahan ÷ Usage):' : 'Konversi Material Live (Stock Bahan ÷ Usage):'"></span>
                                     <template x-for="(md, mIdx) in hoveredItem.materials_detail" :key="'md-' + mIdx">
                                         <span class="count-chip count-chip-sub"
-                                              x-text="md.name + ': ' + md.stock + ' ' + md.uom + ' ÷ ' + md.usage + ' = ' + md.make_max + ' ' + hoveredItem.uom"></span>
+                                              :class="rmOwnGap(md) < 0 ? '!border-rose-300 !bg-rose-50/70 !text-rose-800' : ''"
+                                              x-text="materialDetailText(md, hoveredItem.uom)"></span>
                                     </template>
                                 </div>
                             </div>
                         </template>
                     </div>
 
-                    {{-- Kanvas Grafik Batang Vertikal 3 Lapis --}}
-                    <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto" x-show="chartItems.length > 0">
+                    {{-- MODE 1: KANVAS GRAFIK 3 BATANG TERPISAH (MATERIAL | WIP | FG) + SIMBOL STANDAR 2 HARI & GAP --}}
+                    <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
+                         x-show="chartItems.length > 0 && chartView === 'grouped'">
+                        <div class="min-w-[760px]">
+                            <div class="relative h-[265px] border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-4 px-4 pt-7">
+                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'grp-g-' + g">
+                                    <div class="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none"
+                                         :style="'bottom:' + (g * 205) + 'px'">
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
+                                              x-text="Math.round(yMax * g)"></span>
+                                    </div>
+                                </template>
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
+
+                                <template x-for="it in chartItems" :key="'grp-' + it.id">
+                                    <div class="relative flex flex-col items-center justify-end h-[225px] flex-1 max-w-[144px] min-w-[106px] px-1.5 rounded-t transition-colors cursor-pointer"
+                                         :class="hoveredItem?.id === it.id ? 'bg-[#E4EEF8]/55 ring-1 ring-[#0B5CAD]/30' : 'hover:bg-slate-50'"
+                                         @mouseenter="hoveredItem = it"
+                                         @focus="hoveredItem = it"
+                                         @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
+
+                                        <div class="flex items-end justify-center gap-1.5 w-full h-[205px]">
+                                            {{-- Batang 1: Material (Abu-abu) + Simbol Kotak ■ Std 2 Hari --}}
+                                            <div class="relative flex flex-col items-center justify-end w-7 h-[205px]">
+                                                <div class="num text-[9.5px] font-bold leading-none mb-1 whitespace-nowrap"
+                                                     :class="(it.has_bom_inputs && it.std_day_2 > 0 && matGap(it) < 0) ? 'text-rose-700' : 'text-slate-600'"
+                                                     x-text="activeMatPot(it)"></div>
+                                                <div class="w-full rounded-t transition-all duration-200"
+                                                     x-show="activeMatPot(it) > 0"
+                                                     :style="'height:' + Math.max(3, barPx(activeMatPot(it))) + 'px; background: #94A3B8;'"></div>
+                                                <div class="w-full h-[2px] bg-slate-200" x-show="activeMatPot(it) <= 0"></div>
+
+                                                {{-- Penanda Std 2 Hari Material (Kotak ■) --}}
+                                                <template x-if="it.has_bom_inputs && it.std_day_2 > 0">
+                                                    <div class="absolute left-0 right-0 flex items-center justify-center pointer-events-none z-10"
+                                                         :style="'bottom:' + markerPx(it.std_day_2) + 'px; transform: translateY(50%);'"
+                                                         :title="'Std 2 Hari Material: ' + it.std_day_2 + ' ' + it.uom">
+                                                        <div class="absolute left-[-2px] right-[-2px] border-t border-dashed border-slate-700/75"></div>
+                                                        <span class="relative block w-2.5 h-2.5 border-[1.5px] border-white shadow-sm"
+                                                              style="background: #334155;"></span>
+                                                    </div>
+                                                </template>
+                                            </div>
+
+                                            {{-- Batang 2: WIP (Kuning — Tanpa Target 2 Hari) --}}
+                                            <div class="relative flex flex-col items-center justify-end w-7 h-[205px]">
+                                                <div class="num text-[9.5px] font-bold text-amber-700 leading-none mb-1 whitespace-nowrap"
+                                                     x-text="it.wip_active"></div>
+                                                <div class="w-full rounded-t transition-all duration-200"
+                                                     x-show="it.wip_active > 0"
+                                                     :style="'height:' + Math.max(3, barPx(it.wip_active)) + 'px; background: #F59E0B;'"></div>
+                                                <div class="w-full h-[2px] bg-amber-100" x-show="it.wip_active <= 0"></div>
+                                            </div>
+
+                                            {{-- Batang 3: Stock FG (Biru) + Simbol Lingkaran ● Std 2 Hari --}}
+                                            <div class="relative flex flex-col items-center justify-end w-7 h-[205px]">
+                                                <div class="num text-[9.5px] font-bold leading-none mb-1 whitespace-nowrap"
+                                                     :class="(it.std_day_2 > 0 && fgGap(it) < 0) ? 'text-rose-700' : 'text-[#0B5CAD]'"
+                                                     x-text="activeStock(it)"></div>
+                                                <div class="w-full rounded-t transition-all duration-200"
+                                                     x-show="activeStock(it) > 0"
+                                                     :style="'height:' + Math.max(3, barPx(activeStock(it))) + 'px; background: #0B5CAD;'"></div>
+                                                <div class="w-full h-[2px] bg-blue-100" x-show="activeStock(it) <= 0"></div>
+
+                                                {{-- Penanda Std 2 Hari FG (Lingkaran ●) --}}
+                                                <template x-if="it.std_day_2 > 0">
+                                                    <div class="absolute left-0 right-0 flex items-center justify-center pointer-events-none z-10"
+                                                         :style="'bottom:' + markerPx(it.std_day_2) + 'px; transform: translateY(50%);'"
+                                                         :title="'Std 2 Hari FG: ' + it.std_day_2 + ' ' + it.uom">
+                                                        <div class="absolute left-[-2px] right-[-2px] border-t border-dashed border-[#0B5CAD]/80"></div>
+                                                        <span class="relative block w-2.5 h-2.5 rounded-full border-[1.5px] border-white shadow-sm"
+                                                              style="background: #0B5CAD;"></span>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+
+                            {{-- Label Sumbu X + Gap FG & Gap Material (pcs) --}}
+                            <div class="ml-12 mr-2 flex items-start justify-around gap-4 px-4 pt-2">
+                                <template x-for="it in chartItems" :key="'grplbl-' + it.id">
+                                    <div class="flex-1 max-w-[144px] min-w-[106px] text-center cursor-pointer"
+                                         @mouseenter="hoveredItem = it"
+                                         @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
+                                        <div class="flex items-center justify-center gap-1.5 text-[9px] font-semibold text-slate-400 uppercase mb-1">
+                                            <span class="w-7">RM</span>
+                                            <span class="w-7 text-amber-600">WIP</span>
+                                            <span class="w-7 text-[#0B5CAD]">FG</span>
+                                        </div>
+                                        <div class="num text-[11px] font-bold text-accent truncate"
+                                             x-text="it.part_no !== '-' ? it.part_no : it.part_name"></div>
+                                        <div class="text-[10px] text-slate-600 truncate" x-text="it.part_name"></div>
+
+                                        <div class="mt-1 flex flex-col items-center gap-0.5">
+                                            <div class="flex items-center justify-center gap-1 flex-wrap">
+                                                <span class="ty text-[9.5px] h-4 px-1.5" :class="tyClass(it.type)" x-text="it.type"></span>
+                                                <span class="pill text-[9.5px] h-4 px-1.5" :class="pillClass(activeStatus(it))" x-text="activeStatus(it)"></span>
+                                            </div>
+
+                                            {{-- Gap FG terhadap Standar 2 Hari --}}
+                                            <span class="pill text-[9.5px] h-4 px-1.5 num mt-0.5"
+                                                  x-show="it.std_day_2 > 0"
+                                                  :class="fgGap(it) < 0 ? 'pill-crit' : 'pill-good'"
+                                                  x-text="fgGap(it) < 0 ? ('Gap FG: ' + fgGap(it)) : 'FG Aman'"></span>
+
+                                            {{-- Gap Material terhadap Standar 2 Hari --}}
+                                            <span class="pill text-[9.5px] h-4 px-1.5 num"
+                                                  x-show="it.has_bom_inputs && it.std_day_2 > 0"
+                                                  :class="matGap(it) < 0 ? 'pill-warn' : 'pill-neu'"
+                                                  x-text="matGap(it) < 0 ? ('Gap RM: ' + matGap(it)) : 'RM Aman'"></span>
+
+                                            <span class="num text-[9.5px] text-slate-500 mt-0.5"
+                                                  x-text="'Std 2 Hr: ' + it.std_day_2 + ' ' + it.uom"></span>
+                                            <span class="num text-[9.5px] text-slate-500"
+                                                  x-text="'FG ' + activeRatio(it) + ' Hr · WIP ' + wipRatio(it) + ' Hr'"></span>
+                                            <span class="pill pill-info text-[9px] h-3.5 px-1" x-show="it.has_shared_input">SHARED RM</span>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+
+                    {{-- MODE 2: KANVAS GRAFIK BATANG VERTIKAL 3 LAPIS BERTUMPUK (TOTAL PIPELINE) --}}
+                    <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
+                         x-show="chartItems.length > 0 && chartView === 'stacked'" x-cloak>
                         <div class="min-w-[680px]">
                             <div class="relative h-[260px] border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-3 px-4 pt-6">
-                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="g">
+                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'stk-g-' + g">
                                     <div class="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none"
                                          :style="'bottom:' + (g * 210) + 'px'">
                                         <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
@@ -574,16 +771,16 @@
                                 </template>
                                 <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
 
-                                <template x-for="it in chartItems" :key="it.id">
+                                <template x-for="it in chartItems" :key="'stk-' + it.id">
                                     <div class="relative flex flex-col items-center justify-end h-[210px] flex-1 max-w-[92px] min-w-[62px] group cursor-pointer"
                                          @mouseenter="hoveredItem = it"
                                          @focus="hoveredItem = it"
                                          @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
 
                                         <div class="mb-1 text-center leading-tight">
-                                            <div class="num text-[11px] font-bold text-[#0B5CAD]" x-text="it.current_stock"></div>
+                                            <div class="num text-[11px] font-bold text-[#0B5CAD]" x-text="activeStock(it)"></div>
                                             <div class="num text-[9.5px] text-slate-500"
-                                                 x-show="totalPipeline(it) > it.current_stock"
+                                                 x-show="totalPipeline(it) > activeStock(it)"
                                                  x-text="'Total: ' + totalPipeline(it)"></div>
                                         </div>
 
@@ -591,8 +788,8 @@
                                              :class="hoveredItem?.id === it.id ? 'border-[#0B5CAD] ring-2 ring-[#0B5CAD]/25' : 'border-slate-300/80 bg-slate-100/50'">
                                             {{-- Lapis Atas: Stock FG (Biru) --}}
                                             <div class="w-full transition-all duration-200"
-                                                 x-show="it.current_stock > 0"
-                                                 :style="'height:' + Math.max(3, barPx(it.current_stock)) + 'px; background: #0B5CAD;'"></div>
+                                                 x-show="activeStock(it) > 0"
+                                                 :style="'height:' + Math.max(3, barPx(activeStock(it))) + 'px; background: #0B5CAD;'"></div>
 
                                             {{-- Lapis Tengah: WIP (Kuning) --}}
                                             <div class="w-full transition-all duration-200"
@@ -601,15 +798,15 @@
 
                                             {{-- Lapis Bawah: Material (Abu-abu) --}}
                                             <div class="w-full transition-all duration-200"
-                                                 x-show="matPot(it) > 0"
-                                                 :style="'height:' + Math.max(3, barPx(matPot(it))) + 'px; background: #94A3B8;'"></div>
+                                                 x-show="activeMatPot(it) > 0"
+                                                 :style="'height:' + Math.max(3, barPx(activeMatPot(it))) + 'px; background: #94A3B8;'"></div>
                                         </div>
                                     </div>
                                 </template>
                             </div>
 
                             <div class="ml-12 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
-                                <template x-for="it in chartItems" :key="'lbl-' + it.id">
+                                <template x-for="it in chartItems" :key="'stklbl-' + it.id">
                                     <div class="flex-1 max-w-[92px] min-w-[62px] text-center cursor-pointer"
                                          @mouseenter="hoveredItem = it"
                                          @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
@@ -619,8 +816,8 @@
 
                                         <div class="mt-1 flex flex-col items-center gap-0.5">
                                             <span class="ty text-[9.5px] h-4 px-1.5" :class="tyClass(it.type)" x-text="it.type"></span>
-                                            <span class="pill text-[9.5px] h-4 px-1.5 mt-0.5" :class="pillClass(it.status_stock)" x-text="it.status_stock"></span>
-                                            <span class="num text-[10px] font-semibold text-slate-700" x-text="'FG: ' + it.ratio_stock + ' Hr'"></span>
+                                            <span class="pill text-[9.5px] h-4 px-1.5 mt-0.5" :class="pillClass(activeStatus(it))" x-text="activeStatus(it)"></span>
+                                            <span class="num text-[10px] font-semibold text-slate-700" x-text="'FG: ' + activeRatio(it) + ' Hr'"></span>
                                             <span class="num text-[9.5px] text-slate-500" x-text="'Total: ' + pipelineRatio(it) + ' Hr'"></span>
                                             <span class="pill pill-info text-[9px] h-3.5 px-1" x-show="it.has_shared_input">SHARED RM</span>
                                         </div>
@@ -1004,6 +1201,8 @@
                 defaultCompanyId: defaultCompanyId || '',
                 effectiveDefaultCompanyId: defaultCompanyId || '',
                 exportBase: exportBase,
+                chartView: 'grouped',
+                snapshotMode: 'now',
                 fCompany: defaultCompanyId || '',
                 fCategory: 'FG_FGK',
                 fSharedMat: '',
@@ -1012,7 +1211,7 @@
                 exportChart(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
-                    params.set('snapshot_mode', 'now');
+                    params.set('snapshot_mode', this.snapshotMode);
                     params.set('source', 'dashboard_detail_stock');
                     if (this.fCompany) params.set('company_id', this.fCompany);
                     if (this.fCategory) {
@@ -1060,6 +1259,8 @@
                     this.fCompany = this.effectiveDefaultCompanyId;
                     this.fCategory = 'FG_FGK';
                     this.fSharedMat = '';
+                    this.snapshotMode = 'now';
+                    this.chartView = 'grouped';
                     this.syncHovered();
                 },
                 tyClass(t) {
@@ -1073,9 +1274,29 @@
                     if (status === 'OVERSTOCK') return 'pill-info';
                     return 'pill-neu';
                 },
-                matPot(it) {
+                activeStock(it) {
                     if (!it) return 0;
-                    return Number(it.pot_max || 0);
+                    return Number(this.snapshotMode === '07' ? (it.stock_07 ?? it.current_stock ?? 0) : (it.current_stock ?? 0));
+                },
+                activeRatio(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.ratio_07 ?? it.ratio_stock ?? 0) : (it.ratio_stock ?? 0));
+                },
+                activeStatus(it) {
+                    if (!it) return 'EMPTY STOCK';
+                    return this.snapshotMode === '07' ? (it.status_07 || it.status_stock) : it.status_stock;
+                },
+                activeMatPot(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.pot_max_07 ?? it.pot_max ?? 0) : (it.pot_max ?? 0));
+                },
+                fgGap(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 0;
+                    return Math.round((this.activeStock(it) - Number(it.std_day_2)) * 100) / 100;
+                },
+                matGap(it) {
+                    if (!it || !it.has_bom_inputs || Number(it.std_day_2 || 0) <= 0) return 0;
+                    return Math.round((this.activeMatPot(it) - Number(it.std_day_2)) * 100) / 100;
                 },
                 wipRatio(it) {
                     if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
@@ -1083,11 +1304,11 @@
                 },
                 matRatio(it) {
                     if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
-                    return Math.round((this.matPot(it) / Number(it.std_day_1)) * 100) / 100;
+                    return Math.round((this.activeMatPot(it) / Number(it.std_day_1)) * 100) / 100;
                 },
                 totalPipeline(it) {
                     if (!it) return 0;
-                    return Math.round((Number(it.current_stock || 0) + Number(it.wip_active || 0) + this.matPot(it)) * 100) / 100;
+                    return Math.round((this.activeStock(it) + Number(it.wip_active || 0) + this.activeMatPot(it)) * 100) / 100;
                 },
                 pipelineRatio(it) {
                     if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
@@ -1099,6 +1320,65 @@
                     if (s <= 0) return q + ' ÷ 0 = 0 Hari';
                     const r = Math.round((q / s) * 100) / 100;
                     return q + ' ÷ ' + s + ' = ' + r + ' Hari';
+                },
+                compareLabel(liveVal, snap07Val) {
+                    const lv = Number(liveVal || 0);
+                    const s07 = Number(snap07Val || 0);
+                    const diff = Math.round((lv - s07) * 100) / 100;
+                    const diffTxt = diff > 0 ? ('+' + diff) : String(diff);
+                    if (this.snapshotMode === '07') {
+                        return 'Live: ' + lv + ' (' + diffTxt + ')';
+                    }
+                    return '07:00: ' + s07 + ' (' + diffTxt + ')';
+                },
+                productionAdviceTitle(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'Belum Ada Target PO';
+                    const gap = this.fgGap(it);
+                    if (gap < 0) {
+                        return 'Perlu Prod ' + Math.abs(gap) + ' ' + it.uom;
+                    }
+                    return 'Stock FG Aman';
+                },
+                productionAdviceNote(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'Isi Qty PO untuk batas 2 hr';
+                    const gap = this.fgGap(it);
+                    const wip = Number(it.wip_active || 0);
+                    const mat = this.activeMatPot(it);
+                    if (gap < 0) {
+                        const need = Math.abs(gap);
+                        if (wip >= need) {
+                            return 'WIP (' + wip + ') cukup tutup gap FG';
+                        }
+                        const remNeed = Math.round((need - wip) * 100) / 100;
+                        if (!it.has_bom_inputs) {
+                            return 'Belum ada resep BOM aktif';
+                        }
+                        if (mat >= remNeed) {
+                            return 'Lanjut WIP ' + wip + ' + potong RM ' + remNeed;
+                        }
+                        return 'Material kurang (sedia ' + mat + ' ' + it.uom + ')';
+                    }
+                    if (it.has_bom_inputs && this.matGap(it) < 0) {
+                        return 'FG aman, RM kurang ' + Math.abs(this.matGap(it)) + ' ' + it.uom;
+                    }
+                    return 'FG & Material ≥ Standar 2 Hari';
+                },
+                rmOwnGap(md) {
+                    if (!md || Number(md.std_day_2 || 0) <= 0) return 0;
+                    const st = Number(this.snapshotMode === '07' ? (md.stock_07 ?? md.stock ?? 0) : (md.stock ?? 0));
+                    return Math.round((st - Number(md.std_day_2)) * 100) / 100;
+                },
+                materialDetailText(md, outUom) {
+                    const st = Number(this.snapshotMode === '07' ? (md.stock_07 ?? md.stock ?? 0) : (md.stock ?? 0));
+                    const mk = Number(this.snapshotMode === '07' ? (md.make_max_07 ?? md.make_max ?? 0) : (md.make_max ?? 0));
+                    let txt = md.name + ': ' + st + ' ' + md.uom + ' ÷ ' + md.usage + ' = ' + mk + ' ' + outUom;
+                    if (Number(md.std_day_2 || 0) > 0) {
+                        const ownGap = this.rmOwnGap(md);
+                        txt += ownGap < 0
+                            ? ' (Std 2 Hr RM: ' + md.std_day_2 + ' ' + md.uom + ', Kurang ' + Math.abs(ownGap) + ')'
+                            : ' (Std 2 Hr RM: ' + md.std_day_2 + ' ' + md.uom + ' · Aman)';
+                    }
+                    return txt;
                 },
                 isEligibleProdItem(it) {
                     if (['FG', 'FG/KOMPONEN'].includes(it.type)) return true;
@@ -1130,8 +1410,10 @@
                             return true;
                         })
                         .sort((a, b) => {
-                            if (a.current_stock !== b.current_stock) {
-                                return a.current_stock - b.current_stock;
+                            const sA = this.activeStock(a);
+                            const sB = this.activeStock(b);
+                            if (sA !== sB) {
+                                return sA - sB;
                             }
                             return a.std_day_1 - b.std_day_1;
                         });
@@ -1140,8 +1422,19 @@
                     if (this.chartItems.length === 0) return 100;
                     let m = 10;
                     this.chartItems.forEach(it => {
-                        const tot = this.totalPipeline(it);
-                        if (tot > m) m = tot;
+                        const std2 = Number(it.std_day_2 || 0);
+                        if (this.chartView === 'grouped') {
+                            const localMax = Math.max(
+                                this.activeStock(it),
+                                Number(it.wip_active || 0),
+                                this.activeMatPot(it),
+                                std2
+                            );
+                            if (localMax > m) m = localMax;
+                        } else {
+                            const tot = Math.max(this.totalPipeline(it), std2);
+                            if (tot > m) m = tot;
+                        }
                     });
                     return Math.ceil(m * 1.15);
                 },
@@ -1149,6 +1442,11 @@
                     const v = Number(val || 0);
                     if (v <= 0 || this.yMax <= 0) return 0;
                     return Math.min(205, Math.round((v / this.yMax) * 205));
+                },
+                markerPx(val) {
+                    const v = Number(val || 0);
+                    if (v <= 0 || this.yMax <= 0) return 0;
+                    return Math.min(202, Math.max(4, Math.round((v / this.yMax) * 205)));
                 }
             };
         }
