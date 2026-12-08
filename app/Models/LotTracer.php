@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -12,6 +13,7 @@ class LotTracer extends Model
 
     public const LOT_REGEX        = '/^[0-9]{2}[A-L][A-Z][0-9]{4}$/';
     public const LOT_FORMAT_ERROR = 'Format Lot wajib 8 karakter: 2 angka tahun + 1 huruf bulan (A–L) + 1 huruf kode proses + 4 angka urut (contoh: 26AS0001).';
+    public const OVERDUE_DAYS     = 30;
 
     protected ?Collection $preloadedSiblings = null;
     protected ?Collection $preloadedBoms     = null;
@@ -29,6 +31,7 @@ class LotTracer extends Model
         'qty_ng',
         'qty_wip',
         'status_lot',
+        'finished_at',
     ];
 
     protected $casts = [
@@ -38,6 +41,7 @@ class LotTracer extends Model
         'actual_qty_prod'     => 'decimal:2',
         'qty_ng'              => 'decimal:2',
         'qty_wip'             => 'decimal:2',
+        'finished_at'         => 'datetime',
     ];
 
     protected static function booted(): void
@@ -46,6 +50,94 @@ class LotTracer extends Model
             $lot->preloadedSiblings = null;
             $lot->preloadedBoms     = null;
         });
+    }
+
+    /**
+     * Hitung umur lot (hari kalender):
+     * - Saat ON PROGRESS: jarak dari tanggal dibuat sampai hari ini.
+     * - Saat FINISH: jarak dari tanggal dibuat sampai finished_at (null bila data lama belum punya finished_at).
+     */
+    public static function calculateAgeDays($createdAt, $finishedAt, string $statusLot): ?int
+    {
+        if (!$createdAt) {
+            return null;
+        }
+
+        $start = Carbon::parse($createdAt)->startOfDay();
+
+        if ($statusLot === 'FINISH') {
+            if (!$finishedAt) {
+                return null;
+            }
+            $end = Carbon::parse($finishedAt)->startOfDay();
+        } else {
+            $end = now()->startOfDay();
+        }
+
+        return max(0, (int) round($start->diffInDays($end, false)));
+    }
+
+    /**
+     * Klasifikasi seragam tingkat kelompok Lot (mendukung Multi-Output / Kombinasi)
+     * untuk LotTracerController, Modal Tutup Massal, dan ExportController.
+     *
+     * @param  Collection<int, LotTracer>  $rows
+     * @return array{
+     *     status_lot: string,
+     *     created_at: ?Carbon,
+     *     created_date: string,
+     *     created_fmt: string,
+     *     finished_at: ?Carbon,
+     *     finished_fmt: string,
+     *     age_days: ?int,
+     *     is_overdue: bool,
+     *     total_wip: float,
+     *     total_actual_prod: float,
+     *     wip_category: string,
+     *     is_ready_to_close: bool
+     * }
+     */
+    public static function classifyGroup(Collection $rows): array
+    {
+        $statusLot = $rows->contains('status_lot', 'ON PROGRESS') ? 'ON PROGRESS' : 'FINISH';
+
+        $createdRaw = $rows->pluck('created_at')->filter()->sort()->first();
+        $createdAt  = $createdRaw ? Carbon::parse($createdRaw) : null;
+
+        $finishedRaw = $statusLot === 'FINISH'
+            ? $rows->pluck('finished_at')->filter()->sortDesc()->first()
+            : null;
+        $finishedAt = $finishedRaw ? Carbon::parse($finishedRaw) : null;
+
+        $ageDays         = self::calculateAgeDays($createdAt, $finishedAt, $statusLot);
+        $isOverdue       = $statusLot === 'ON PROGRESS' && $ageDays !== null && $ageDays > self::OVERDUE_DAYS;
+        $totalWip        = round((float) $rows->sum('qty_wip'), 2);
+        $totalActualProd = round((float) $rows->sum('actual_qty_prod'), 2);
+
+        if ($statusLot === 'FINISH') {
+            $wipCategory = 'finish';
+        } elseif ($totalWip <= 0.0001) {
+            $wipCategory = 'ready_zero';
+        } elseif ($totalActualProd > 0.0001) {
+            $wipCategory = 'wip_progress';
+        } else {
+            $wipCategory = 'wip_zero_prod';
+        }
+
+        return [
+            'status_lot'        => $statusLot,
+            'created_at'        => $createdAt,
+            'created_date'      => $createdAt ? $createdAt->format('Y-m-d') : '',
+            'created_fmt'       => $createdAt ? $createdAt->format('d M Y, H:i') : '-',
+            'finished_at'       => $finishedAt,
+            'finished_fmt'      => $finishedAt ? $finishedAt->format('d M Y, H:i') : '-',
+            'age_days'          => $ageDays,
+            'is_overdue'        => $isOverdue,
+            'total_wip'         => $totalWip,
+            'total_actual_prod' => $totalActualProd,
+            'wip_category'      => $wipCategory,
+            'is_ready_to_close' => $wipCategory === 'ready_zero',
+        ];
     }
 
     /**

@@ -91,6 +91,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         // 6. Lot Tracers (Meja Kontrol WIP)
         Route::get('/lot-tracers', [LotTracerController::class, 'index'])->name('lot_tracers.index');
         Route::patch('/lot-tracers/{lotTracer}/set-finish', [LotTracerController::class, 'finish'])->name('lot_tracers.set_finish');
+        Route::post('/lot-tracers/bulk-finish', [LotTracerController::class, 'bulkFinish'])->name('lot_tracers.bulk_finish');
 
         // 7. Seluruh Aksi Koreksi PPIC (verify-batch)
         Route::post('/inbounds/verify-batch', [InboundController::class, 'verifyBatch'])->name('inbounds.verify_batch');

@@ -238,7 +238,7 @@ class ExportController extends Controller
     }
 
     /**
-     * 2. Export Lot Tracer (WIP & Top/End Coil) — .xlsx (preloaded anti-N+1)
+     * 2. Export Lot Tracer (WIP, Umur Lot, & Top/End Coil) — .xlsx (preloaded anti-N+1)
      */
     public function lotTracers(Request $request)
     {
@@ -253,6 +253,64 @@ class ExportController extends Controller
         }
 
         $records = $query->get();
+
+        // Klasifikasi tingkat kelompok Lot sebelum filter agar konsisten dengan halaman Lot Tracer (Multi-Output/Kombinasi)
+        $groupMetaByLot = $records
+            ->groupBy('lot_number')
+            ->map(fn (Collection $rows) => LotTracer::classifyGroup($rows));
+
+        $startDate = trim((string) $request->query('start_date', ''));
+        $endDate   = trim((string) $request->query('end_date', ''));
+        $wipState  = trim((string) $request->query('wip_state', ''));
+        $ageGroup  = trim((string) $request->query('age_group', ''));
+
+        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $startDate = '';
+        }
+        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $endDate = '';
+        }
+
+        if ($startDate !== '' || $endDate !== '' || $wipState !== '' || $ageGroup !== '') {
+            $records = $records->filter(function ($lt) use ($groupMetaByLot, $startDate, $endDate, $wipState, $ageGroup) {
+                $meta = $groupMetaByLot->get($lt->lot_number);
+                if (!$meta) {
+                    return false;
+                }
+
+                $cDate = (string) ($meta['created_date'] ?? '');
+                if ($startDate !== '' && ($cDate === '' || $cDate < $startDate)) {
+                    return false;
+                }
+                if ($endDate !== '' && ($cDate === '' || $cDate > $endDate)) {
+                    return false;
+                }
+
+                $wipCat = (string) ($meta['wip_category'] ?? '');
+                if ($wipState === 'ready_zero' && $wipCat !== 'ready_zero') {
+                    return false;
+                } elseif ($wipState === 'wip_positive' && !in_array($wipCat, ['wip_progress', 'wip_zero_prod'], true)) {
+                    return false;
+                } elseif ($wipState === 'wip_progress' && $wipCat !== 'wip_progress') {
+                    return false;
+                } elseif ($wipState === 'wip_zero_prod' && $wipCat !== 'wip_zero_prod') {
+                    return false;
+                }
+
+                if ($ageGroup === 'overdue') {
+                    if (empty($meta['is_overdue'])) {
+                        return false;
+                    }
+                } elseif ($ageGroup === 'normal') {
+                    $ageDays = $meta['age_days'] ?? null;
+                    if ($ageDays === null || $ageDays > LotTracer::OVERDUE_DAYS) {
+                        return false;
+                    }
+                }
+
+                return true;
+            })->values();
+        }
 
         $q = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         if ($q !== '') {
@@ -281,6 +339,9 @@ class ExportController extends Controller
         if ($q !== '') {
             $filterParts[] = 'Pencarian: "' . trim((string) $request->query('q')) . '"';
         }
+        if ($startDate !== '' || $endDate !== '') {
+            $filterParts[] = 'Tgl Dibuat: ' . ($startDate ?: 'Awal') . ' s/d ' . ($endDate ?: 'Sekarang');
+        }
         if ($request->filled('status')) {
             $filterParts[] = 'Status Lot: ' . $request->query('status');
         }
@@ -290,6 +351,22 @@ class ExportController extends Controller
                 $filterParts[] = 'Proses: ' . $proc->process_name;
             }
         }
+        if ($wipState !== '') {
+            $wipLabels = [
+                'ready_zero'    => 'WIP = 0 (Siap Tutup)',
+                'wip_positive'  => 'WIP > 0 (Semua Masih Ada WIP)',
+                'wip_progress'  => 'WIP > 0 · Sedang Berjalan (> 0%)',
+                'wip_zero_prod' => 'WIP > 0 · Belum Produksi (0%)',
+            ];
+            $filterParts[] = 'Kondisi WIP: ' . ($wipLabels[$wipState] ?? $wipState);
+        }
+        if ($ageGroup !== '') {
+            $ageLabels = [
+                'normal'  => '≤ ' . LotTracer::OVERDUE_DAYS . ' Hari (Normal)',
+                'overdue' => '> ' . LotTracer::OVERDUE_DAYS . ' Hari (Overdue)',
+            ];
+            $filterParts[] = 'Umur Lot: ' . ($ageLabels[$ageGroup] ?? $ageGroup);
+        }
         if ($request->boolean('coil_only')) {
             $filterParts[] = 'Khusus Material Coil';
         }
@@ -298,6 +375,9 @@ class ExportController extends Controller
             ['label' => 'No', 'type' => 'center', 'width' => 6],
             ['label' => 'Nomor Lot', 'type' => 'center', 'width' => 14],
             ['label' => 'Status Lot', 'type' => 'center', 'width' => 14],
+            ['label' => 'Tgl Dibuat', 'type' => 'center', 'width' => 18],
+            ['label' => 'Tgl Close', 'type' => 'center', 'width' => 18],
+            ['label' => 'Umur (Hr)', 'type' => 'int', 'width' => 11],
             ['label' => 'Proses', 'type' => 'text', 'width' => 16],
             ['label' => 'Material (Trigger)', 'type' => 'text', 'width' => 26],
             ['label' => 'UOM Mat', 'type' => 'center', 'width' => 9],
@@ -320,6 +400,7 @@ class ExportController extends Controller
         $seenCoilLots = [];
 
         foreach ($records as $idx => $lt) {
+            $meta   = $groupMetaByLot->get($lt->lot_number);
             $topEnd = $lt->top_end_coil;
             if ($topEnd !== null && !isset($seenCoilLots[$lt->lot_number])) {
                 $seenCoilLots[$lt->lot_number] = true;
@@ -330,10 +411,17 @@ class ExportController extends Controller
                 ->map(fn ($c) => $c['part_name'] . ' (Out:' . $c['qty_out'] . ', Ret:' . $c['qty_return'] . ', Sisa:' . $c['qty_saat_ini'] . ' ' . $c['uom'] . ')')
                 ->implode('; ');
 
+            $createdExport  = ($meta && $meta['created_at']) ? $meta['created_at']->format('Y-m-d H:i') : '-';
+            $finishedExport = ($meta && $meta['finished_at']) ? $meta['finished_at']->format('Y-m-d H:i') : '-';
+            $ageExport      = ($meta && $meta['age_days'] !== null) ? (int) $meta['age_days'] : '-';
+
             $rows[] = [
                 $idx + 1,
                 $lt->lot_number,
                 $lt->status_lot,
+                $createdExport,
+                $finishedExport,
+                $ageExport,
                 $lt->process?->process_name ?? '-',
                 $lt->materialItem?->part_name ?? '-',
                 $lt->materialItem?->uom ?? '-',
@@ -353,7 +441,7 @@ class ExportController extends Controller
         }
 
         $totals = [
-            '', 'TOTAL', $records->count() . ' Baris', '', '', '', '', '', '',
+            '', 'TOTAL', $records->count() . ' Baris', '', '', '', '', '', '', '', '', '',
             round($sumTopEnd, 2),
             '', '',
             round((float) $records->sum('target_qty_estimasi'), 2),

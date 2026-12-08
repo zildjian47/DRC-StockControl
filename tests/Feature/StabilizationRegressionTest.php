@@ -10,12 +10,14 @@ use App\Models\LotTracer;
 use App\Models\Process;
 use App\Models\User;
 use App\Services\StockSnapshotService;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use RecursiveDirectoryIterator;
@@ -480,5 +482,130 @@ class StabilizationRegressionTest extends TestCase
         $activeLots = $resp->viewData('activeLots');
         $this->assertFalse($activeLots->contains('lot_number', '26JW0908'));
         $this->assertTrue($activeLots->contains('lot_number', '26JW0909'));
+    }
+
+    public function test_lot_tracer_finished_at_bulk_finish_guardrails_and_export_filters(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 8, 11, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP9', 'company_name' => 'PT Supplier 9', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUST9', 'company_name' => 'PT Customer 9', 'type_company' => 'CUSTOMER']);
+            $process  = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => null, 'part_name' => 'COIL SPHC 2.0', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-LT9', 'part_name' => 'PART LOT AGE', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            Bom::create([
+                'bom_group' => 'SG-1-LT9', 'process_id' => $process->id, 'output_item_id' => $fg->id,
+                'input_item_id' => $rm->id, 'qty_usage' => 0.5, 'qty_usage_display' => '0.5', 'is_trigger' => true,
+            ]);
+
+            $makeLot = function (string $lotNo, float $actProd, float $wip, Carbon $createdAt) use ($process, $rm, $fg): LotTracer {
+                $lot = LotTracer::create([
+                    'lot_number'          => $lotNo,
+                    'bom_group'           => 'SG-1-LT9',
+                    'process_id'          => $process->id,
+                    'material_item_id'    => $rm->id,
+                    'target_item_id'      => $fg->id,
+                    'qty_material_out'    => 10,
+                    'qty_material_return' => 0,
+                    'target_qty_estimasi' => 20,
+                    'actual_qty_prod'     => $actProd,
+                    'qty_ng'              => 0,
+                    'qty_wip'             => $wip,
+                    'status_lot'          => 'ON PROGRESS',
+                ]);
+                DB::table('lot_tracers')->where('id', $lot->id)->update([
+                    'created_at' => $createdAt,
+                    'updated_at' => $createdAt,
+                ]);
+                return $lot->fresh();
+            };
+
+            $lotOverdueReady   = $makeLot('26JS0001', 20, 0,  now()->copy()->subDays(35)); // Overdue + WIP 0
+            $lotNormalReady    = $makeLot('26LS0002', 20, 0,  now()->copy()->subDays(5));  // Normal + WIP 0
+            $lotOverdueWip     = $makeLot('26JS0003', 15, 5,  now()->copy()->subDays(40)); // Overdue + WIP > 0 (>0%)
+            $lotOverdueZero    = $makeLot('26JS0004', 0,  20, now()->copy()->subDays(42)); // Overdue + 0% (Wajib diblokir massal)
+            $lotNormalWip      = $makeLot('26LS0005', 10, 10, now()->copy()->subDays(3));  // Normal + WIP > 0
+
+            // 1. Export filter kombinasi independen: Overdue + WIP > 0 Sedang Berjalan -> hanya 26JS0003
+            $expResp = $this->actingAs($ppic)->get(route('exports.lot_tracers', [
+                'age_group' => 'overdue',
+                'wip_state' => 'wip_progress',
+            ]))->assertOk();
+
+            $tmp = tempnam(sys_get_temp_dir(), 'lt_exp_');
+            file_put_contents($tmp, $expResp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmp)->getActiveSheet();
+                $this->assertSame('Tgl Dibuat', (string) $sheet->getCell('D5')->getValue());
+                $this->assertSame('Tgl Close', (string) $sheet->getCell('E5')->getValue());
+                $this->assertSame('Umur (Hr)', (string) $sheet->getCell('F5')->getValue());
+                $this->assertSame('26JS0003', (string) $sheet->getCell('B6')->getValue());
+                $this->assertEquals(40, (int) $sheet->getCell('F6')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B7')->getValue());
+            } finally {
+                @unlink($tmp);
+            }
+
+            // 2. Bulk Finish Tab 1 (mode=ready, scope=overdue_ready) -> hanya menutup 26JS0001
+            $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
+                'mode'  => 'ready',
+                'scope' => 'overdue_ready',
+            ])->assertRedirect(route('lot_tracers.index'))
+              ->assertSessionHas('success');
+
+            $this->assertSame('FINISH', $lotOverdueReady->fresh()->status_lot);
+            $this->assertNotNull($lotOverdueReady->fresh()->finished_at);
+            $this->assertSame('ON PROGRESS', $lotNormalReady->fresh()->status_lot);
+
+            // 3. Bulk Finish Tab 1 (mode=ready, scope=all_ready) -> menutup 26LS0002, tidak menyentuh WIP > 0
+            $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
+                'mode'  => 'ready',
+                'scope' => 'all_ready',
+            ])->assertRedirect(route('lot_tracers.index'))
+              ->assertSessionHas('success');
+
+            $this->assertSame('FINISH', $lotNormalReady->fresh()->status_lot);
+            $this->assertNotNull($lotNormalReady->fresh()->finished_at);
+            $this->assertSame('ON PROGRESS', $lotOverdueWip->fresh()->status_lot);
+            $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
+            $this->assertSame('ON PROGRESS', $lotNormalWip->fresh()->status_lot);
+
+            // 4. Bulk Finish Tab 2 (mode=overdue_wip) mengirim 3 lot: hanya 26JS0003 lolos; 0% & non-overdue diblokir
+            $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
+                'mode'        => 'overdue_wip',
+                'lot_numbers' => ['26JS0003', '26JS0004', '26LS0005'],
+            ])->assertRedirect(route('lot_tracers.index'))
+              ->assertSessionHas('success');
+
+            $lotOverdueWip->refresh();
+            $this->assertSame('FINISH', $lotOverdueWip->status_lot);
+            $this->assertEquals(0.0, (float) $lotOverdueWip->qty_wip);
+            $this->assertNotNull($lotOverdueWip->finished_at);
+            $this->assertEquals(2.5, (float) $lotOverdueWip->top_end_coil); // 10 - (15 * 0.5) = 2.5 KG
+
+            $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
+            $this->assertEquals(20.0, (float) $lotOverdueZero->fresh()->qty_wip);
+            $this->assertSame('ON PROGRESS', $lotNormalWip->fresh()->status_lot);
+
+            // 5. Kirim khusus Lot 0% (26JS0004) ke bulkFinish wajib ditolak
+            $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
+                'mode'        => 'overdue_wip',
+                'lot_numbers' => ['26JS0004'],
+            ])->assertSessionHas('error');
+            $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
+
+            // 6. Tutup satuan manual (set_finish) pada 26JS0004 tetap sah & mengisi finished_at
+            $this->actingAs($ppic)->patch(route('lot_tracers.set_finish', $lotOverdueZero->id))
+                ->assertRedirect(route('lot_tracers.index'))
+                ->assertSessionHas('success');
+            $this->assertSame('FINISH', $lotOverdueZero->fresh()->status_lot);
+            $this->assertNotNull($lotOverdueZero->fresh()->finished_at);
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

@@ -1,17 +1,31 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Lot Tracer"
-                       subtitle="Pemantauan progres Lot produksi, sisa material di mesin, komponen pendamping, WIP, Act FG, dan Top/End Coil">
+                       subtitle="Pemantauan progres Lot produksi, umur Lot, sisa material di mesin, komponen pendamping, WIP, Act FG, dan Top/End Coil">
             <x-slot name="actions">
-                <button type="button" class="btn" @click="$dispatch('export-lot-tracers')"
-                        title="Export Lot Tracer sesuai filter aktif ke Excel (.xlsx)">
-                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                        <polyline points="7 10 12 15 17 10"/>
-                        <line x1="12" y1="15" x2="12" y2="3"/>
-                    </svg>
-                    <span>Export Excel</span>
-                </button>
+                @php
+                    $overdueActionCount = (int) ($bulkModalData['overdue_ready_count'] ?? 0)
+                        + count($bulkModalData['overdue_wip_lots'] ?? []);
+                @endphp
+                <span class="btn-group">
+                    <button type="button" class="btn" @click="$dispatch('export-lot-tracers')"
+                            title="Export Lot Tracer sesuai filter aktif ke Excel (.xlsx)">
+                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                            <polyline points="7 10 12 15 17 10"/>
+                            <line x1="12" y1="15" x2="12" y2="3"/>
+                        </svg>
+                        <span>Export Excel</span>
+                    </button>
+                    <button type="button" class="btn btn-primary" @click="$dispatch('open-bulk-finish')"
+                            title="Tutup massal Lot WIP = 0 atau pilih Lot Overdue (> {{ $bulkModalData['overdue_days'] ?? 30 }} hari)">
+                        <x-icon name="check" />
+                        <span>Tutup Massal</span>
+                        @if($overdueActionCount > 0)
+                            <span class="num text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-white/20 text-white leading-none">{{ $overdueActionCount }}</span>
+                        @endif
+                    </button>
+                </span>
             </x-slot>
         </x-page-header>
     </x-slot>
@@ -20,11 +34,13 @@
 
     @php
         $totalTargetRows = $groupedLots->sum(fn ($g) => $g['rows']->count());
+        $overdueDays     = (int) ($bulkModalData['overdue_days'] ?? \App\Models\LotTracer::OVERDUE_DAYS);
     @endphp
 
     <div class="panel"
-         x-data="lotTracerPage({{ Js::from(route('exports.lot_tracers')) }})"
+         x-data="lotTracerPage({{ Js::from(route('exports.lot_tracers')) }}, {{ Js::from($bulkModalData) }})"
          @export-lot-tracers.window="exportData()"
+         @open-bulk-finish.window="openBulkModal()"
          x-init="recalc()"
          @table-refreshed.window="recalc()">
 
@@ -40,6 +56,18 @@
                        placeholder="Cari No. Lot, Material, Output..."
                        class="h-8 text-xs px-2.5 w-48">
 
+                <div class="inline-flex items-center gap-1.5">
+                    <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
+                    <input type="date" x-model="startDate"
+                           @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
+                           class="h-8 text-xs px-2 w-32"
+                           title="Filter Tanggal Dibuat Mulai">
+                    <span class="text-slate-400">–</span>
+                    <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
+                           class="h-8 text-xs px-2 w-32"
+                           title="Filter Tanggal Dibuat Akhir">
+                </div>
+
                 <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
                     <option value="">Semua Proses</option>
                     @foreach($processes as $proc)
@@ -53,8 +81,22 @@
                     <option value="FINISH">FINISH</option>
                 </select>
 
+                <select x-model="fWipState" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Kondisi WIP">
+                    <option value="">Semua Kondisi WIP</option>
+                    <option value="ready_zero">WIP = 0 (Siap Tutup)</option>
+                    <option value="wip_positive">WIP &gt; 0 (Semua Masih Ada WIP)</option>
+                    <option value="wip_progress">WIP &gt; 0 · Sedang Berjalan (&gt; 0%)</option>
+                    <option value="wip_zero_prod">WIP &gt; 0 · Belum Produksi (0%)</option>
+                </select>
+
+                <select x-model="fAgeGroup" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Umur Lot">
+                    <option value="">Semua Umur</option>
+                    <option value="normal">≤ {{ $overdueDays }} Hari (Normal)</option>
+                    <option value="overdue">&gt; {{ $overdueDays }} Hari (Overdue)</option>
+                </select>
+
                 <button type="button"
-                        x-show="q || fProcess || fStatus" x-cloak
+                        x-show="q || startDate || endDate || fProcess || fStatus || fWipState || fAgeGroup" x-cloak
                         @click="resetFilter()"
                         class="btn btn-sm">
                     Reset
@@ -67,7 +109,7 @@
                 <thead>
                     <tr>
                         <th class="w-[4%] text-center">No</th>
-                        <th class="w-[9%]">No. Lot &amp; Tipe</th>
+                        <th class="w-[9%]">No. Lot &amp; Waktu</th>
                         <th class="w-[9%]">Proses</th>
                         <th class="w-[18%]">Material &amp; Pendamping</th>
                         <th class="num w-[6%]">Mat. Out</th>
@@ -87,17 +129,22 @@
                 <tbody>
                     @forelse($groupedLots as $gIdx => $grp)
                         @php
-                            $first = $grp['first'];
-                            $matItem = $first->materialItem;
-                            $matUom = $matItem->uom ?? '';
+                            $first      = $grp['first'];
+                            $matItem    = $first->materialItem;
+                            $matUom     = $matItem->uom ?? '';
                             $companions = $first->companion_details ?? [];
-                            $rows = $grp['rows'];
+                            $rows       = $grp['rows'];
                             $matSaatIni = $grp['material_saat_ini'];
-                            $topEndVal = $grp['top_end_coil'];
+                            $topEndVal  = $grp['top_end_coil'];
+                            $ageDays    = $grp['age_days'];
                         @endphp
                         <tr x-ref="grp_{{ $gIdx }}"
                             data-process="{{ $grp['process_id'] }}"
                             data-status="{{ $grp['status_lot'] }}"
+                            data-created-date="{{ $grp['created_date'] }}"
+                            data-wip-cat="{{ $grp['wip_category'] }}"
+                            data-age-days="{{ $ageDays !== null ? $ageDays : '' }}"
+                            data-overdue="{{ $grp['is_overdue'] ? '1' : '0' }}"
                             data-search="{{ $grp['search_index'] }}"
                             data-targets="{{ $rows->count() }}"
                             x-show="matchGroup($el)">
@@ -105,7 +152,7 @@
                             {{-- 1. NO KELOMPOK --}}
                             <td class="text-center num text-slate-500 font-semibold" data-col-no>{{ $gIdx + 1 }}</td>
 
-                            {{-- 2. NO. LOT & TIPE BOM --}}
+                            {{-- 2. NO. LOT, TIPE BOM, TANGGAL DIBUAT, & UMUR --}}
                             <td>
                                 <div class="num font-bold text-accent text-[13px]">{{ $grp['lot_number'] }}</div>
                                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -114,6 +161,28 @@
                                         <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">· COIL</span>
                                     @endif
                                 </div>
+                                <div class="mt-1.5 num text-[10.5px] text-slate-500 whitespace-nowrap">
+                                    Dibuat: {{ $grp['created_fmt'] }}
+                                </div>
+                                @if($grp['status_lot'] === 'ON PROGRESS')
+                                    <div class="mt-1 flex flex-wrap items-center gap-1">
+                                        @if($grp['is_overdue'])
+                                            <span class="pill pill-crit num" title="Melebihi {{ $overdueDays }} hari sejak dibuat">
+                                                OVERDUE · {{ $ageDays }} Hr
+                                            </span>
+                                        @elseif($ageDays !== null)
+                                            <span class="num text-[10.5px] font-semibold text-slate-600">
+                                                Umur: {{ $ageDays }} Hr
+                                            </span>
+                                        @endif
+
+                                        @if($grp['is_ready_to_close'])
+                                            <span class="pill pill-good" title="Seluruh target WIP sudah 0, aman ditutup">SIAP TUTUP</span>
+                                        @elseif($grp['is_overdue'] && $grp['wip_category'] === 'wip_zero_prod')
+                                            <span class="pill pill-warn" title="Belum ada hasil produksi (0%), wajib cek fisik manual">0% PROD</span>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
 
                             {{-- 3. PROSES --}}
@@ -337,14 +406,14 @@
                                 </div>
                             </td>
 
-                            {{-- 16. STATUS & AKSI --}}
+                            {{-- 16. STATUS & AKSI (+ TANGGAL CLOSE & DURASI) --}}
                             <td class="text-center whitespace-nowrap">
                                 @php
                                     $closeMsg = "Tutup seluruh Lot {$grp['lot_number']} menjadi FINISH? Semua sisa WIP pada Lot ini akan dianggap 0"
                                         . ($first->is_coil ? " dan sisa berat Coil akan dicatat sebagai Top/End Coil." : ".");
                                 @endphp
-                                <div class="inline-flex items-center justify-center gap-1.5">
-                                    @if($grp['status_lot'] === 'ON PROGRESS')
+                                @if($grp['status_lot'] === 'ON PROGRESS')
+                                    <div class="inline-flex items-center justify-center gap-1.5">
                                         <span class="pill pill-good">ON PROGRESS</span>
                                         <form id="fin-lot-{{ $first->id }}"
                                               action="{{ route('lot_tracers.set_finish', $first->id) }}"
@@ -361,10 +430,22 @@
                                                 <x-icon name="check" />
                                             </button>
                                         </form>
-                                    @else
+                                    </div>
+                                @else
+                                    <div class="flex flex-col items-center gap-1">
                                         <span class="pill pill-neu">FINISH</span>
-                                    @endif
-                                </div>
+                                        @if($grp['finished_fmt'] !== '-')
+                                            <span class="num text-[10.5px] text-slate-500">
+                                                {{ $grp['finished_fmt'] }}
+                                            </span>
+                                        @endif
+                                        @if($ageDays !== null)
+                                            <span class="num text-[10px] font-semibold text-slate-500">
+                                                Durasi: {{ $ageDays }} Hr
+                                            </span>
+                                        @endif
+                                    </div>
+                                @endif
                             </td>
                         </tr>
                     @empty
@@ -377,23 +458,294 @@
                 </tbody>
             </table>
         </div>
+
+        {{-- POP-UP MODAL TUTUP MASSAL LOT PRODUKSI (PILIHAN B: 2 TAB) --}}
+        <div x-show="bulkOpen" x-cloak class="modal-backdrop" @click.self="bulkOpen = false" @keydown.escape.window="bulkOpen = false">
+            <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Tutup Massal Lot Produksi">
+                <div class="panel-head">
+                    <h3 class="panel-title">Tutup Massal Lot Produksi</h3>
+                    <button type="button" class="act-btn" @click="bulkOpen = false" aria-label="Tutup">
+                        <x-icon name="x" />
+                    </button>
+                </div>
+
+                {{-- Tab Pilihan Mode Tutup Massal --}}
+                <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50/70">
+                    <div class="ptabs" role="tablist" aria-label="Mode tutup massal">
+                        <button type="button" role="tab"
+                                :aria-selected="bulkTab === 'ready'"
+                                @click="bulkTab = 'ready'; bulkError = ''">
+                            <span>1. Siap Tutup (WIP = 0)</span>
+                            <span class="ptab-n num" x-text="bulk.all_ready_count"></span>
+                        </button>
+                        <button type="button" role="tab"
+                                :aria-selected="bulkTab === 'overdue_wip'"
+                                @click="bulkTab = 'overdue_wip'; bulkError = ''">
+                            <span>2. Overdue Masih Ada WIP (&gt; <span x-text="bulk.overdue_days"></span> Hr)</span>
+                            <span class="ptab-n num" x-text="bulk.overdue_wip_lots.length"></span>
+                        </button>
+                    </div>
+                </div>
+
+                {{-- TAB 1: TUTUP MASSAL LOT WIP = 0 --}}
+                <form x-show="bulkTab === 'ready'"
+                      action="{{ route('lot_tracers.bulk_finish') }}"
+                      method="POST"
+                      @submit.prevent="submitBulkReady($el)"
+                      class="flex flex-col min-h-0 flex-1">
+                    @csrf
+                    <input type="hidden" name="mode" value="ready">
+
+                    <div class="panel-body space-y-4 overflow-y-auto">
+                        <div x-show="bulkError" x-cloak class="alert alert-crit text-xs" role="alert">
+                            <x-icon name="alert" />
+                            <span x-text="bulkError"></span>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <div class="lbl">Pilih Cakupan Lot (Khusus WIP = 0)</div>
+
+                            <label class="flex items-start justify-between gap-3 p-3 rounded border cursor-pointer transition-colors"
+                                   :class="bulkScope === 'overdue_ready' ? 'border-[#0B5CAD] bg-[#E4EEF8]/40' : 'border-slate-200 bg-white hover:bg-slate-50'">
+                                <div class="flex items-start gap-2.5">
+                                    <input type="radio" name="scope" value="overdue_ready" x-model="bulkScope" class="mt-0.5">
+                                    <div>
+                                        <div class="text-xs font-bold text-slate-900">
+                                            Hanya Overdue (&gt; <span x-text="bulk.overdue_days"></span> Hari) · WIP = 0
+                                        </div>
+                                        <div class="text-[11px] text-slate-600 mt-0.5">
+                                            Menutup Lot lama yang seluruh target produksinya sudah 100% tercapai (WIP = 0).
+                                        </div>
+                                    </div>
+                                </div>
+                                <span class="pill num flex-none"
+                                      :class="bulk.overdue_ready_count > 0 ? 'pill-good' : 'pill-neu'"
+                                      x-text="bulk.overdue_ready_count + ' LOT'"></span>
+                            </label>
+
+                            <label class="flex items-start justify-between gap-3 p-3 rounded border cursor-pointer transition-colors"
+                                   :class="bulkScope === 'all_ready' ? 'border-[#0B5CAD] bg-[#E4EEF8]/40' : 'border-slate-200 bg-white hover:bg-slate-50'">
+                                <div class="flex items-start gap-2.5">
+                                    <input type="radio" name="scope" value="all_ready" x-model="bulkScope" class="mt-0.5">
+                                    <div>
+                                        <div class="text-xs font-bold text-slate-900">
+                                            Semua Lot ON PROGRESS · WIP = 0
+                                        </div>
+                                        <div class="text-[11px] text-slate-600 mt-0.5">
+                                            Menutup seluruh Lot aktif yang sudah tidak memiliki sisa WIP (termasuk yang berumur ≤ <span x-text="bulk.overdue_days"></span> hari).
+                                        </div>
+                                    </div>
+                                </div>
+                                <span class="pill num flex-none"
+                                      :class="bulk.all_ready_count > 0 ? 'pill-good' : 'pill-neu'"
+                                      x-text="bulk.all_ready_count + ' LOT'"></span>
+                            </label>
+                        </div>
+
+                        <div class="alert alert-info text-xs leading-relaxed">
+                            <x-icon name="info" />
+                            <div>
+                                Seluruh Lot yang ditutup di tab ini memiliki <b>WIP = 0</b>, sehingga tidak ada sisa WIP yang hilang. Khusus material <b>Coil</b>, sisa berat fisik di mesin (jika ada) akan dicatat sebagai <b>Top/End Coil</b>.
+                            </div>
+                        </div>
+
+                        <div x-show="bulk.overdue_wip_lots.length > 0 || bulk.overdue_unstarted_count > 0"
+                             class="p-3 rounded bg-slate-50 border border-slate-200 text-xs space-y-1 text-slate-700">
+                            <div class="font-bold text-slate-900">Ringkasan Lot Overdue yang Tidak Ikut Ditutup di Tab Ini:</div>
+                            <div x-show="bulk.overdue_wip_lots.length > 0">
+                                • <b class="num text-amber-700" x-text="bulk.overdue_wip_lots.length"></b> Lot Overdue masih memiliki sisa WIP (&gt; 0% produksi) — dapat ditinjau dan dicentang di <b>Tab 2</b>.
+                            </div>
+                            <div x-show="bulk.overdue_unstarted_count > 0">
+                                • <b class="num text-rose-700" x-text="bulk.overdue_unstarted_count"></b> Lot Overdue belum memiliki hasil produksi (<b>0%</b>) — dikecualikan dari tutup massal dan wajib dicek fisik/ditutup manual.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="panel-foot">
+                        <button type="button" class="btn" @click="bulkOpen = false">Batal</button>
+                        <button type="submit"
+                                class="btn btn-primary"
+                                :disabled="isBulkSubmitting || readyTargetCount === 0">
+                            <span x-text="isBulkSubmitting ? 'Memproses...' : ('Tutup ' + readyTargetCount + ' Lot (WIP = 0)')"></span>
+                        </button>
+                    </div>
+                </form>
+
+                {{-- TAB 2: CHECKLIST LOT OVERDUE MASIH ADA WIP (> 30 HARI, PRODUKSI > 0%) --}}
+                <form x-show="bulkTab === 'overdue_wip'" x-cloak
+                      action="{{ route('lot_tracers.bulk_finish') }}"
+                      method="POST"
+                      @submit.prevent="submitBulkOverdueWip($el)"
+                      class="flex flex-col min-h-0 flex-1">
+                    @csrf
+                    <input type="hidden" name="mode" value="overdue_wip">
+
+                    <div class="panel-body space-y-3 overflow-y-auto">
+                        <div x-show="bulkError" x-cloak class="alert alert-crit text-xs" role="alert">
+                            <x-icon name="alert" />
+                            <span x-text="bulkError"></span>
+                        </div>
+
+                        <div class="alert alert-warn text-xs leading-relaxed">
+                            <x-icon name="alert" />
+                            <div>
+                                Centang hanya Lot yang secara fisik sudah selesai diproduksi (mis. selisih toleransi stamping atau sisa ujung <b>Coil</b>). Menutup Lot terpilih akan mengenolkan sisa WIP &amp; mencatat sisa Coil sebagai <b>Top/End Coil</b>.
+                            </div>
+                        </div>
+
+                        <div x-show="bulk.overdue_unstarted_count > 0" class="text-[11.5px] text-rose-700 font-medium px-1">
+                            Catatan: <b class="num" x-text="bulk.overdue_unstarted_count"></b> Lot Overdue dengan progres <b>0% (belum produksi)</b> sengaja tidak ditampilkan di sini agar dicek fisik &amp; ditutup manual satu per satu.
+                        </div>
+
+                        <template x-if="bulk.overdue_wip_lots.length === 0">
+                            <div class="empty">
+                                Tidak ada Lot Overdue (&gt; <span x-text="bulk.overdue_days"></span> hari) yang masih memiliki sisa WIP (&gt; 0% produksi).
+                            </div>
+                        </template>
+
+                        <template x-if="bulk.overdue_wip_lots.length > 0">
+                            <div class="space-y-2">
+                                <div class="flex items-center justify-between gap-2 text-xs px-1">
+                                    <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                                        <input type="checkbox"
+                                               :checked="selectedOverdueLots.length > 0 && selectedOverdueLots.length === bulk.overdue_wip_lots.length"
+                                               @change="toggleAllOverdue($event.target.checked)">
+                                        <span>Pilih Semua (<span class="num" x-text="bulk.overdue_wip_lots.length"></span> Lot)</span>
+                                    </label>
+                                    <span class="num text-slate-600">
+                                        Terpilih: <b class="text-accent" x-text="selectedOverdueLots.length"></b> / <span x-text="bulk.overdue_wip_lots.length"></span> Lot
+                                    </span>
+                                </div>
+
+                                <div class="border border-slate-200 rounded divide-y divide-slate-200 max-h-72 overflow-y-auto bg-white">
+                                    <template x-for="lt in bulk.overdue_wip_lots" :key="'ov-' + lt.lot_number">
+                                        <label class="flex items-start gap-3 p-3 hover:bg-slate-50 cursor-pointer text-xs">
+                                            <input type="checkbox"
+                                                   name="lot_numbers[]"
+                                                   :value="lt.lot_number"
+                                                   x-model="selectedOverdueLots"
+                                                   class="mt-0.5">
+                                            <div class="min-w-0 flex-1">
+                                                <div class="flex items-center gap-1.5 flex-wrap">
+                                                    <span class="num font-bold text-accent" x-text="lt.lot_number"></span>
+                                                    <span class="pill pill-crit num" x-text="lt.age_days + ' Hr'"></span>
+                                                    <span class="text-[11px] font-semibold text-slate-600" x-text="lt.process_name"></span>
+                                                    <span class="pill pill-warn" x-show="lt.is_coil">COIL → TOP/END</span>
+                                                    <span class="num text-[10.5px] text-slate-400" x-text="'· Dibuat ' + lt.created_fmt"></span>
+                                                </div>
+                                                <div class="text-[11px] text-slate-800 font-medium mt-1 break-words" x-text="lt.targets_summary"></div>
+                                                <div class="text-[10.5px] text-slate-500 mt-0.5 num">
+                                                    Material: <b class="text-slate-700" x-text="lt.mat_name"></b>
+                                                    · Sisa di Mesin: <b class="text-accent" x-text="lt.material_saat_ini + ' ' + lt.mat_uom"></b>
+                                                </div>
+                                            </div>
+                                            <div class="text-right whitespace-nowrap flex-none">
+                                                <div class="text-[10px] text-slate-500 uppercase font-semibold">Sisa WIP</div>
+                                                <div class="num text-xs font-bold text-amber-700" x-text="lt.total_wip + ' ' + lt.out_uom"></div>
+                                            </div>
+                                        </label>
+                                    </template>
+                                </div>
+                            </div>
+                        </template>
+                    </div>
+
+                    <div class="panel-foot">
+                        <button type="button" class="btn" @click="bulkOpen = false">Batal</button>
+                        <button type="submit"
+                                class="btn btn-primary"
+                                :disabled="isBulkSubmitting || selectedOverdueLots.length === 0">
+                            <span x-text="isBulkSubmitting ? 'Memproses...' : ('Tutup ' + selectedOverdueLots.length + ' Lot Terpilih')"></span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 
     <script>
-        function lotTracerPage(exportBase) {
+        function lotTracerPage(exportBase, bulkModalData) {
+            const bulkData = bulkModalData || {
+                overdue_days: 30,
+                overdue_ready_count: 0,
+                all_ready_count: 0,
+                overdue_unstarted_count: 0,
+                overdue_wip_lots: []
+            };
             return {
                 q: '',
+                startDate: '',
+                endDate: '',
                 fProcess: '',
                 fStatus: '',
+                fWipState: '',
+                fAgeGroup: '',
                 exportBase: exportBase,
+                bulk: bulkData,
+                overdueDays: Number(bulkData.overdue_days || 30),
                 visibleGroups: {{ $groupedLots->count() }},
                 visibleTargets: {{ $totalTargetRows }},
 
+                bulkOpen: false,
+                bulkTab: 'ready',
+                bulkScope: 'overdue_ready',
+                selectedOverdueLots: [],
+                bulkError: '',
+                isBulkSubmitting: false,
+
+                get readyTargetCount() {
+                    return this.bulkScope === 'all_ready'
+                        ? Number(this.bulk.all_ready_count || 0)
+                        : Number(this.bulk.overdue_ready_count || 0);
+                },
+                openBulkModal() {
+                    this.bulkError = '';
+                    this.isBulkSubmitting = false;
+                    this.selectedOverdueLots = [];
+                    this.bulkScope = Number(this.bulk.overdue_ready_count || 0) > 0 ? 'overdue_ready' : 'all_ready';
+                    if (Number(this.bulk.all_ready_count || 0) === 0 && Array.isArray(this.bulk.overdue_wip_lots) && this.bulk.overdue_wip_lots.length > 0) {
+                        this.bulkTab = 'overdue_wip';
+                    } else {
+                        this.bulkTab = 'ready';
+                    }
+                    this.bulkOpen = true;
+                },
+                toggleAllOverdue(checked) {
+                    if (checked) {
+                        this.selectedOverdueLots = (this.bulk.overdue_wip_lots || []).map(l => String(l.lot_number));
+                    } else {
+                        this.selectedOverdueLots = [];
+                    }
+                },
+                submitBulkReady(formEl) {
+                    if (this.isBulkSubmitting) return;
+                    this.bulkError = '';
+                    if (this.readyTargetCount <= 0) {
+                        this.bulkError = 'Tidak ada Lot dengan WIP = 0 pada cakupan yang dipilih.';
+                        return;
+                    }
+                    this.isBulkSubmitting = true;
+                    formEl.submit();
+                },
+                submitBulkOverdueWip(formEl) {
+                    if (this.isBulkSubmitting) return;
+                    this.bulkError = '';
+                    if (!Array.isArray(this.selectedOverdueLots) || this.selectedOverdueLots.length === 0) {
+                        this.bulkError = 'Centang minimal 1 Lot Overdue terlebih dahulu.';
+                        return;
+                    }
+                    this.isBulkSubmitting = true;
+                    formEl.submit();
+                },
                 exportData() {
                     const params = new URLSearchParams();
                     if (this.q.trim()) params.set('q', this.q.trim());
+                    if (this.startDate) params.set('start_date', this.startDate);
+                    if (this.endDate) params.set('end_date', this.endDate);
                     if (this.fProcess) params.set('process_id', this.fProcess);
                     if (this.fStatus) params.set('status', this.fStatus);
+                    if (this.fWipState) params.set('wip_state', this.fWipState);
+                    if (this.fAgeGroup) params.set('age_group', this.fAgeGroup);
                     const qs = params.toString();
                     window.location.href = qs ? `${this.exportBase}?${qs}` : this.exportBase;
                 },
@@ -404,6 +756,37 @@
                     if (this.fStatus && String(el.dataset.status) !== String(this.fStatus)) {
                         return false;
                     }
+
+                    const cDate = String(el.dataset.createdDate || '');
+                    if (this.startDate && (!cDate || cDate < this.startDate)) {
+                        return false;
+                    }
+                    if (this.endDate && (!cDate || cDate > this.endDate)) {
+                        return false;
+                    }
+
+                    const wipCat = String(el.dataset.wipCat || '');
+                    if (this.fWipState === 'ready_zero' && wipCat !== 'ready_zero') {
+                        return false;
+                    } else if (this.fWipState === 'wip_positive' && wipCat !== 'wip_progress' && wipCat !== 'wip_zero_prod') {
+                        return false;
+                    } else if (this.fWipState === 'wip_progress' && wipCat !== 'wip_progress') {
+                        return false;
+                    } else if (this.fWipState === 'wip_zero_prod' && wipCat !== 'wip_zero_prod') {
+                        return false;
+                    }
+
+                    if (this.fAgeGroup === 'overdue') {
+                        if (el.dataset.overdue !== '1') {
+                            return false;
+                        }
+                    } else if (this.fAgeGroup === 'normal') {
+                        const rawAge = el.dataset.ageDays;
+                        if (rawAge === '' || rawAge === undefined || Number(rawAge) > this.overdueDays) {
+                            return false;
+                        }
+                    }
+
                     if (this.q.trim() !== '') {
                         const hay = String(el.dataset.search || '').toLowerCase();
                         if (!hay.includes(this.q.trim().toLowerCase())) {
@@ -432,8 +815,12 @@
                 },
                 resetFilter() {
                     this.q = '';
+                    this.startDate = '';
+                    this.endDate = '';
                     this.fProcess = '';
                     this.fStatus = '';
+                    this.fWipState = '';
+                    this.fAgeGroup = '';
                     this.recalc();
                 }
             };
