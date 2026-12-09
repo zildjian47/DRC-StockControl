@@ -23,6 +23,7 @@ return new class extends Migration
             $table->decimal('qty_wip', 10, 2)->default(0);
             $table->string('status_lot')->default('ON PROGRESS');
             $table->timestamp('finished_at')->nullable();
+            $table->foreignId('finished_by')->nullable()->constrained('users')->nullOnDelete();
             $table->timestamps();
 
             $table->unique(['lot_number', 'target_item_id']);

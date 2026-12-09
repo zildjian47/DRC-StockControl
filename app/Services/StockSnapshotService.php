@@ -50,8 +50,8 @@ class StockSnapshotService
 
     /**
      * Membangun snapshot seluruh item aktif (Stock Saat Ini, Stock 07:00, WIP, Potensi Max Live & 07:00,
-     * Rincian Material, Std Day 1/2/3, Ratio, Status) sebagai sumber tunggal untuk
-     * DashboardController dan ExportController.
+     * Rincian Material per Komponen, Std Day 1/2/3, Ratio, Status, & Penanda Shared RM) sebagai sumber tunggal
+     * untuk DashboardController dan ExportController.
      *
      * @return array{
      *     items: Collection<int, array<string, mixed>>,
@@ -304,12 +304,15 @@ class StockSnapshotService
             $matInMach = (float) ($matInMachineByItem[$itm->id] ?? 0);
             $wipActive = $itm->type === 'RM' ? $matInMach : round($wipTarget, 2);
 
+            $usedOutputCount  = (int) ($outputCountByInputId[$itm->id] ?? 0);
+            $isSharedMaterial = $usedOutputCount > 1;
+
             $outBoms             = $itm->bomsAsOutput;
             $hasBomInputs        = $outBoms->isNotEmpty();
             $potMax              = 0.0;
             $potMax07            = 0.0;
             $hasSharedInput      = false;
-            $materialsDetail     = [];
+            $materialsDetailMap  = [];
             $bottleneckFormula   = '';
             $bottleneckFormula07 = '';
 
@@ -364,19 +367,27 @@ class StockSnapshotService
                             ];
                         }
 
-                        $materialsDetail[] = [
-                            'name'        => ($inItm->part_no ? $inItm->part_no . ' — ' : '') . $inItm->part_name,
-                            'stock'       => floatval($inStock),
-                            'stock_07'    => floatval($inStock07),
-                            'uom'         => $inItm->uom,
-                            'usage'       => $bRow->formatted_qty_usage,
-                            'make_max'    => (int) $canMakeMax,
-                            'make_max_07' => (int) $canMakeMax07,
-                            'std_day_1'   => floatval($inStd1),
-                            'std_day_2'   => floatval($inStd2),
-                            'is_shared'   => $usedCount > 1,
-                            'used_count'  => $usedCount,
-                        ];
+                        // Deduplikasi per input_item_id agar 1 material tidak tampil ganda pada grafik Multi-Input
+                        if (!isset($materialsDetailMap[$inItm->id]) || ((bool) $bRow->is_trigger && !$materialsDetailMap[$inItm->id]['is_trigger'])) {
+                            $materialsDetailMap[$inItm->id] = [
+                                'id'          => $inItm->id,
+                                'part_no'     => $inItm->part_no ?: '',
+                                'part_name'   => $inItm->part_name,
+                                'name'        => ($inItm->part_no ? $inItm->part_no . ' — ' : '') . $inItm->part_name,
+                                'type'        => $inItm->type,
+                                'is_trigger'  => (bool) $bRow->is_trigger,
+                                'stock'       => floatval($inStock),
+                                'stock_07'    => floatval($inStock07),
+                                'uom'         => $inItm->uom,
+                                'usage'       => $bRow->formatted_qty_usage,
+                                'make_max'    => (int) $canMakeMax,
+                                'make_max_07' => (int) $canMakeMax07,
+                                'std_day_1'   => floatval($inStd1),
+                                'std_day_2'   => floatval($inStd2),
+                                'is_shared'   => $usedCount > 1,
+                                'used_count'  => $usedCount,
+                            ];
+                        }
                     }
 
                     if ($minMax !== null) {
@@ -415,6 +426,14 @@ class StockSnapshotService
                 }
             }
 
+            $materialsDetail = array_values($materialsDetailMap);
+            usort($materialsDetail, function (array $a, array $b): int {
+                if ($a['is_trigger'] !== $b['is_trigger']) {
+                    return $a['is_trigger'] ? -1 : 1;
+                }
+                return $a['id'] <=> $b['id'];
+            });
+
             $inputIds = $outBoms->pluck('input_item_id')->unique()->values()->all();
 
             return [
@@ -442,6 +461,8 @@ class StockSnapshotService
                 'bottleneck_formula'    => $bottleneckFormula,
                 'bottleneck_formula_07' => $bottleneckFormula07,
                 'has_shared_input'      => $hasSharedInput,
+                'is_shared_material'    => $isSharedMaterial,
+                'used_output_count'     => $usedOutputCount,
                 'input_ids'             => $inputIds,
                 'materials_detail'      => $materialsDetail,
                 'std_day_1'             => $std1,
@@ -522,6 +543,10 @@ class StockSnapshotService
                     if (!in_array($rowType, ['RM', 'KOMPONEN', 'FG/KOMPONEN'], true)) {
                         return false;
                     }
+                } elseif ($group === 'RM_KOMP') {
+                    if (!in_array($rowType, ['RM', 'KOMPONEN'], true)) {
+                        return false;
+                    }
                 } elseif ($group === 'ALL_PROD') {
                     if (!(in_array($rowType, ['FG', 'FG/KOMPONEN'], true) || ($rowType === 'KOMPONEN' && $hasBom))) {
                         return false;
@@ -552,7 +577,7 @@ class StockSnapshotService
 
             if ($materialId !== '' && is_numeric($materialId)) {
                 $mId = (int) $materialId;
-                if (!in_array($mId, $row['input_ids'] ?? [], true)) {
+                if (!in_array($mId, $row['input_ids'] ?? [], true) && (int) ($row['id'] ?? 0) !== $mId) {
                     return false;
                 }
             }

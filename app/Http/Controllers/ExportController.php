@@ -109,6 +109,7 @@ class ExportController extends Controller
                 'TARGET_PROD'  => 'FG + FG/KOMPONEN',
                 'FG_FGK'       => 'FG + FG/KOMPONEN',
                 'MATERIAL'     => 'Material (RM + KOMPONEN + FG/KOMPONEN)',
+                'RM_KOMP'      => 'RM & Komponen (Real Stock)',
                 'ALL_PROD'     => 'FG + FG/KOMPONEN + KOMPONEN (BOM)',
                 'KOMPONEN_BOM' => 'KOMPONEN (BOM)',
             ];
@@ -186,6 +187,7 @@ class ExportController extends Controller
 
         $rows = [];
         foreach ($filtered as $idx => $r) {
+            $potMaxVal = $snapshotMode === '07' ? ($r['pot_max_07'] ?? $r['pot_max']) : $r['pot_max'];
             $rows[] = [
                 $idx + 1,
                 $r['part_no'],
@@ -197,7 +199,7 @@ class ExportController extends Controller
                 $r['status_07'],
                 $r['current_stock'],
                 $r['wip_active'],
-                $r['has_bom_inputs'] ? $r['pot_max'] : '-',
+                $r['has_bom_inputs'] ? $potMaxVal : '-',
                 $r['std_day_1'],
                 $r['std_day_2'],
                 $r['std_day_3'],
@@ -238,11 +240,11 @@ class ExportController extends Controller
     }
 
     /**
-     * 2. Export Lot Tracer (WIP, Umur Lot, & Top/End Coil) — .xlsx (preloaded anti-N+1)
+     * 2. Export Lot Tracer (WIP, Durasi Lot, Petugas Penutup, & Top/End Coil) — .xlsx (preloaded anti-N+1)
      */
     public function lotTracers(Request $request)
     {
-        $query = LotTracer::with(['process', 'materialItem', 'targetItem'])
+        $query = LotTracer::with(['process', 'materialItem', 'targetItem', 'finishedBy'])
             ->orderByDesc('id');
 
         if ($request->filled('status')) {
@@ -314,7 +316,9 @@ class ExportController extends Controller
 
         $q = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         if ($q !== '') {
-            $records = $records->filter(function ($lt) use ($q) {
+            $records = $records->filter(function ($lt) use ($q, $groupMetaByLot) {
+                $meta     = $groupMetaByLot->get($lt->lot_number);
+                $closedBy = ($meta && ($meta['finished_by_name'] ?? '-') !== '-') ? $meta['finished_by_name'] : '';
                 $haystack = mb_strtolower(implode(' ', [
                     $lt->lot_number,
                     $lt->bom_group,
@@ -323,6 +327,7 @@ class ExportController extends Controller
                     $lt->materialItem?->part_name ?? '',
                     $lt->targetItem?->part_no ?? '',
                     $lt->targetItem?->part_name ?? '',
+                    $closedBy,
                 ]), 'UTF-8');
                 return str_contains($haystack, $q);
             })->values();
@@ -365,7 +370,7 @@ class ExportController extends Controller
                 'normal'  => '≤ ' . LotTracer::OVERDUE_DAYS . ' Hari (Normal)',
                 'overdue' => '> ' . LotTracer::OVERDUE_DAYS . ' Hari (Overdue)',
             ];
-            $filterParts[] = 'Umur Lot: ' . ($ageLabels[$ageGroup] ?? $ageGroup);
+            $filterParts[] = 'Durasi Lot: ' . ($ageLabels[$ageGroup] ?? $ageGroup);
         }
         if ($request->boolean('coil_only')) {
             $filterParts[] = 'Khusus Material Coil';
@@ -377,7 +382,8 @@ class ExportController extends Controller
             ['label' => 'Status Lot', 'type' => 'center', 'width' => 14],
             ['label' => 'Tgl Dibuat', 'type' => 'center', 'width' => 18],
             ['label' => 'Tgl Close', 'type' => 'center', 'width' => 18],
-            ['label' => 'Umur (Hr)', 'type' => 'int', 'width' => 11],
+            ['label' => 'Durasi (Hr)', 'type' => 'int', 'width' => 11],
+            ['label' => 'Ditutup Oleh', 'type' => 'text', 'width' => 20],
             ['label' => 'Proses', 'type' => 'text', 'width' => 16],
             ['label' => 'Material (Trigger)', 'type' => 'text', 'width' => 26],
             ['label' => 'UOM Mat', 'type' => 'center', 'width' => 9],
@@ -411,9 +417,10 @@ class ExportController extends Controller
                 ->map(fn ($c) => $c['part_name'] . ' (Out:' . $c['qty_out'] . ', Ret:' . $c['qty_return'] . ', Sisa:' . $c['qty_saat_ini'] . ' ' . $c['uom'] . ')')
                 ->implode('; ');
 
-            $createdExport  = ($meta && $meta['created_at']) ? $meta['created_at']->format('Y-m-d H:i') : '-';
-            $finishedExport = ($meta && $meta['finished_at']) ? $meta['finished_at']->format('Y-m-d H:i') : '-';
-            $ageExport      = ($meta && $meta['age_days'] !== null) ? (int) $meta['age_days'] : '-';
+            $createdExport    = ($meta && $meta['created_at']) ? $meta['created_at']->format('Y-m-d H:i') : '-';
+            $finishedExport   = ($meta && $meta['finished_at']) ? $meta['finished_at']->format('Y-m-d H:i') : '-';
+            $ageExport        = ($meta && $meta['age_days'] !== null) ? (int) $meta['age_days'] : '-';
+            $finishedByExport = ($meta && !empty($meta['finished_by_name'])) ? $meta['finished_by_name'] : '-';
 
             $rows[] = [
                 $idx + 1,
@@ -422,6 +429,7 @@ class ExportController extends Controller
                 $createdExport,
                 $finishedExport,
                 $ageExport,
+                $finishedByExport,
                 $lt->process?->process_name ?? '-',
                 $lt->materialItem?->part_name ?? '-',
                 $lt->materialItem?->uom ?? '-',
@@ -441,7 +449,7 @@ class ExportController extends Controller
         }
 
         $totals = [
-            '', 'TOTAL', $records->count() . ' Baris', '', '', '', '', '', '', '', '', '',
+            '', 'TOTAL', $records->count() . ' Baris', '', '', '', '', '', '', '', '', '', '',
             round($sumTopEnd, 2),
             '', '',
             round((float) $records->sum('target_qty_estimasi'), 2),

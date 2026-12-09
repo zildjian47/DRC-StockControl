@@ -32,6 +32,7 @@ class LotTracer extends Model
         'qty_wip',
         'status_lot',
         'finished_at',
+        'finished_by',
     ];
 
     protected $casts = [
@@ -53,7 +54,7 @@ class LotTracer extends Model
     }
 
     /**
-     * Hitung umur lot (hari kalender):
+     * Hitung durasi lot (hari kalender):
      * - Saat ON PROGRESS: jarak dari tanggal dibuat sampai hari ini.
      * - Saat FINISH: jarak dari tanggal dibuat sampai finished_at (null bila data lama belum punya finished_at).
      */
@@ -89,6 +90,7 @@ class LotTracer extends Model
      *     created_fmt: string,
      *     finished_at: ?Carbon,
      *     finished_fmt: string,
+     *     finished_by_name: string,
      *     age_days: ?int,
      *     is_overdue: bool,
      *     total_wip: float,
@@ -104,10 +106,19 @@ class LotTracer extends Model
         $createdRaw = $rows->pluck('created_at')->filter()->sort()->first();
         $createdAt  = $createdRaw ? Carbon::parse($createdRaw) : null;
 
-        $finishedRaw = $statusLot === 'FINISH'
-            ? $rows->pluck('finished_at')->filter()->sortDesc()->first()
+        $finishedRow = $statusLot === 'FINISH'
+            ? $rows->filter(fn ($r) => $r->finished_at !== null || $r->finished_by !== null)
+                ->sortByDesc('finished_at')
+                ->first()
             : null;
-        $finishedAt = $finishedRaw ? Carbon::parse($finishedRaw) : null;
+
+        $finishedAt = ($finishedRow && $finishedRow->finished_at)
+            ? Carbon::parse($finishedRow->finished_at)
+            : null;
+
+        $finishedByName = ($finishedRow && $finishedRow->relationLoaded('finishedBy') && $finishedRow->finishedBy)
+            ? (string) $finishedRow->finishedBy->name
+            : '-';
 
         $ageDays         = self::calculateAgeDays($createdAt, $finishedAt, $statusLot);
         $isOverdue       = $statusLot === 'ON PROGRESS' && $ageDays !== null && $ageDays > self::OVERDUE_DAYS;
@@ -131,6 +142,7 @@ class LotTracer extends Model
             'created_fmt'       => $createdAt ? $createdAt->format('d M Y, H:i') : '-',
             'finished_at'       => $finishedAt,
             'finished_fmt'      => $finishedAt ? $finishedAt->format('d M Y, H:i') : '-',
+            'finished_by_name'  => $finishedByName,
             'age_days'          => $ageDays,
             'is_overdue'        => $isOverdue,
             'total_wip'         => $totalWip,
@@ -161,7 +173,7 @@ class LotTracer extends Model
             return;
         }
 
-        $lotNumbers = $lots->pluck('lot_number')->filter()->unique()->values()->all();
+        $lotNumbers    = $lots->pluck('lot_number')->filter()->unique()->values()->all();
         $siblingsByLot = self::whereIn('lot_number', $lotNumbers)
             ->get()
             ->groupBy('lot_number');
@@ -195,6 +207,11 @@ class LotTracer extends Model
     public function targetItem()
     {
         return $this->belongsTo(Item::class, 'target_item_id')->withTrashed();
+    }
+
+    public function finishedBy()
+    {
+        return $this->belongsTo(User::class, 'finished_by');
     }
 
     public function getActFgAttribute(): float
@@ -393,6 +410,7 @@ class LotTracer extends Model
                         'input_item_id' => $cid,
                         'part_no'       => $cb->inputItem?->part_no ?: '-',
                         'part_name'     => $cb->inputItem?->part_name ?? '-',
+                        'type'          => $cb->inputItem?->type ?? 'RM',
                         'uom'           => $cb->inputItem?->uom ?? 'PCS',
                         'qty_out'       => 0.0,
                         'qty_return'    => 0.0,

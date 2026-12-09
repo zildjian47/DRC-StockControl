@@ -484,7 +484,7 @@ class StabilizationRegressionTest extends TestCase
         $this->assertTrue($activeLots->contains('lot_number', '26JW0909'));
     }
 
-    public function test_lot_tracer_finished_at_bulk_finish_guardrails_and_export_filters(): void
+    public function test_lot_tracer_finished_at_finished_by_bulk_finish_guardrails_and_export_filters(): void
     {
         Carbon::setTestNow(Carbon::create(2026, 12, 8, 11, 0, 0, config('app.timezone')));
 
@@ -524,11 +524,11 @@ class StabilizationRegressionTest extends TestCase
                 return $lot->fresh();
             };
 
-            $lotOverdueReady   = $makeLot('26JS0001', 20, 0,  now()->copy()->subDays(35)); // Overdue + WIP 0
-            $lotNormalReady    = $makeLot('26LS0002', 20, 0,  now()->copy()->subDays(5));  // Normal + WIP 0
-            $lotOverdueWip     = $makeLot('26JS0003', 15, 5,  now()->copy()->subDays(40)); // Overdue + WIP > 0 (>0%)
-            $lotOverdueZero    = $makeLot('26JS0004', 0,  20, now()->copy()->subDays(42)); // Overdue + 0% (Wajib diblokir massal)
-            $lotNormalWip      = $makeLot('26LS0005', 10, 10, now()->copy()->subDays(3));  // Normal + WIP > 0
+            $lotOverdueReady = $makeLot('26JS0001', 20, 0,  now()->copy()->subDays(35)); // Overdue + WIP 0
+            $lotNormalReady  = $makeLot('26LS0002', 20, 0,  now()->copy()->subDays(5));  // Normal + WIP 0
+            $lotOverdueWip   = $makeLot('26JS0003', 15, 5,  now()->copy()->subDays(40)); // Overdue + WIP > 0 (>0%)
+            $lotOverdueZero  = $makeLot('26JS0004', 0,  20, now()->copy()->subDays(42)); // Overdue + 0% (Wajib diblokir massal)
+            $lotNormalWip    = $makeLot('26LS0005', 10, 10, now()->copy()->subDays(3));  // Normal + WIP > 0
 
             // 1. Export filter kombinasi independen: Overdue + WIP > 0 Sedang Berjalan -> hanya 26JS0003
             $expResp = $this->actingAs($ppic)->get(route('exports.lot_tracers', [
@@ -542,24 +542,43 @@ class StabilizationRegressionTest extends TestCase
                 $sheet = IOFactory::load($tmp)->getActiveSheet();
                 $this->assertSame('Tgl Dibuat', (string) $sheet->getCell('D5')->getValue());
                 $this->assertSame('Tgl Close', (string) $sheet->getCell('E5')->getValue());
-                $this->assertSame('Umur (Hr)', (string) $sheet->getCell('F5')->getValue());
+                $this->assertSame('Durasi (Hr)', (string) $sheet->getCell('F5')->getValue());
+                $this->assertSame('Ditutup Oleh', (string) $sheet->getCell('G5')->getValue());
                 $this->assertSame('26JS0003', (string) $sheet->getCell('B6')->getValue());
                 $this->assertEquals(40, (int) $sheet->getCell('F6')->getValue());
+                $this->assertSame('-', (string) $sheet->getCell('G6')->getValue());
                 $this->assertSame('TOTAL', (string) $sheet->getCell('B7')->getValue());
             } finally {
                 @unlink($tmp);
             }
 
-            // 2. Bulk Finish Tab 1 (mode=ready, scope=overdue_ready) -> hanya menutup 26JS0001
+            // 2. Bulk Finish Tab 1 (mode=ready, scope=overdue_ready) -> hanya menutup 26JS0001 + catat finished_by
             $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
                 'mode'  => 'ready',
                 'scope' => 'overdue_ready',
             ])->assertRedirect(route('lot_tracers.index'))
               ->assertSessionHas('success');
 
-            $this->assertSame('FINISH', $lotOverdueReady->fresh()->status_lot);
-            $this->assertNotNull($lotOverdueReady->fresh()->finished_at);
+            $lotOverdueReady->refresh();
+            $this->assertSame('FINISH', $lotOverdueReady->status_lot);
+            $this->assertNotNull($lotOverdueReady->finished_at);
+            $this->assertEquals($ppic->id, (int) $lotOverdueReady->finished_by);
             $this->assertSame('ON PROGRESS', $lotNormalReady->fresh()->status_lot);
+
+            // Verifikasi Export Lot FINISH menampilkan nama petugas penutup pada kolom Ditutup Oleh
+            $expFin = $this->actingAs($ppic)->get(route('exports.lot_tracers', [
+                'status' => 'FINISH',
+            ]))->assertOk();
+
+            $tmpFin = tempnam(sys_get_temp_dir(), 'lt_fin_');
+            file_put_contents($tmpFin, $expFin->streamedContent());
+            try {
+                $sheetFin = IOFactory::load($tmpFin)->getActiveSheet();
+                $this->assertSame('26JS0001', (string) $sheetFin->getCell('B6')->getValue());
+                $this->assertSame('Admin PPIC', (string) $sheetFin->getCell('G6')->getValue());
+            } finally {
+                @unlink($tmpFin);
+            }
 
             // 3. Bulk Finish Tab 1 (mode=ready, scope=all_ready) -> menutup 26LS0002, tidak menyentuh WIP > 0
             $this->actingAs($ppic)->post(route('lot_tracers.bulk_finish'), [
@@ -568,8 +587,10 @@ class StabilizationRegressionTest extends TestCase
             ])->assertRedirect(route('lot_tracers.index'))
               ->assertSessionHas('success');
 
-            $this->assertSame('FINISH', $lotNormalReady->fresh()->status_lot);
-            $this->assertNotNull($lotNormalReady->fresh()->finished_at);
+            $lotNormalReady->refresh();
+            $this->assertSame('FINISH', $lotNormalReady->status_lot);
+            $this->assertNotNull($lotNormalReady->finished_at);
+            $this->assertEquals($ppic->id, (int) $lotNormalReady->finished_by);
             $this->assertSame('ON PROGRESS', $lotOverdueWip->fresh()->status_lot);
             $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
             $this->assertSame('ON PROGRESS', $lotNormalWip->fresh()->status_lot);
@@ -585,6 +606,7 @@ class StabilizationRegressionTest extends TestCase
             $this->assertSame('FINISH', $lotOverdueWip->status_lot);
             $this->assertEquals(0.0, (float) $lotOverdueWip->qty_wip);
             $this->assertNotNull($lotOverdueWip->finished_at);
+            $this->assertEquals($ppic->id, (int) $lotOverdueWip->finished_by);
             $this->assertEquals(2.5, (float) $lotOverdueWip->top_end_coil); // 10 - (15 * 0.5) = 2.5 KG
 
             $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
@@ -598,14 +620,88 @@ class StabilizationRegressionTest extends TestCase
             ])->assertSessionHas('error');
             $this->assertSame('ON PROGRESS', $lotOverdueZero->fresh()->status_lot);
 
-            // 6. Tutup satuan manual (set_finish) pada 26JS0004 tetap sah & mengisi finished_at
+            // 6. Tutup satuan manual (set_finish) pada 26JS0004 tetap sah & mengisi finished_at + finished_by
             $this->actingAs($ppic)->patch(route('lot_tracers.set_finish', $lotOverdueZero->id))
                 ->assertRedirect(route('lot_tracers.index'))
                 ->assertSessionHas('success');
-            $this->assertSame('FINISH', $lotOverdueZero->fresh()->status_lot);
-            $this->assertNotNull($lotOverdueZero->fresh()->finished_at);
+            $lotOverdueZero->refresh();
+            $this->assertSame('FINISH', $lotOverdueZero->status_lot);
+            $this->assertNotNull($lotOverdueZero->finished_at);
+            $this->assertEquals($ppic->id, (int) $lotOverdueZero->finished_by);
         } finally {
             Carbon::setTestNow();
         }
+    }
+
+    public function test_stock_snapshot_multi_input_material_bars_shared_rm_and_rm_komp_filter(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP10', 'company_name' => 'PT Supplier 10', 'type_company' => 'SUPPLIER']);
+        $internal = Company::create(['company_code' => 'INT10', 'company_name' => 'PT Internal 10', 'type_company' => 'INTERNAL']);
+        $customer = Company::create(['company_code' => 'CUS10', 'company_name' => 'PT Customer 10', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+        $pSpot    = Process::create(['process_name' => 'SPOT WELDING', 'process_code' => 'W']);
+
+        $makeItem = function (array $attrs, float $stock): Item {
+            $calc = Item::calculatePoKanbanStd((float) ($attrs['qty_po'] ?? 0), (int) ($attrs['working_days'] ?? 20), (float) ($attrs['qty_kanban'] ?? 0));
+            $itm  = Item::create(array_merge($attrs, [
+                'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                'std_day_1'       => $calc['std_day_1'],
+            ]));
+            InventoryStock::create(['item_id' => $itm->id, 'current_stock' => $stock, 'status_stock' => 'NORMAL STOCK']);
+            return $itm;
+        };
+
+        $coil  = $makeItem(['part_no' => null, 'part_name' => 'COIL SHARED', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id], 60);
+        $nut   = $makeItem(['part_no' => 'KMP-NUT', 'part_name' => 'WELD NUT', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id], 340);
+        $brk   = $makeItem(['part_no' => 'KMP-BRK', 'part_name' => 'BRACKET', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $internal->id], 130);
+        $stay  = $makeItem(['part_no' => 'FG-STAY', 'part_name' => 'STAY ASSY', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id, 'qty_po' => 2000, 'working_days' => 20, 'qty_kanban' => 50], 60);
+        $plate = $makeItem(['part_no' => 'FG-PLT', 'part_name' => 'PLATE LOWER', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id, 'qty_po' => 1000, 'working_days' => 20, 'qty_kanban' => 50], 40);
+
+        // Shared RM COIL dipakai oleh 2 output berbeda (BRACKET & PLATE) — saldo tetap berdiri sendiri (tidak dibagi dua)
+        Bom::create(['bom_group' => 'SG-1-COIL1', 'process_id' => $pStamp->id, 'output_item_id' => $brk->id, 'input_item_id' => $coil->id, 'qty_usage' => 0.5, 'qty_usage_display' => '0.5', 'is_trigger' => true]);
+        Bom::create(['bom_group' => 'SG-1-COIL2', 'process_id' => $pStamp->id, 'output_item_id' => $plate->id, 'input_item_id' => $coil->id, 'qty_usage' => 0.5, 'qty_usage_display' => '0.5', 'is_trigger' => true]);
+
+        // Multi-Input BOM untuk STAY ASSY: BRACKET (Trigger, 130/1=130) + NUT (Pendamping, 340/2=170)
+        Bom::create(['bom_group' => 'MI-2-STAY', 'process_id' => $pSpot->id, 'output_item_id' => $stay->id, 'input_item_id' => $brk->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+        Bom::create(['bom_group' => 'MI-2-STAY', 'process_id' => $pSpot->id, 'output_item_id' => $stay->id, 'input_item_id' => $nut->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false]);
+
+        $svc      = app(StockSnapshotService::class);
+        $built    = $svc->buildAll();
+        $items    = $built['items'];
+        $stayRow  = $items->firstWhere('id', $stay->id);
+        $brkRow   = $items->firstWhere('id', $brk->id);
+        $plateRow = $items->firstWhere('id', $plate->id);
+        $coilRow  = $items->firstWhere('id', $coil->id);
+
+        // Opsi 2: Multi-Input menyajikan seluruh material secara terpisah (Trigger di urutan 0) & pot_max bottleneck = 130
+        $this->assertEquals(130.0, (float) $stayRow['pot_max']);
+        $this->assertCount(2, $stayRow['materials_detail']);
+        $this->assertTrue((bool) $stayRow['materials_detail'][0]['is_trigger']);
+        $this->assertSame('BRACKET', $stayRow['materials_detail'][0]['part_name']);
+        $this->assertEquals(130, (int) $stayRow['materials_detail'][0]['make_max']);
+        $this->assertFalse((bool) $stayRow['materials_detail'][1]['is_trigger']);
+        $this->assertSame('WELD NUT', $stayRow['materials_detail'][1]['part_name']);
+        $this->assertEquals(170, (int) $stayRow['materials_detail'][1]['make_max']);
+
+        // Shared RM berdiri sendiri (60 KG ÷ 0.5 = 120 PCS utuh untuk kedua part, bukan dibagi 2 jadi 60)
+        $this->assertTrue((bool) $coilRow['is_shared_material']);
+        $this->assertEquals(2, (int) $coilRow['used_output_count']);
+        $this->assertTrue((bool) $brkRow['has_shared_input']);
+        $this->assertTrue((bool) $plateRow['has_shared_input']);
+        $this->assertEquals(120.0, (float) $brkRow['pot_max']);
+        $this->assertEquals(120.0, (float) $plateRow['pot_max']);
+
+        // Opsi 3: Filter RM_KOMP hanya mengembalikan RM & KOMPONEN dan endpoint export berfungsi normal
+        $rmKomp = $svc->applyFilters($items, ['group' => 'RM_KOMP']);
+        $this->assertCount(3, $rmKomp);
+        $this->assertTrue($rmKomp->every(fn ($r) => in_array($r['type'], ['RM', 'KOMPONEN'], true)));
+
+        $this->actingAs($ppic)->get(route('exports.stock', [
+            'format'        => 'xlsx',
+            'group'         => 'RM_KOMP',
+            'source'        => 'dashboard_detail_stock',
+            'snapshot_mode' => 'now',
+        ]))->assertOk();
     }
 }

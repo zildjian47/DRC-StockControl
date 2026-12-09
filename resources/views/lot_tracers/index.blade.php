@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Lot Tracer"
-                       subtitle="Pemantauan progres Lot produksi, umur Lot, sisa material di mesin, komponen pendamping, WIP, Act FG, dan Top/End Coil">
+                       subtitle="Pemantauan progres Lot produksi, durasi Lot, sisa material di mesin, komponen pendamping, WIP, Act FG, dan Top/End Coil">
             <x-slot name="actions">
                 @php
                     $overdueActionCount = (int) ($bulkModalData['overdue_ready_count'] ?? 0)
@@ -17,12 +17,14 @@
                         </svg>
                         <span>Export Excel</span>
                     </button>
-                    <button type="button" class="btn btn-primary" @click="$dispatch('open-bulk-finish')"
+                    <button type="button" class="btn btn-primary"
+                            @click="$dispatch('open-bulk-finish')"
                             title="Tutup massal Lot WIP = 0 atau pilih Lot Overdue (> {{ $bulkModalData['overdue_days'] ?? 30 }} hari)">
                         <x-icon name="check" />
                         <span>Tutup Massal</span>
                         @if($overdueActionCount > 0)
-                            <span class="num text-[10.5px] font-bold px-1.5 py-0.5 rounded bg-white/20 text-white leading-none">{{ $overdueActionCount }}</span>
+                            <span class="count-chip"
+                                  style="background: rgba(255, 255, 255, 0.22); color: #ffffff;">{{ $overdueActionCount }}</span>
                         @endif
                     </button>
                 </span>
@@ -89,8 +91,8 @@
                     <option value="wip_zero_prod">WIP &gt; 0 · Belum Produksi (0%)</option>
                 </select>
 
-                <select x-model="fAgeGroup" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Umur Lot">
-                    <option value="">Semua Umur</option>
+                <select x-model="fAgeGroup" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Durasi Lot">
+                    <option value="">Semua Durasi</option>
                     <option value="normal">≤ {{ $overdueDays }} Hari (Normal)</option>
                     <option value="overdue">&gt; {{ $overdueDays }} Hari (Overdue)</option>
                 </select>
@@ -152,7 +154,7 @@
                             {{-- 1. NO KELOMPOK --}}
                             <td class="text-center num text-slate-500 font-semibold" data-col-no>{{ $gIdx + 1 }}</td>
 
-                            {{-- 2. NO. LOT, TIPE BOM, TANGGAL DIBUAT, & UMUR --}}
+                            {{-- 2. NO. LOT, TIPE BOM, TANGGAL DIBUAT, & DURASI --}}
                             <td>
                                 <div class="num font-bold text-accent text-[13px]">{{ $grp['lot_number'] }}</div>
                                 <div class="mt-1 flex flex-wrap items-center gap-1.5">
@@ -172,7 +174,7 @@
                                             </span>
                                         @elseif($ageDays !== null)
                                             <span class="num text-[10.5px] font-semibold text-slate-600">
-                                                Umur: {{ $ageDays }} Hr
+                                                Durasi: {{ $ageDays }} Hr
                                             </span>
                                         @endif
 
@@ -211,6 +213,9 @@
 
                                     {{-- Baris Komponen Pendamping --}}
                                     @foreach($companions as $comp)
+                                        @php
+                                            $compType = $comp['type'] ?? 'RM';
+                                        @endphp
                                         <div class="subrow justify-between gap-2 bg-slate-50/50">
                                             <div class="flex items-center gap-2 min-w-0">
                                                 <span class="pill pill-neu w-[78px] justify-center flex-none">PENDAMPING</span>
@@ -221,7 +226,9 @@
                                                     <div class="font-medium text-slate-800 text-xs truncate">{{ $comp['part_name'] }}</div>
                                                 </div>
                                             </div>
-                                            <span class="num text-[11px] font-semibold text-slate-500 flex-none">{{ $comp['uom'] }}</span>
+                                            <span class="ty ty-{{ $compType === 'FG/KOMPONEN' ? 'FGK' : $compType }} flex-none">
+                                                {{ $compType }}
+                                            </span>
                                         </div>
                                     @endforeach
                                 </div>
@@ -406,7 +413,7 @@
                                 </div>
                             </td>
 
-                            {{-- 16. STATUS & AKSI (+ TANGGAL CLOSE & DURASI) --}}
+                            {{-- 16. STATUS & AKSI (+ TANGGAL CLOSE, DURASI, & PETUGAS PENUTUP) --}}
                             <td class="text-center whitespace-nowrap">
                                 @php
                                     $closeMsg = "Tutup seluruh Lot {$grp['lot_number']} menjadi FINISH? Semua sisa WIP pada Lot ini akan dianggap 0"
@@ -432,16 +439,23 @@
                                         </form>
                                     </div>
                                 @else
-                                    <div class="flex flex-col items-center gap-1">
+                                    <div class="flex flex-col items-center gap-0.5">
                                         <span class="pill pill-neu">FINISH</span>
                                         @if($grp['finished_fmt'] !== '-')
-                                            <span class="num text-[10.5px] text-slate-500">
+                                            <span class="num text-[10.5px] text-slate-500 mt-0.5">
                                                 {{ $grp['finished_fmt'] }}
                                             </span>
                                         @endif
                                         @if($ageDays !== null)
                                             <span class="num text-[10px] font-semibold text-slate-500">
                                                 Durasi: {{ $ageDays }} Hr
+                                            </span>
+                                        @endif
+                                        @if(($grp['finished_by_name'] ?? '-') !== '-')
+                                            <span class="text-[10px] text-slate-500 truncate"
+                                                  style="max-width: 132px;"
+                                                  title="Ditutup oleh {{ $grp['finished_by_name'] }}">
+                                                Oleh: {{ $grp['finished_by_name'] }}
                                             </span>
                                         @endif
                                     </div>
@@ -469,20 +483,22 @@
                     </button>
                 </div>
 
-                {{-- Tab Pilihan Mode Tutup Massal --}}
+                {{-- Tab Pilihan Mode Tutup Massal (Indikator Kotak .count-chip) --}}
                 <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50/70">
                     <div class="ptabs" role="tablist" aria-label="Mode tutup massal">
                         <button type="button" role="tab"
                                 :aria-selected="bulkTab === 'ready'"
                                 @click="bulkTab = 'ready'; bulkError = ''">
                             <span>1. Siap Tutup (WIP = 0)</span>
-                            <span class="ptab-n num" x-text="bulk.all_ready_count"></span>
+                            <span class="count-chip" x-text="bulk.all_ready_count"></span>
                         </button>
                         <button type="button" role="tab"
                                 :aria-selected="bulkTab === 'overdue_wip'"
                                 @click="bulkTab = 'overdue_wip'; bulkError = ''">
                             <span>2. Overdue Masih Ada WIP (&gt; <span x-text="bulk.overdue_days"></span> Hr)</span>
-                            <span class="ptab-n num" x-text="bulk.overdue_wip_lots.length"></span>
+                            <span class="count-chip"
+                                  :style="bulk.overdue_wip_lots.length > 0 ? 'background: var(--crit-bg); color: var(--crit);' : ''"
+                                  x-text="bulk.overdue_wip_lots.length"></span>
                         </button>
                     </div>
                 </div>
@@ -532,7 +548,7 @@
                                             Semua Lot ON PROGRESS · WIP = 0
                                         </div>
                                         <div class="text-[11px] text-slate-600 mt-0.5">
-                                            Menutup seluruh Lot aktif yang sudah tidak memiliki sisa WIP (termasuk yang berumur ≤ <span x-text="bulk.overdue_days"></span> hari).
+                                            Menutup seluruh Lot aktif yang sudah tidak memiliki sisa WIP (termasuk yang berdurasi ≤ <span x-text="bulk.overdue_days"></span> hari).
                                         </div>
                                     </div>
                                 </div>
@@ -628,7 +644,7 @@
                                             <div class="min-w-0 flex-1">
                                                 <div class="flex items-center gap-1.5 flex-wrap">
                                                     <span class="num font-bold text-accent" x-text="lt.lot_number"></span>
-                                                    <span class="pill pill-crit num" x-text="lt.age_days + ' Hr'"></span>
+                                                    <span class="pill pill-crit num" x-text="'Durasi ' + lt.age_days + ' Hr'"></span>
                                                     <span class="text-[11px] font-semibold text-slate-600" x-text="lt.process_name"></span>
                                                     <span class="pill pill-warn" x-show="lt.is_coil">COIL → TOP/END</span>
                                                     <span class="num text-[10.5px] text-slate-400" x-text="'· Dibuat ' + lt.created_fmt"></span>

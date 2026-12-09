@@ -6,6 +6,7 @@ use App\Models\Bom;
 use App\Models\LotTracer;
 use App\Models\Process;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 class LotTracerController extends Controller
@@ -21,7 +22,7 @@ class LotTracerController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $lotTracers = LotTracer::with(['process', 'materialItem.company', 'targetItem.company'])
+        $lotTracers = LotTracer::with(['process', 'materialItem.company', 'targetItem.company', 'finishedBy'])
             ->orderByRaw("CASE WHEN status_lot = 'ON PROGRESS' THEN 0 ELSE 1 END")
             ->orderBy('id', 'desc')
             ->get();
@@ -127,6 +128,7 @@ class LotTracerController extends Controller
                         $companionsMap[$cId] = [
                             'part_no'      => $cBom->inputItem?->part_no ?: '-',
                             'part_name'    => $cBom->inputItem->part_name,
+                            'type'         => $cBom->inputItem->type ?? 'RM',
                             'uom'          => $cBom->inputItem->uom,
                             'qty_out'      => $cOut,
                             'qty_return'   => $cRet,
@@ -157,7 +159,8 @@ class LotTracerController extends Controller
                 ($first->materialItem?->part_no ?? '') . ' ' .
                 ($first->materialItem?->part_name ?? '') . ' ' .
                 collect($companionsMap)->pluck('part_name')->implode(' ') . ' ' .
-                $rows->map(fn ($r) => ($r->targetItem?->part_no ?? '') . ' ' . ($r->targetItem?->part_name ?? ''))->implode(' ')
+                $rows->map(fn ($r) => ($r->targetItem?->part_no ?? '') . ' ' . ($r->targetItem?->part_name ?? ''))->implode(' ') . ' ' .
+                ($meta['finished_by_name'] !== '-' ? $meta['finished_by_name'] : '')
             );
 
             return [
@@ -171,6 +174,7 @@ class LotTracerController extends Controller
                 'created_date'      => $meta['created_date'],
                 'created_fmt'       => $meta['created_fmt'],
                 'finished_fmt'      => $meta['finished_fmt'],
+                'finished_by_name'  => $meta['finished_by_name'],
                 'age_days'          => $meta['age_days'],
                 'is_overdue'        => $meta['is_overdue'],
                 'wip_category'      => $meta['wip_category'],
@@ -237,9 +241,10 @@ class LotTracerController extends Controller
 
     public function finish(LotTracer $lotTracer)
     {
-        $now = now();
+        $now    = now();
+        $userId = Auth::id();
 
-        DB::transaction(function () use ($lotTracer, $now) {
+        DB::transaction(function () use ($lotTracer, $now, $userId) {
             $lockedRows = LotTracer::where('lot_number', $lotTracer->lot_number)
                 ->orderBy('id')
                 ->lockForUpdate()
@@ -249,6 +254,9 @@ class LotTracerController extends Controller
                 $row->qty_wip = 0;
                 if ($row->status_lot !== 'FINISH' || $row->finished_at === null) {
                     $row->finished_at = $now;
+                }
+                if ($row->status_lot !== 'FINISH' || $row->finished_by === null) {
+                    $row->finished_by = $userId;
                 }
                 $row->status_lot = 'FINISH';
                 $row->save();
@@ -268,9 +276,9 @@ class LotTracerController extends Controller
             'lot_numbers.*' => 'string|max:32',
         ]);
 
-        $mode          = (string) $request->input('mode');
-        $scope         = (string) $request->input('scope', 'overdue_ready');
-        $selectedLots  = collect($request->input('lot_numbers', []))
+        $mode         = (string) $request->input('mode');
+        $scope        = (string) $request->input('scope', 'overdue_ready');
+        $selectedLots = collect($request->input('lot_numbers', []))
             ->map(fn ($v) => strtoupper(trim((string) $v)))
             ->filter()
             ->unique()
@@ -282,10 +290,11 @@ class LotTracerController extends Controller
         }
 
         $now          = now();
+        $userId       = Auth::id();
         $closedLots   = [];
         $blockedCount = 0;
 
-        DB::transaction(function () use ($mode, $scope, $selectedLots, $now, &$closedLots, &$blockedCount) {
+        DB::transaction(function () use ($mode, $scope, $selectedLots, $now, $userId, &$closedLots, &$blockedCount) {
             $query = LotTracer::where('status_lot', 'ON PROGRESS')
                 ->orderBy('id')
                 ->lockForUpdate();
@@ -320,6 +329,7 @@ class LotTracerController extends Controller
                     $row->qty_wip     = 0;
                     $row->status_lot  = 'FINISH';
                     $row->finished_at = $now;
+                    $row->finished_by = $userId;
                     $row->save();
                 }
 
