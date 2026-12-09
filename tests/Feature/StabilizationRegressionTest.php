@@ -674,7 +674,7 @@ class StabilizationRegressionTest extends TestCase
         $plateRow = $items->firstWhere('id', $plate->id);
         $coilRow  = $items->firstWhere('id', $coil->id);
 
-        // Opsi 2: Multi-Input menyajikan seluruh material secara terpisah (Trigger di urutan 0) & pot_max bottleneck = 130
+        // Multi-Input menyajikan seluruh material secara terpisah (Trigger di urutan 0) & pot_max bottleneck = 130
         $this->assertEquals(130.0, (float) $stayRow['pot_max']);
         $this->assertCount(2, $stayRow['materials_detail']);
         $this->assertTrue((bool) $stayRow['materials_detail'][0]['is_trigger']);
@@ -692,7 +692,7 @@ class StabilizationRegressionTest extends TestCase
         $this->assertEquals(120.0, (float) $brkRow['pot_max']);
         $this->assertEquals(120.0, (float) $plateRow['pot_max']);
 
-        // Opsi 3: Filter RM_KOMP hanya mengembalikan RM & KOMPONEN dan endpoint export berfungsi normal
+        // Filter RM_KOMP hanya mengembalikan RM & KOMPONEN dan endpoint export berfungsi normal
         $rmKomp = $svc->applyFilters($items, ['group' => 'RM_KOMP']);
         $this->assertCount(3, $rmKomp);
         $this->assertTrue($rmKomp->every(fn ($r) => in_array($r['type'], ['RM', 'KOMPONEN'], true)));
@@ -703,5 +703,33 @@ class StabilizationRegressionTest extends TestCase
             'source'        => 'dashboard_detail_stock',
             'snapshot_mode' => 'now',
         ]))->assertOk();
+    }
+
+    public function test_dashboard_tidak_memakai_simbol_karakter_dekoratif(): void
+    {
+        $blade = file_get_contents(resource_path('views/dashboard.blade.php')) ?: '';
+
+        foreach (['→', '←', '›', '»', '•', '·', '✓', '✗', '▲', '▼'] as $glyph) {
+            $this->assertStringNotContainsString(
+                $glyph,
+                $blade,
+                "dashboard.blade.php memakai simbol karakter '{$glyph}'. Pakai ikon SVG, garis pemisah, atau jarak."
+            );
+        }
+    }
+
+    public function test_detail_stock_memakai_badge_persegi(): void
+    {
+        $blade = file_get_contents(resource_path('views/dashboard.blade.php')) ?: '';
+        $start = strpos($blade, 'dashboardStockVerticalChart(');
+        $end   = strpos($blade, '{{-- TAB 3: DELAY DELIVERY');
+
+        $this->assertNotFalse($start, 'Penanda awal panel Detail Stock tidak ditemukan.');
+        $this->assertNotFalse($end, 'Penanda akhir panel Detail Stock tidak ditemukan.');
+
+        $panel = substr($blade, $start, $end - $start);
+
+        $this->assertStringNotContainsString('class="pill', $panel, 'Panel Detail Stock harus memakai .bdg, bukan .pill.');
+        $this->assertStringContainsString('bdg', $panel);
     }
 }

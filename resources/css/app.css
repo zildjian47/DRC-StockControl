@@ -477,7 +477,7 @@
     margin-top: 0 !important;
   }
 
-  /* Indikator Kotak Counter (Opsi A: Flat Tint, Rata Tengah Vertikal Presisi) */
+  /* Indikator Kotak Counter (Flat Tint, Rata Tengah Vertikal Presisi) */
   .count-chip {
     box-sizing: border-box;
     display: inline-flex;
@@ -485,7 +485,7 @@
     justify-content: center;
     gap: 4px;
     height: 20px;
-    padding: 1px 7px 0;
+    padding: 0 7px;
     border-radius: var(--pill);
     background: var(--info-bg);
     color: var(--info);
@@ -537,19 +537,18 @@
     stroke-width: 1.85;
   }
 
-  .btn > span:not(.count-chip):not(.pill) {
+  .btn > span:not(.count-chip):not(.pill):not(.bdg) {
     display: inline-flex;
     align-items: center;
     line-height: 1;
     padding-top: 1px;
   }
 
-  /* Samakan persis tinggi (20px) & kompensasi optis (padding-top: 1px) dengan .count-chip pada header tabel */
   .btn > .count-chip {
     height: 20px;
     min-height: 20px;
     min-width: 20px;
-    padding: 1px 6px 0;
+    padding: 0 6px;
     margin-left: 1px;
     line-height: 1;
   }
@@ -745,14 +744,14 @@
     flex: 0 0 13px;
   }
 
-  /* ===== Tipe Item (Opsi A: Flat Tint, Seragam dengan .pill & .count-chip) ===== */
+  /* ===== Tipe Item (Flat Tint, Simetris Tengah Vertikal) ===== */
   .ty {
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     height: 20px;
-    padding: 1px 7px 0;
+    padding: 0 7px;
     border-radius: var(--pill);
     border: 0;
     font-size: 10.5px;
@@ -769,7 +768,7 @@
   .ty-TRANSIT  { background: var(--t-tr-bg); color: var(--t-tr); }
   .ty-FGK      { background: var(--t-fk-bg); color: var(--t-fk); }
 
-  /* ===== Dialog Dua Panel (Opsi D, Panel Kiri Abu, Bebas Scroll Kanan-Kiri) ===== */
+  /* ===== Dialog Dua Panel (Panel Kiri Abu, Bebas Scroll Kanan-Kiri) ===== */
   .dlg {
     display: flex;
     flex-direction: column;
@@ -934,7 +933,7 @@
     cursor: not-allowed;
   }
 
-  /* ===== Dialog Hapus / Proses / Perusahaan (Bagian C Prompt v3) ===== */
+  /* ===== Dialog Hapus / Proses / Perusahaan ===== */
   .sumc {
     display: grid;
     gap: 4px;
@@ -1624,14 +1623,14 @@
     font-size: 12.5px;
   }
 
-  /* Indikator Status & Peran (Opsi A: Flat Tint, Rata Tengah Vertikal Presisi) */
+  /* Indikator Status & Peran (Flat Tint, Simetris Tengah Vertikal) */
   .pill {
     box-sizing: border-box;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     height: 20px;
-    padding: 1px 7px 0;
+    padding: 0 7px;
     border-radius: var(--pill);
     border: 0;
     font-size: 10.5px;
@@ -1919,5 +1918,81 @@
     color: var(--crit);
     font-size: 10.5px;
     font-weight: 600;
+  }
+
+  /* ===== Badge persegi: identitas dan status di Detail Stock (simetris tengah vertikal) ===== */
+  .bdg {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: var(--pill);
+    border: 0;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .bdg-neu  { background: var(--sunk);    color: var(--ink2); border: 1px solid var(--line); }
+  .bdg-info { background: var(--info-bg); color: var(--info); }
+  .bdg-good { background: var(--good-bg); color: var(--good); }
+  .bdg-warn { background: var(--warn-bg); color: var(--warn); }
+  .bdg-crit { background: var(--crit-bg); color: var(--crit); }
+
+  .bdg-sm {
+    height: 18px;
+    padding: 0 6px;
+    font-size: 10px;
+  }
+
+  /* ===== Detail Stock: kotak warna, garis legenda, angka, garis target ===== */
+  .dsw {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    flex: none;
+  }
+
+  .dsw-mat   { background: #CBD5E1; border: 1px solid #94A3B8; }
+  .dsw-short { background: #FECDD3; border: 1px solid #E11D48; }
+  .dsw-crit  { background: #E11D48; }
+  .dsw-wip   { background: #F59E0B; }
+  .dsw-fg    { background: #0B5CAD; }
+  .dsw-tgt   { width: 28px; height: 0; border-radius: 0; border-top: 1.8px dashed #0F1E33; }
+
+  .dvl {
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    text-shadow: -1.5px 0 #fff, 1.5px 0 #fff, 0 -1.5px #fff, 0 1.5px #fff;
+  }
+
+  .dbk {
+    display: inline-block;
+    text-align: center;
+    font-size: 10px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--mut);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dtg {
+    position: absolute;
+    left: -5px;
+    right: -5px;
+    border-top: 1.6px dashed #0F1E33;
+    z-index: 10;
+    pointer-events: none;
   }
 }
