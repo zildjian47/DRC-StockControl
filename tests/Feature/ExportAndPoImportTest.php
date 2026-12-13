@@ -472,6 +472,7 @@ class ExportAndPoImportTest extends TestCase
         $adjSheet = $this->readSpreadsheetFromStreamedResponse($adjXlsx)->getActiveSheet();
         $this->assertSame('LOSS', (string) $adjSheet->getCell('D6')->getValue());
         $this->assertEquals(-5.0, (float) $adjSheet->getCell('J6')->getValue());
+        $this->assertSame('-', (string) $adjSheet->getCell('L6')->getValue());
         $this->assertSame('TOTAL', (string) $adjSheet->getCell('B7')->getValue());
 
         $adjPdf = $this->get(route('exports.stock_adjustments', ['format' => 'pdf']))->assertOk();
@@ -622,5 +623,113 @@ class ExportAndPoImportTest extends TestCase
             ->assertNotFound()
             ->assertSee('Halaman Tidak Ditemukan')
             ->assertSee('Kembali ke Dashboard');
+    }
+
+    public function test_07_akurasi_sto_filter_persentase_pengurutan_dan_export_excel_pdf(): void
+    {
+        // 1. Uji rumus akurasi terpusat (plus, minus, cocok 0, deviasi >100%, sistem 0, dan non-STO)
+        $this->assertEquals(100.0, StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 100, 100));
+        $this->assertEquals(90.0,  StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 100, 90));
+        $this->assertEquals(90.0,  StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 100, 110));
+        $this->assertEquals(0.0,   StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 100, 250));
+        $this->assertEquals(100.0, StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 0, 0));
+        $this->assertEquals(0.0,   StockAdjustment::calculateAccuracyPct('STOCK OPNAME', 0, 15));
+        $this->assertNull(StockAdjustment::calculateAccuracyPct('LOSS', 100, 90));
+        $this->assertNull(StockAdjustment::calculateAccuracyPct('SURPLUS', 100, 110));
+
+        $m = $this->seedMasterFixture();
+        $this->actingAs($this->ppic);
+
+        // Seed 3 data STOCK OPNAME (100%, 90% plus, 70% minus) + 1 data LOSS (non-STO -> '-')
+        StockAdjustment::create([
+            'date_time'       => '2026-12-10 08:00:00',
+            'item_id'         => $m['fg1']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 100,
+            'qty_actual'      => 100,
+            'qty_diff'        => 0,
+            'notes'           => 'STO cocok penuh',
+        ]);
+        StockAdjustment::create([
+            'date_time'       => '2026-12-10 08:10:00',
+            'item_id'         => $m['fg2']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 100,
+            'qty_actual'      => 110,
+            'qty_diff'        => 10,
+            'notes'           => 'STO lebih 10',
+        ]);
+        StockAdjustment::create([
+            'date_time'       => '2026-12-10 08:20:00',
+            'item_id'         => $m['transit']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 100,
+            'qty_actual'      => 70,
+            'qty_diff'        => -30,
+            'notes'           => 'STO kurang 30',
+        ]);
+        StockAdjustment::create([
+            'date_time'       => '2026-12-10 08:30:00',
+            'item_id'         => $m['kmp']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'LOSS',
+            'qty_system'      => 50,
+            'qty_actual'      => 40,
+            'qty_diff'        => -10,
+            'notes'           => 'Barang rusak',
+        ]);
+
+        // 2. Halaman desktop & scanner render normal dengan kolom/label Akurasi
+        $this->get(route('stock_adjustments.index'))
+            ->assertOk()
+            ->assertSee('Akurasi')
+            ->assertSee('Urut: Akurasi Terendah');
+
+        $this->get(route('stock_adjustments.index', ['mode' => 'scanner']))
+            ->assertOk()
+            ->assertSee('Akurasi STO');
+
+        // 3. Export Excel dengan filter accuracy_below=95 & sort=accuracy_asc -> hanya 70% lalu 90%, Rata STO = 80%
+        $respAsc = $this->get(route('exports.stock_adjustments', [
+            'accuracy_below' => '95',
+            'sort'           => 'accuracy_asc',
+        ]))->assertOk();
+
+        $sheetAsc = $this->readSpreadsheetFromStreamedResponse($respAsc)->getActiveSheet();
+        $this->assertSame('TRN-BOLT-01', (string) $sheetAsc->getCell('E6')->getValue());
+        $this->assertEquals(70.0, (float) $sheetAsc->getCell('L6')->getValue());
+        $this->assertSame('FG-BRK-02', (string) $sheetAsc->getCell('E7')->getValue());
+        $this->assertEquals(90.0, (float) $sheetAsc->getCell('L7')->getValue());
+        $this->assertSame('TOTAL', (string) $sheetAsc->getCell('B8')->getValue());
+        $this->assertSame('Rata STO:', (string) $sheetAsc->getCell('K8')->getValue());
+        $this->assertEquals(80.0, (float) $sheetAsc->getCell('L8')->getValue());
+
+        // 4. Export Excel dengan sort=accuracy_desc (tanpa filter) -> 100%, 90%, 70%, lalu LOSS ('-') di paling bawah
+        $respDesc = $this->get(route('exports.stock_adjustments', [
+            'sort' => 'accuracy_desc',
+        ]))->assertOk();
+
+        $sheetDesc = $this->readSpreadsheetFromStreamedResponse($respDesc)->getActiveSheet();
+        $this->assertSame('FG-BRK-01', (string) $sheetDesc->getCell('E6')->getValue());
+        $this->assertEquals(100.0, (float) $sheetDesc->getCell('L6')->getValue());
+        $this->assertSame('FG-BRK-02', (string) $sheetDesc->getCell('E7')->getValue());
+        $this->assertSame('TRN-BOLT-01', (string) $sheetDesc->getCell('E8')->getValue());
+        $this->assertSame('LOSS', (string) $sheetDesc->getCell('D9')->getValue());
+        $this->assertSame('-', (string) $sheetDesc->getCell('L9')->getValue());
+        $this->assertSame('TOTAL', (string) $sheetDesc->getCell('B10')->getValue());
+        $this->assertEquals(86.67, (float) $sheetDesc->getCell('L10')->getValue());
+
+        // 5. Export PDF Berita Acara dengan filter & pengurutan akurasi
+        $respPdf = $this->get(route('exports.stock_adjustments', [
+            'format'         => 'pdf',
+            'accuracy_below' => '95',
+            'sort'           => 'accuracy_asc',
+        ]))->assertOk();
+
+        $this->assertStringContainsString('application/pdf', (string) $respPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $respPdf->getContent());
     }
 }

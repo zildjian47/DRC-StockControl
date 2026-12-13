@@ -14,6 +14,7 @@ use App\Models\Process;
 use App\Models\Production;
 use App\Models\ProductionNg;
 use App\Models\ReturnToSupplier;
+use App\Models\StockAdjustment;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -606,7 +607,7 @@ class IndustrialScenarioTest extends TestCase
         $this->assertEquals(40.0, $this->stockOf($it['coil']));
         $this->assertEquals(12.0, (float) $rtsRow->fresh()->qty_original);
 
-        // STOCK ADJUSTMENT (khusus PPIC) + Konkurensi Delivery (STAFF_FG)
+        // STOCK ADJUSTMENT (khusus PPIC) + Pengaman Lapis 1 & Konkurensi Delivery (STAFF_FG)
         $this->post(route('stock_adjustments.store'), ['item_id' => $it['transit']->id, 'adjustment_type' => 'LOSS', 'input_mode' => 'actual', 'qty_actual' => '110'])->assertSessionHas('error');
         $this->post(route('stock_adjustments.store'), ['item_id' => $it['transit']->id, 'adjustment_type' => 'LOSS', 'input_mode' => 'actual', 'qty_actual' => '95', 'notes' => 'Hilang rak'])->assertSessionHas('success');
         $this->assertEquals(95.0, $this->stockOf($it['transit']));
@@ -617,16 +618,45 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('stock_adjustments.store'), ['item_id' => $it['transit']->id, 'adjustment_type' => 'REPAIR',  'input_mode' => 'diff', 'qty_diff' => '+5'])->assertSessionHas('success');
         $this->assertEquals(115.0, $this->stockOf($it['transit']));
 
-        $this->post(route('stock_adjustments.store'), ['item_id' => $it['transit']->id, 'adjustment_type' => 'STOCK OPNAME', 'input_mode' => 'actual', 'qty_actual' => '115'])->assertSessionHas('error');
-        $this->post(route('stock_adjustments.store'), ['item_id' => $it['transit']->id, 'adjustment_type' => 'STOCK OPNAME', 'input_mode' => 'actual', 'qty_actual' => '112'])->assertSessionHas('success');
+        // Khusus STOCK OPNAME, selisih 0 diizinkan tersimpan sebagai catatan cocok (akurasi 100%)
+        $this->post(route('stock_adjustments.store'), [
+            'item_id'             => $it['transit']->id,
+            'adjustment_type'     => 'STOCK OPNAME',
+            'input_mode'          => 'actual',
+            'qty_actual'          => '115',
+            'expected_qty_system' => '115',
+        ])->assertSessionHas('success');
+        $this->assertEquals(115.0, $this->stockOf($it['transit']));
+        $stoMatch = StockAdjustment::orderByDesc('id')->firstOrFail();
+        $this->assertEquals(0.0, (float) $stoMatch->qty_diff);
+        $this->assertEquals(100.0, (float) $stoMatch->accuracy_pct);
+
+        $this->post(route('stock_adjustments.store'), [
+            'item_id'             => $it['transit']->id,
+            'adjustment_type'     => 'STOCK OPNAME',
+            'input_mode'          => 'actual',
+            'qty_actual'          => '112',
+            'expected_qty_system' => '115',
+        ])->assertSessionHas('success');
         $this->assertEquals(112.0, $this->stockOf($it['transit']));
 
-        // Konkurensi: STAFF_FG Delivery -12 (stok jadi 100), PPIC kirim input_mode=diff -5
+        // Konkurensi: STAFF_FG Delivery -12 (stok jadi 100)
         $this->actingAs($this->staffFg);
         $this->post(route('deliveries.store'), ['item_id' => $it['transit']->id, 'qty' => '12'])->assertSessionHas('success');
         $this->assertEquals(100.0, $this->stockOf($it['transit']));
 
+        // Pengaman Lapis 1: PPIC kirim expected_qty_system lama (112) padahal stok sudah 100 -> ditolak
         $this->actingAs($this->ppic);
+        $this->post(route('stock_adjustments.store'), [
+            'item_id'             => $it['transit']->id,
+            'adjustment_type'     => 'STOCK OPNAME',
+            'input_mode'          => 'actual',
+            'qty_actual'          => '110',
+            'expected_qty_system' => '112',
+        ])->assertSessionHas('error');
+        $this->assertEquals(100.0, $this->stockOf($it['transit']));
+
+        // Tanpa expected_qty_system, input_mode=diff -5 tetap memotong dari saldo terbaru (100 - 5 = 95)
         $this->post(route('stock_adjustments.store'), [
             'item_id'         => $it['transit']->id,
             'adjustment_type' => 'LOSS',

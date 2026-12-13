@@ -141,17 +141,20 @@ class StockAdjustmentController extends Controller
                 ->map(function ($s) {
                     $dt = Carbon::parse($s->date_time);
                     return [
-                        'id'         => $s->id,
-                        'date'       => $dt->format('Y-m-d'),
-                        'time'       => $dt->format('H:i'),
-                        'date_fmt'   => $dt->format('d M Y, H:i'),
-                        'part_no'    => $s->item?->part_no ?: '-',
-                        'part_name'  => $s->item?->part_name ?? '-',
-                        'uom'        => $s->item?->uom ?? '',
-                        'adj_type'   => $s->adjustment_type,
-                        'qty_actual' => (float) $s->qty_actual,
-                        'qty_diff'   => (float) $s->qty_diff,
-                        'user_name'  => $s->user?->name ?? 'PPIC',
+                        'id'             => $s->id,
+                        'date'           => $dt->format('Y-m-d'),
+                        'time'           => $dt->format('H:i'),
+                        'date_fmt'       => $dt->format('d M Y, H:i'),
+                        'part_no'        => $s->item?->part_no ?: '-',
+                        'part_name'      => $s->item?->part_name ?? '-',
+                        'uom'            => $s->item?->uom ?? '',
+                        'adj_type'       => $s->adjustment_type,
+                        'qty_system'     => (float) $s->qty_system,
+                        'qty_actual'     => (float) $s->qty_actual,
+                        'qty_diff'       => (float) $s->qty_diff,
+                        'accuracy_pct'   => $s->accuracy_pct,
+                        'accuracy_label' => $s->accuracy_label,
+                        'user_name'      => $s->user?->name ?? 'PPIC',
                     ];
                 })->values();
 
@@ -254,12 +257,13 @@ class StockAdjustmentController extends Controller
         }
 
         $request->validate([
-            'item_id'         => ['required', 'integer', Rule::exists('items', 'id')->whereNull('deleted_at')],
-            'adjustment_type' => 'required|in:LOSS,SURPLUS,STOCK OPNAME,FOUND,REPAIR',
-            'qty_actual'      => 'nullable|string',
-            'qty_diff'        => 'nullable|string',
-            'input_mode'      => 'nullable|in:actual,diff',
-            'notes'           => 'nullable|string|max:500',
+            'item_id'             => ['required', 'integer', Rule::exists('items', 'id')->whereNull('deleted_at')],
+            'adjustment_type'     => 'required|in:LOSS,SURPLUS,STOCK OPNAME,FOUND,REPAIR',
+            'qty_actual'          => 'nullable|string',
+            'qty_diff'            => 'nullable|string',
+            'expected_qty_system' => 'nullable|numeric|min:0|max:' . Item::MAX_QTY,
+            'input_mode'          => 'nullable|in:actual,diff',
+            'notes'               => 'nullable|string|max:500',
         ], [
             'item_id.exists' => 'Item tidak ditemukan atau sudah dinonaktifkan.',
         ]);
@@ -267,19 +271,29 @@ class StockAdjustmentController extends Controller
         $item         = Item::findOrFail($request->item_id);
         $parsedActual = $request->filled('qty_actual') ? self::parseSignedCalculatorValue($request->qty_actual) : null;
         $parsedDiff   = $request->filled('qty_diff') ? self::parseSignedCalculatorValue($request->qty_diff) : null;
+        $expectedSys  = $request->filled('expected_qty_system') ? round((float) $request->input('expected_qty_system'), 2) : null;
         $inputMode    = $request->input('input_mode', 'actual');
         $type         = $request->adjustment_type;
         $qtyDiff      = 0.0;
+        $accuracyPct  = null;
 
         try {
-            DB::transaction(function () use ($item, $parsedActual, $parsedDiff, $inputMode, $type, $request, &$qtyDiff) {
+            DB::transaction(function () use ($item, $parsedActual, $parsedDiff, $expectedSys, $inputMode, $type, $request, &$qtyDiff, &$accuracyPct) {
                 InventoryStock::firstOrCreate(
                     ['item_id' => $item->id],
                     ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
                 );
                 $stock = InventoryStock::where('item_id', $item->id)->lockForUpdate()->first();
 
-                $qtySystem = (float) $stock->current_stock;
+                $qtySystem = round((float) $stock->current_stock, 2);
+
+                // Pengaman Lapis 1: tolak penimpaan jika saldo berubah karena ada transaksi masuk di tengah proses
+                if ($expectedSys !== null && abs($qtySystem - $expectedSys) >= 0.01) {
+                    throw new \RuntimeException(
+                        "Saldo sistem {$item->part_name} sudah berubah dari " . floatval($expectedSys)
+                        . ' menjadi ' . floatval($qtySystem) . " {$item->uom} karena ada transaksi lain yang masuk. Muat ulang / scan ulang item sebelum menyimpan."
+                    );
+                }
 
                 if ($inputMode === 'diff' && $parsedDiff !== null) {
                     $qtyDiff   = $parsedDiff;
@@ -309,9 +323,12 @@ class StockAdjustmentController extends Controller
                     throw new \RuntimeException("Kategori {$type}: Qty Actual harus lebih besar dari Qty System (" . floatval($qtySystem) . ').');
                 }
 
-                if ($type === 'STOCK OPNAME' && abs($qtyDiff) < 0.0001) {
-                    throw new \RuntimeException('Tidak ada perubahan stok (selisih 0).');
+                // Khusus STOCK OPNAME, selisih 0 diizinkan tersimpan sebagai catatan cocok (akurasi 100%)
+                if (abs($qtyDiff) < 0.0001) {
+                    $qtyDiff = 0.0;
                 }
+
+                $accuracyPct = StockAdjustment::calculateAccuracyPct($type, $qtySystem, $qtyActual);
 
                 StockAdjustment::create([
                     'date_time'       => now(),
@@ -332,8 +349,9 @@ class StockAdjustmentController extends Controller
             return back()->withInput()->with('error', $e->getMessage());
         }
 
-        $sign = $qtyDiff > 0 ? '+' : '';
-        $msg  = "Adjustment {$item->part_name} ({$sign}" . floatval($qtyDiff) . " {$item->uom}) tersimpan.";
+        $sign   = $qtyDiff > 0 ? '+' : '';
+        $accTxt = $accuracyPct !== null ? (' · Akurasi STO: ' . StockAdjustment::formatAccuracyPct($accuracyPct)) : '';
+        $msg    = "Adjustment {$item->part_name} ({$sign}" . floatval($qtyDiff) . " {$item->uom}{$accTxt}) tersimpan.";
 
         if ($request->input('mode') === 'scanner') {
             return redirect()->route('stock_adjustments.index', ['mode' => 'scanner'])->with('success', $msg);

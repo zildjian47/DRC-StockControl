@@ -102,6 +102,7 @@
                         <input type="hidden" name="mode" value="scanner">
                         <input type="hidden" name="item_id" :value="selectedItem?.id">
                         <input type="hidden" name="input_mode" :value="inputMode">
+                        <input type="hidden" name="expected_qty_system" :value="qtySystem">
 
                         <div>
                             <span class="lbl">Kategori Adjustment</span>
@@ -159,6 +160,10 @@
                                    :class="resultDiff > 0 ? 'text-emerald-700' : (resultDiff < 0 ? 'text-rose-700' : 'text-slate-800')"
                                    x-text="qtySystem + ' → ' + resultActual + ' ' + (selectedItem?.uom || '') + ' (' + (resultDiff > 0 ? '+' : '') + resultDiff + ')'"></b>
                             </div>
+                            <div x-show="adjType === 'STOCK OPNAME'">
+                                <span>Akurasi STO</span>
+                                <b class="num text-slate-900" x-text="previewAccuracyLabel"></b>
+                            </div>
                         </div>
 
                         <div>
@@ -208,9 +213,12 @@
                         </div>
                         <div class="text-right num whitespace-nowrap flex-none">
                             <div class="text-sm font-bold"
-                                 :class="s.qty_diff >= 0 ? 'text-emerald-700' : 'text-rose-700'"
+                                 :class="s.qty_diff > 0 ? 'text-emerald-700' : (s.qty_diff < 0 ? 'text-rose-700' : 'text-slate-700')"
                                  x-text="(s.qty_diff > 0 ? '+' : '') + s.qty_diff + ' ' + s.uom"></div>
                             <div class="text-[11px] text-slate-500" x-text="'Actual: ' + s.qty_actual"></div>
+                            <div class="text-[11px] font-semibold text-slate-700"
+                                 x-show="s.accuracy_pct !== null && s.accuracy_pct !== undefined"
+                                 x-text="'Akurasi: ' + s.accuracy_label"></div>
                         </div>
                     </div>
                 </template>
@@ -342,6 +350,22 @@
                 evalCalc(raw) {
                     return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
+                calcAccuracyPct(type, sys, act) {
+                    if (String(type || '').toUpperCase().trim() !== 'STOCK OPNAME') return null;
+                    const s = Math.round((Number(sys) || 0) * 100) / 100;
+                    const a = Math.round((Number(act) || 0) * 100) / 100;
+                    if (Math.abs(s) < 0.0001) {
+                        return Math.abs(a) < 0.0001 ? 100 : 0;
+                    }
+                    const diff = Math.abs(a - s);
+                    const acc = Math.max(0, (1 - (diff / Math.abs(s))) * 100);
+                    return Math.round(acc * 100) / 100;
+                },
+                fmtAccuracyPct(pct) {
+                    if (pct === null || pct === undefined || isNaN(pct)) return '-';
+                    const rounded = Math.round(Number(pct) * 100) / 100;
+                    return String(rounded) + '%';
+                },
                 get resultActual() {
                     const a = this.evalCalc(this.rawActual);
                     return a === null ? this.qtySystem : a;
@@ -349,6 +373,11 @@
                 get resultDiff() {
                     const d = this.evalCalc(this.rawDiff);
                     return d === null ? 0 : d;
+                },
+                get previewAccuracyLabel() {
+                    if (!this.selectedItem) return '-';
+                    const acc = this.calcAccuracyPct(this.adjType, this.qtySystem, this.resultActual);
+                    return this.fmtAccuracyPct(acc);
                 },
                 onInputActual() {
                     this.inputMode = 'actual';
@@ -424,10 +453,6 @@
                         this.notifyError(`Kategori ${this.adjType}: Qty Actual harus lebih besar dari Qty System (${this.qtySystem}).`);
                         return;
                     }
-                    if (this.adjType === 'STOCK OPNAME' && Math.abs(qtyDiff) < 0.0001) {
-                        this.notifyError('Tidak ada perubahan stok (selisih 0).');
-                        return;
-                    }
 
                     this.isSubmitting = true;
                     formEl.submit();
@@ -437,7 +462,7 @@
                         if (this.histDate && s.date !== this.histDate) return false;
                         if (this.histSearch) {
                             const q = this.histSearch.toLowerCase();
-                            const hay = `${s.part_no} ${s.part_name} ${s.adj_type} ${s.qty_diff} ${s.qty_actual} ${s.user_name}`.toLowerCase();
+                            const hay = `${s.part_no} ${s.part_name} ${s.adj_type} ${s.qty_diff} ${s.qty_actual} ${s.accuracy_label || ''} ${s.user_name}`.toLowerCase();
                             if (!hay.includes(q)) return false;
                         }
                         return true;

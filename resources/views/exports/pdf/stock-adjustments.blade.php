@@ -26,6 +26,9 @@
                 <div><strong>Dicetak:</strong> {{ $exportedAt }}</div>
                 <div><strong>Oleh:</strong> {{ $exportedBy }}</div>
                 <div><strong>Jumlah Transaksi:</strong> {{ $records->count() }} data</div>
+                @if(($stoCount ?? 0) > 0)
+                    <div><strong>Rata-rata Akurasi STO:</strong> {{ $avgStoAccuracyLabel ?? '-' }} ({{ $stoCount }} data STO)</div>
+                @endif
             </td>
         </tr>
     </table>
@@ -73,14 +76,15 @@
         <thead>
             <tr>
                 <th class="text-center" style="width:3%;">No</th>
-                <th class="text-center" style="width:11%;">Tanggal &amp; Jam</th>
-                <th class="text-center" style="width:11%;">Kategori</th>
-                <th style="width:12%;">Part No</th>
-                <th style="width:19%;">Part Name</th>
-                <th class="text-right" style="width:8%;">Sistem</th>
-                <th class="text-right" style="width:8%;">Aktual</th>
-                <th class="text-right" style="width:8%;">Selisih</th>
+                <th class="text-center" style="width:10%;">Tanggal &amp; Jam</th>
+                <th class="text-center" style="width:10%;">Kategori</th>
+                <th style="width:11%;">Part No</th>
+                <th style="width:18%;">Part Name</th>
+                <th class="text-right" style="width:7%;">Sistem</th>
+                <th class="text-right" style="width:7%;">Aktual</th>
+                <th class="text-right" style="width:7%;">Selisih</th>
                 <th class="text-center" style="width:5%;">UOM</th>
+                <th class="text-right" style="width:7%;">Akurasi</th>
                 <th style="width:15%;">Catatan &amp; Petugas</th>
             </tr>
         </thead>
@@ -89,10 +93,10 @@
                 @php
                     $diff = (float) $r->qty_diff;
                     $catCls = match ($r->adjustment_type) {
-                        'LOSS'         => 'b-crit',
+                        'LOSS'                       => 'b-crit',
                         'SURPLUS', 'FOUND', 'REPAIR' => 'b-good',
-                        'STOCK OPNAME' => 'b-info',
-                        default        => 'b-neu',
+                        'STOCK OPNAME'               => 'b-info',
+                        default                      => 'b-neu',
                     };
                 @endphp
                 <tr>
@@ -103,10 +107,13 @@
                     <td>{{ $r->item?->part_name ?? '-' }}</td>
                     <td class="text-right num">{{ $fmtNum($r->qty_system) }}</td>
                     <td class="text-right num bold">{{ $fmtNum($r->qty_actual) }}</td>
-                    <td class="text-right num bold" style="color: {{ $diff >= 0 ? '#166534' : '#991B1B' }};">
+                    <td class="text-right num bold" style="color: {{ $diff > 0 ? '#166534' : ($diff < 0 ? '#991B1B' : '#334155') }};">
                         {{ $diff > 0 ? '+' : '' }}{{ $fmtNum($diff) }}
                     </td>
                     <td class="text-center">{{ $r->item?->uom ?? '-' }}</td>
+                    <td class="text-right num {{ $r->accuracy_pct !== null ? 'bold' : 'muted' }}">
+                        {{ $r->accuracy_label }}
+                    </td>
                     <td>
                         <div>{{ $r->notes ?: '-' }}</div>
                         <div class="muted" style="font-size:7pt;">PPIC: {{ $r->user?->name ?? '-' }}</div>
@@ -114,7 +121,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="10" class="text-center muted" style="padding:14px;">
+                    <td colspan="11" class="text-center muted" style="padding:14px;">
                         Tidak ada data penyesuaian stok untuk filter yang dipilih.
                     </td>
                 </tr>

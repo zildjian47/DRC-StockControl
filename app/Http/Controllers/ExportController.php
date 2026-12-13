@@ -917,13 +917,15 @@ class ExportController extends Controller
     }
 
     /**
-     * 9. Export Stock Adjustment — .xlsx & .pdf (Berita Acara Penyesuaian Stok)
+     * 9. Export Stock Adjustment — .xlsx & .pdf (Berita Acara Penyesuaian Stok + Akurasi STO)
      */
     public function stockAdjustments(Request $request)
     {
         $format = strtolower((string) $request->query('format', 'xlsx'));
 
-        $query = StockAdjustment::with(['item.company', 'user'])->orderByDesc('date_time');
+        $query = StockAdjustment::with(['item.company', 'user'])
+            ->orderByDesc('date_time')
+            ->orderByDesc('id');
         $this->applySqlDateRange($query, 'date_time', $request);
 
         if ($request->filled('adjustment_type')) {
@@ -933,10 +935,66 @@ class ExportController extends Controller
         $records = $this->applyTimeRangeFilter($query->get(), 'date_time', $request);
         $records = $this->applySimpleItemTxFilters($records, $request, false, true);
 
+        // Filter Akurasi STO < X% (hanya menyertakan kategori STOCK OPNAME di bawah persentase X)
+        $accBelowRaw = trim((string) $request->query('accuracy_below', ''));
+        $accBelow    = null;
+        if ($accBelowRaw !== '' && is_numeric($accBelowRaw)) {
+            $parsed = round((float) $accBelowRaw, 2);
+            if ($parsed >= 0 && $parsed <= 100) {
+                $accBelow = $parsed;
+                $records  = $records->filter(
+                    fn ($r) => $r->accuracy_pct !== null && $r->accuracy_pct < $accBelow
+                )->values();
+            }
+        }
+
+        // Pengurutan: terbaru (default), akurasi terendah, atau akurasi tertinggi (baris non-STO ditaruh di bawah)
+        $sort = trim((string) $request->query('sort', 'latest'));
+        if (!in_array($sort, ['latest', 'accuracy_asc', 'accuracy_desc'], true)) {
+            $sort = 'latest';
+        }
+
+        if ($sort === 'accuracy_asc' || $sort === 'accuracy_desc') {
+            $records = $records->sort(function ($a, $b) use ($sort) {
+                $accA = $a->accuracy_pct;
+                $accB = $b->accuracy_pct;
+
+                if ($accA === null && $accB === null) {
+                    return $b->id <=> $a->id;
+                }
+                if ($accA === null) {
+                    return 1;
+                }
+                if ($accB === null) {
+                    return -1;
+                }
+
+                $cmp = $sort === 'accuracy_asc'
+                    ? ($accA <=> $accB)
+                    : ($accB <=> $accA);
+
+                return $cmp !== 0 ? $cmp : ($b->id <=> $a->id);
+            })->values();
+        }
+
+        $stoRecords          = $records->filter(fn ($r) => $r->accuracy_pct !== null);
+        $stoCount            = $stoRecords->count();
+        $avgStoAccuracy      = $stoCount > 0 ? round((float) $stoRecords->avg('accuracy_pct'), 2) : null;
+        $avgStoAccuracyLabel = StockAdjustment::formatAccuracyPct($avgStoAccuracy);
+
         $filterParts = [];
         if ($request->filled('adjustment_type')) {
             $filterParts[] = 'Kategori: ' . $request->query('adjustment_type');
         }
+        if ($accBelow !== null) {
+            $filterParts[] = 'Akurasi STO < ' . rtrim(rtrim(number_format($accBelow, 2, '.', ''), '0'), '.') . '%';
+        }
+        if ($sort === 'accuracy_asc') {
+            $filterParts[] = 'Urutan: Akurasi Terendah';
+        } elseif ($sort === 'accuracy_desc') {
+            $filterParts[] = 'Urutan: Akurasi Tertinggi';
+        }
+
         $filterSummary = $this->buildTxFilterSummary($request, $filterParts);
         $stamp         = Carbon::now()->format('d-m-Y_Hi');
         $sourceLabel   = 'Stock Adjustment';
@@ -951,14 +1009,17 @@ class ExportController extends Controller
             return $this->pdf->renderView(
                 'exports.pdf.stock-adjustments',
                 [
-                    'title'         => 'Berita Acara Penyesuaian Stock (Stock Adjustment)',
-                    'sourceLabel'   => $sourceLabel,
-                    'filterSummary' => $filterSummary,
-                    'records'       => $records,
-                    'byType'        => $byType,
-                    'netDiffTotal'  => round((float) $records->sum('qty_diff'), 2),
-                    'exportedAt'    => Carbon::now()->format('d M Y, H:i') . ' WIB',
-                    'exportedBy'    => $request->user()?->name ?? 'PPIC',
+                    'title'               => 'Berita Acara Penyesuaian Stock (Stock Adjustment)',
+                    'sourceLabel'         => $sourceLabel,
+                    'filterSummary'       => $filterSummary,
+                    'records'             => $records,
+                    'byType'              => $byType,
+                    'netDiffTotal'        => round((float) $records->sum('qty_diff'), 2),
+                    'stoCount'            => $stoCount,
+                    'avgStoAccuracy'      => $avgStoAccuracy,
+                    'avgStoAccuracyLabel' => $avgStoAccuracyLabel,
+                    'exportedAt'          => Carbon::now()->format('d M Y, H:i') . ' WIB',
+                    'exportedBy'          => $request->user()?->name ?? 'PPIC',
                 ],
                 "DRC_StockAdjustment_{$stamp}.pdf",
                 'a4',
@@ -978,6 +1039,7 @@ class ExportController extends Controller
             ['label' => 'Stock Aktual', 'type' => 'number', 'width' => 13],
             ['label' => 'Selisih (+/-)', 'type' => 'number', 'width' => 13],
             ['label' => 'UOM', 'type' => 'center', 'width' => 9],
+            ['label' => 'Akurasi STO (%)', 'type' => 'number', 'width' => 16],
             ['label' => 'Catatan / Keterangan', 'type' => 'text', 'width' => 30],
             ['label' => 'Petugas PPIC', 'type' => 'text', 'width' => 18],
         ];
@@ -997,6 +1059,7 @@ class ExportController extends Controller
                 (float) $r->qty_actual,
                 (float) $r->qty_diff,
                 $r->item?->uom ?? '-',
+                $r->accuracy_pct !== null ? (float) $r->accuracy_pct : '-',
                 $r->notes ?: '-',
                 $r->user?->name ?? '-',
             ];
@@ -1005,7 +1068,10 @@ class ExportController extends Controller
         $totals = [
             '', 'TOTAL', $records->count() . ' Data', '', '', '', '', '', 'Netto Selisih:',
             round((float) $records->sum('qty_diff'), 2),
-            '', '', '',
+            $stoCount > 0 ? 'Rata STO:' : '',
+            $avgStoAccuracy !== null ? $avgStoAccuracy : '-',
+            $stoCount > 0 ? ($stoCount . ' Data STO') : '',
+            '',
         ];
 
         return $this->excel->downloadSingleSheet(

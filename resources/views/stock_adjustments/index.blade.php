@@ -71,6 +71,11 @@
             <div class="panel-title">
                 <span>Daftar Riwayat Stock Adjustment</span>
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
+                <span class="count-chip count-chip-sub" x-show="visibleStoCount > 0" x-cloak
+                      :title="'Rata-rata akurasi dari ' + visibleStoCount + ' data STOCK OPNAME yang tampil'">
+                    <span>RATA STO:</span>
+                    <span x-text="fmtAccuracyPct(avgStoAccuracy)"></span>
+                </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
@@ -102,8 +107,22 @@
                     @endforeach
                 </select>
 
+                <div class="inline-flex items-center gap-1.5" title="Tampilkan item STOCK OPNAME dengan akurasi di bawah nilai ini">
+                    <span class="text-[11px] font-semibold text-slate-500">Akurasi &lt;</span>
+                    <input type="number" x-model="fAccBelow" @input="recalc()"
+                           min="0" max="100" step="0.01" placeholder="%"
+                           aria-label="Filter akurasi STO di bawah persen"
+                           class="num h-8 text-xs px-2 w-16">
+                </div>
+
+                <select x-model="sortBy" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" aria-label="Urutkan data">
+                    <option value="latest">Urut: Terbaru</option>
+                    <option value="accuracy_asc">Urut: Akurasi Terendah</option>
+                    <option value="accuracy_desc">Urut: Akurasi Tertinggi</option>
+                </select>
+
                 <button type="button"
-                        x-show="q || startDate || endDate || startTime || endTime || fAdjType" x-cloak
+                        x-show="q || startDate || endDate || startTime || endTime || fAdjType || String(fAccBelow).trim() !== '' || sortBy !== 'latest'" x-cloak
                         @click="resetFilter()" class="btn btn-sm">
                     Reset
                 </button>
@@ -115,15 +134,16 @@
                 <thead>
                     <tr>
                         <th class="w-[4%] text-center">No</th>
-                        <th class="w-[13%] col-time">Tanggal &amp; Waktu</th>
-                        <th class="w-[12%]">Petugas PPIC</th>
-                        <th class="w-[21%]">Part No &amp; Part Name</th>
+                        <th class="w-[12%] col-time">Tanggal &amp; Waktu</th>
+                        <th class="w-[11%]">Petugas PPIC</th>
+                        <th class="w-[19%]">Part No &amp; Part Name</th>
                         <th class="w-[7%] text-center">Tipe</th>
                         <th class="w-[10%] text-center">Kategori</th>
                         <th class="num w-[7%]">Stock Sistem</th>
                         <th class="num w-[7%]">Stock Aktual</th>
                         <th class="num w-[8%]">Selisih (+/-)</th>
-                        <th class="w-[11%]">Catatan</th>
+                        <th class="num w-[6%]">Akurasi</th>
+                        <th class="w-[9%]">Catatan</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -139,6 +159,8 @@
                             $compCode = $adj->item?->company?->company_code ?? 'INTERNAL';
                             $tyCls    = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $diff     = floatval($adj->qty_diff);
+                            $accPct   = $adj->accuracy_pct;
+                            $accLabel = $adj->accuracy_label;
                             $catPill  = match ($adj->adjustment_type) {
                                 'LOSS'                       => 'pill-crit',
                                 'SURPLUS', 'FOUND', 'REPAIR' => 'pill-good',
@@ -147,10 +169,12 @@
                             };
                         @endphp
                         <tr data-row
+                            data-orig-idx="{{ $idx }}"
                             data-search="{{ strtolower($partNo . ' ' . $partName . ' ' . $compCode . ' ' . $uName . ' ' . $adj->adjustment_type . ' ' . ($adj->notes ?? '')) }}"
                             data-date="{{ $dt->format('Y-m-d') }}"
                             data-time="{{ $dt->format('H:i') }}"
                             data-adjtype="{{ $adj->adjustment_type }}"
+                            data-acc="{{ $accPct !== null ? $accPct : '' }}"
                             x-show="matchRow($el)">
                             <td class="text-center num font-semibold text-slate-500" data-col-no>{{ $idx + 1 }}</td>
                             <td class="num col-time text-left whitespace-nowrap">
@@ -179,17 +203,20 @@
                                 {{ floatval($adj->qty_actual) }} <span class="text-[11px] text-slate-500">{{ $uom }}</span>
                             </td>
                             <td class="num whitespace-nowrap">
-                                <span class="text-[13.5px] font-bold {{ $diff >= 0 ? 'text-emerald-700' : 'text-rose-700' }}">
+                                <span class="text-[13.5px] font-bold {{ $diff > 0 ? 'text-emerald-700' : ($diff < 0 ? 'text-rose-700' : 'text-slate-700') }}">
                                     {{ $diff > 0 ? '+' : '' }}{{ $diff }}
                                 </span>
                                 <span class="text-[11px] text-slate-500">{{ $uom }}</span>
+                            </td>
+                            <td class="num whitespace-nowrap {{ $accPct !== null ? 'font-semibold text-slate-900' : 'text-slate-400' }}">
+                                {{ $accLabel }}
                             </td>
                             <td class="text-xs text-slate-600 break-words">
                                 {{ $adj->notes ?: '-' }}
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10"><div class="empty">Belum ada data transaksi Stock Adjustment.</div></td></tr>
+                        <tr><td colspan="11"><div class="empty">Belum ada data transaksi Stock Adjustment.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -211,6 +238,7 @@
                     @csrf
                     <input type="hidden" name="_modal" value="add">
                     <input type="hidden" name="input_mode" :value="inputMode">
+                    <input type="hidden" name="expected_qty_system" :value="qtySystem">
 
                     <div class="dlg-split">
                         <aside class="dlg-side hide-sm">
@@ -237,6 +265,10 @@
                                     <b class="num"
                                        :class="resultDiff > 0 ? 'text-emerald-700' : (resultDiff < 0 ? 'text-rose-700' : 'text-slate-700')"
                                        x-text="(resultDiff > 0 ? '+' : '') + resultDiff + ' ' + (selectedItem?.uom || '')"></b>
+                                </div>
+                                <div x-show="adjType === 'STOCK OPNAME'">
+                                    <span>Akurasi STO</span>
+                                    <b class="num text-slate-900" x-text="previewAccuracyLabel"></b>
                                 </div>
                             </div>
                         </aside>
@@ -345,8 +377,12 @@
                 startTime: '',
                 endTime: '',
                 fAdjType: '',
+                fAccBelow: '',
+                sortBy: 'latest',
                 exportBase: exportBase,
                 visibleCount: initialCount,
+                visibleStoCount: 0,
+                avgStoAccuracy: null,
                 itemsList: itemsList || [],
                 addOpen: openInitially,
                 addError: '',
@@ -367,6 +403,8 @@
                     if (this.startTime) params.set('start_time', this.startTime);
                     if (this.endTime) params.set('end_time', this.endTime);
                     if (this.fAdjType) params.set('adjustment_type', this.fAdjType);
+                    if (String(this.fAccBelow).trim() !== '') params.set('accuracy_below', String(this.fAccBelow).trim());
+                    if (this.sortBy && this.sortBy !== 'latest') params.set('sort', this.sortBy);
                     window.location.href = `${this.exportBase}?${params.toString()}`;
                 },
                 get selectedItem() {
@@ -392,6 +430,22 @@
                 evalCalc(raw) {
                     return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
+                calcAccuracyPct(type, sys, act) {
+                    if (String(type || '').toUpperCase().trim() !== 'STOCK OPNAME') return null;
+                    const s = Math.round((Number(sys) || 0) * 100) / 100;
+                    const a = Math.round((Number(act) || 0) * 100) / 100;
+                    if (Math.abs(s) < 0.0001) {
+                        return Math.abs(a) < 0.0001 ? 100 : 0;
+                    }
+                    const diff = Math.abs(a - s);
+                    const acc = Math.max(0, (1 - (diff / Math.abs(s))) * 100);
+                    return Math.round(acc * 100) / 100;
+                },
+                fmtAccuracyPct(pct) {
+                    if (pct === null || pct === undefined || isNaN(pct)) return '-';
+                    const rounded = Math.round(Number(pct) * 100) / 100;
+                    return String(rounded) + '%';
+                },
                 get resultActual() {
                     const a = this.evalCalc(this.rawActual);
                     return a === null ? this.qtySystem : a;
@@ -399,6 +453,11 @@
                 get resultDiff() {
                     const d = this.evalCalc(this.rawDiff);
                     return d === null ? 0 : d;
+                },
+                get previewAccuracyLabel() {
+                    if (!this.selectedItem) return '-';
+                    const acc = this.calcAccuracyPct(this.adjType, this.qtySystem, this.resultActual);
+                    return this.fmtAccuracyPct(acc);
                 },
                 onInputActual() {
                     this.inputMode = 'actual';
@@ -474,10 +533,6 @@
                         this.addError = 'Kategori ' + this.adjType + ': Qty Actual harus lebih besar dari Qty System (' + this.qtySystem + ').';
                         return;
                     }
-                    if (this.adjType === 'STOCK OPNAME' && Math.abs(qtyDiff) < 0.0001) {
-                        this.addError = 'Tidak ada perubahan stok (selisih 0).';
-                        return;
-                    }
 
                     formEl.submit();
                 },
@@ -488,6 +543,8 @@
                     this.startTime = '';
                     this.endTime = '';
                     this.fAdjType = '';
+                    this.fAccBelow = '';
+                    this.sortBy = 'latest';
                     this.recalc();
                 },
                 matchRow(el) {
@@ -495,6 +552,7 @@
                     const d = el.dataset.date || '';
                     const t = el.dataset.time || '';
                     const at = el.dataset.adjtype || '';
+                    const accRaw = el.dataset.acc || '';
 
                     if (this.q && !s.includes(this.q.toLowerCase())) return false;
                     if (this.startDate && d < this.startDate) return false;
@@ -502,20 +560,68 @@
                     if (this.startTime && t < this.startTime) return false;
                     if (this.endTime && t > this.endTime) return false;
                     if (this.fAdjType && at !== this.fAdjType) return false;
+
+                    if (String(this.fAccBelow).trim() !== '') {
+                        const threshold = parseFloat(this.fAccBelow);
+                        if (!isNaN(threshold) && threshold >= 0 && threshold <= 100) {
+                            if (accRaw === '') return false;
+                            const accVal = parseFloat(accRaw);
+                            if (isNaN(accVal) || accVal >= threshold) return false;
+                        }
+                    }
+
                     return true;
                 },
                 recalc() {
                     const root = this.$root;
                     this.$nextTick(() => {
+                        const tbody = root.querySelector('tbody');
+                        const rows = Array.from(root.querySelectorAll('tbody tr[data-row]'));
+
+                        if (tbody && rows.length > 1) {
+                            rows.sort((a, b) => {
+                                const idxA = Number(a.dataset.origIdx || 0);
+                                const idxB = Number(b.dataset.origIdx || 0);
+                                if (this.sortBy === 'latest') {
+                                    return idxA - idxB;
+                                }
+
+                                const hasA = (a.dataset.acc || '') !== '';
+                                const hasB = (b.dataset.acc || '') !== '';
+                                if (!hasA && !hasB) return idxA - idxB;
+                                if (!hasA) return 1;
+                                if (!hasB) return -1;
+
+                                const valA = parseFloat(a.dataset.acc);
+                                const valB = parseFloat(b.dataset.acc);
+                                if (valA !== valB) {
+                                    return this.sortBy === 'accuracy_asc' ? (valA - valB) : (valB - valA);
+                                }
+                                return idxA - idxB;
+                            });
+                            rows.forEach(tr => tbody.appendChild(tr));
+                        }
+
                         let c = 0;
-                        root.querySelectorAll('tbody tr[data-row]').forEach(tr => {
+                        let stoCount = 0;
+                        let stoSum = 0;
+                        rows.forEach(tr => {
                             if (this.matchRow(tr)) {
                                 c++;
                                 const noCell = tr.querySelector('[data-col-no]');
                                 if (noCell) noCell.textContent = c;
+                                if ((tr.dataset.acc || '') !== '') {
+                                    const av = parseFloat(tr.dataset.acc);
+                                    if (!isNaN(av)) {
+                                        stoCount++;
+                                        stoSum += av;
+                                    }
+                                }
                             }
                         });
                         this.visibleCount = c;
+                        this.visibleStoCount = stoCount;
+                        this.avgStoAccuracy = stoCount > 0 ? Math.round((stoSum / stoCount) * 100) / 100 : null;
                     });
                 }
             };
