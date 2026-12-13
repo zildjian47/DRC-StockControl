@@ -15,16 +15,19 @@ class User extends Authenticatable
     public const ROLE_PPIC           = 'PPIC';
     public const ROLE_STAFF_MATERIAL = 'STAFF_MATERIAL';
     public const ROLE_STAFF_FG       = 'STAFF_FG';
+    public const ROLE_STAFF_QC       = 'STAFF_QC';
 
     public const ROLES = [
         self::ROLE_PPIC,
         self::ROLE_STAFF_MATERIAL,
         self::ROLE_STAFF_FG,
+        self::ROLE_STAFF_QC,
     ];
 
     public const STAFF_ROLES = [
         self::ROLE_STAFF_MATERIAL,
         self::ROLE_STAFF_FG,
+        self::ROLE_STAFF_QC,
     ];
 
     public const STATUS_PENDING  = 'PENDING';
@@ -91,6 +94,11 @@ class User extends Authenticatable
         return $this->role === self::ROLE_STAFF_FG;
     }
 
+    public function isStaffQc(): bool
+    {
+        return $this->role === self::ROLE_STAFF_QC;
+    }
+
     public function isStaff(): bool
     {
         return in_array($this->role, self::STAFF_ROLES, true);
@@ -122,6 +130,7 @@ class User extends Authenticatable
             self::ROLE_PPIC           => 'PPIC',
             self::ROLE_STAFF_MATERIAL => 'Staff Material',
             self::ROLE_STAFF_FG       => 'Staff FG',
+            self::ROLE_STAFF_QC       => 'Staff QC',
             default                   => (string) $this->role,
         };
     }

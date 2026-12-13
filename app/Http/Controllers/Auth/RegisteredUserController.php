@@ -45,7 +45,7 @@ class RegisteredUserController extends Controller
             'username.regex'    => 'Username hanya boleh berisi huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).',
             'username.unique'   => 'Username sudah digunakan, silakan pilih username lain.',
             'email.unique'      => 'Email sudah terdaftar di sistem.',
-            'requested_role.in' => 'Pilih divisi pengajuan yang valid (Staff Material atau Staff FG).',
+            'requested_role.in' => 'Pilih divisi pengajuan yang valid (Staff Material, Staff FG, atau Staff QC).',
         ]);
 
         $user = User::create([

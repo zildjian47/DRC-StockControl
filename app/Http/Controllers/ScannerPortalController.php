@@ -74,15 +74,6 @@ class ScannerPortalController extends Controller
                 'url'   => route('productions.index', ['mode' => 'scanner']),
             ],
             [
-                'label' => 'Form NG',
-                'desc'  => 'Pencatatan temuan barang cacat / reject QC',
-                'badge' => 'REJECT QC',
-                'pill'  => 'pill-crit',
-                'icon'  => 'alert',
-                'flip'  => false,
-                'url'   => route('production_ngs.index', ['mode' => 'scanner']),
-            ],
-            [
                 'label' => 'Delivery',
                 'desc'  => 'Pengiriman barang jadi ke Customer',
                 'badge' => 'FG · FGK · TRANSIT',
@@ -90,6 +81,18 @@ class ScannerPortalController extends Controller
                 'icon'  => 'truck',
                 'flip'  => false,
                 'url'   => route('deliveries.index', ['mode' => 'scanner']),
+            ],
+        ];
+
+        $qcModules = [
+            [
+                'label' => 'Form NG',
+                'desc'  => 'Pencatatan temuan barang cacat / reject QC',
+                'badge' => 'REJECT QC',
+                'pill'  => 'pill-crit',
+                'icon'  => 'alert',
+                'flip'  => false,
+                'url'   => route('production_ngs.index', ['mode' => 'scanner']),
             ],
         ];
 
@@ -108,7 +111,8 @@ class ScannerPortalController extends Controller
         $modules = match ($user->role) {
             User::ROLE_STAFF_MATERIAL => array_merge($infoModule, $materialModules),
             User::ROLE_STAFF_FG       => array_merge($infoModule, $fgModules),
-            User::ROLE_PPIC           => array_merge($infoModule, $materialModules, $fgModules, $ppicExtraModules),
+            User::ROLE_STAFF_QC       => array_merge($infoModule, $qcModules),
+            User::ROLE_PPIC           => array_merge($infoModule, $materialModules, $fgModules, $qcModules, $ppicExtraModules),
             default                   => [],
         };
 

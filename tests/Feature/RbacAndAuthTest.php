@@ -16,6 +16,7 @@ class RbacAndAuthTest extends TestCase
     private User $ppic;
     private User $staffMaterial;
     private User $staffFg;
+    private User $staffQc;
 
     protected function setUp(): void
     {
@@ -51,11 +52,23 @@ class RbacAndAuthTest extends TestCase
             'password'          => Hash::make('password123'),
             'email_verified_at' => now(),
         ]);
+
+        $this->staffQc = User::create([
+            'name'              => 'Dewi Lestari (QC)',
+            'username'          => 'dewi.qc',
+            'email'             => 'dewi.qc@drc.co.id',
+            'role'              => User::ROLE_STAFF_QC,
+            'status'            => User::STATUS_ACTIVE,
+            'password'          => Hash::make('password123'),
+            'email_verified_at' => now(),
+        ]);
     }
 
     public function test_01_registrasi_mandiri_status_pending_tanpa_auto_login_dan_blokir_pengajuan_ppic(): void
     {
-        $this->get(route('register'))->assertOk();
+        $this->get(route('register'))
+            ->assertOk()
+            ->assertSee('Staff QC');
 
         // Pendaftar publik tidak boleh mengajukan role PPIC
         $this->post(route('register'), [
@@ -192,16 +205,18 @@ class RbacAndAuthTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $this->staffMaterial->id]);
     }
 
-    public function test_04_matriks_rbac_3_role_redirect_scanner_otomatis_dan_blokir_lintas_divisi(): void
+    public function test_04_matriks_rbac_4_role_redirect_scanner_otomatis_dan_blokir_lintas_divisi(): void
     {
-        // A. STAFF_MATERIAL: hanya boleh 4 modul material (selalu mode scanner)
+        // A. STAFF_MATERIAL: hanya boleh Cek Info Stok + 4 modul material (selalu mode scanner)
         $this->actingAs($this->staffMaterial);
         $this->get(route('scanner.portal'))
             ->assertOk()
+            ->assertSee('Cek Info Stok')
             ->assertSee('Inbound')
             ->assertSee('Material Out')
             ->assertSee('Material Return')
             ->assertSee('Return to Supplier')
+            ->assertDontSee('Form NG')
             ->assertDontSee('Stock Adjustment');
 
         // Akses desktop tanpa ?mode=scanner otomatis dialihkan ke ?mode=scanner
@@ -216,7 +231,7 @@ class RbacAndAuthTest extends TestCase
         $this->get(route('material_returns.index', ['mode' => 'scanner']))->assertOk();
         $this->get(route('return_to_suppliers.index', ['mode' => 'scanner']))->assertOk();
 
-        // Diblokir (403) pada menu PPIC & modul STAFF_FG & koreksi verify_batch
+        // Diblokir (403) pada menu PPIC, modul STAFF_FG, modul STAFF_QC, & koreksi verify_batch
         $this->get(route('dashboard'))->assertForbidden();
         $this->get(route('users.index'))->assertForbidden();
         $this->get(route('items.index'))->assertForbidden();
@@ -233,13 +248,14 @@ class RbacAndAuthTest extends TestCase
             ->assertForbidden()
             ->assertJson(['ok' => false]);
 
-        // B. STAFF_FG: hanya boleh 3 modul FG (selalu mode scanner)
+        // B. STAFF_FG: hanya boleh Cek Info Stok + 2 modul FG (Production & Delivery; Form NG dicabut)
         $this->actingAs($this->staffFg);
         $this->get(route('scanner.portal'))
             ->assertOk()
+            ->assertSee('Cek Info Stok')
             ->assertSee('Production')
-            ->assertSee('Form NG')
             ->assertSee('Delivery')
+            ->assertDontSee('Form NG')
             ->assertDontSee('Material Out');
 
         $this->get(route('productions.index'))
@@ -248,10 +264,9 @@ class RbacAndAuthTest extends TestCase
             ->assertRedirect(route('deliveries.index', ['mode' => 'scanner']));
 
         $this->get(route('productions.index', ['mode' => 'scanner']))->assertOk()->assertSee('Portal Scanner');
-        $this->get(route('production_ngs.index', ['mode' => 'scanner']))->assertOk();
         $this->get(route('deliveries.index', ['mode' => 'scanner']))->assertOk();
 
-        // Diblokir (403) pada menu PPIC & modul STAFF_MATERIAL & koreksi verify_batch
+        // Diblokir (403) pada menu PPIC, STAFF_MATERIAL, STAFF_QC (Form NG), & koreksi verify_batch
         $this->get(route('dashboard'))->assertForbidden();
         $this->get(route('users.index'))->assertForbidden();
         $this->get(route('stock_adjustments.index'))->assertForbidden();
@@ -259,19 +274,70 @@ class RbacAndAuthTest extends TestCase
         $this->get(route('material_outs.index', ['mode' => 'scanner']))->assertForbidden();
         $this->get(route('material_returns.index', ['mode' => 'scanner']))->assertForbidden();
         $this->get(route('return_to_suppliers.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('production_ngs.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->post(route('production_ngs.store'), [])->assertForbidden();
+        $this->getJson(route('production_ngs.lookup', ['code' => 'TEST']))
+            ->assertForbidden()
+            ->assertJson(['ok' => false]);
         $this->post(route('productions.verify_batch'), ['items' => []])->assertForbidden();
         $this->getJson(route('inbounds.lookup', ['code' => 'TEST']))
             ->assertForbidden()
             ->assertJson(['ok' => false]);
 
-        // C. PPIC: akses penuh Desktop, Manajemen User, Stock Adjustment, dan Portal Scanner
+        // C. STAFF_QC: hanya boleh Cek Info Stok & Form NG (selalu mode scanner)
+        $this->actingAs($this->staffQc);
+        $this->get(route('scanner.portal'))
+            ->assertOk()
+            ->assertSee('STAFF QC')
+            ->assertSee('Cek Info Stok')
+            ->assertSee('Form NG')
+            ->assertDontSee('Production')
+            ->assertDontSee('Delivery')
+            ->assertDontSee('Material Out')
+            ->assertDontSee('Stock Adjustment');
+
+        // Akses Form NG desktop tanpa ?mode=scanner otomatis dialihkan ke ?mode=scanner
+        $this->get(route('production_ngs.index'))
+            ->assertRedirect(route('production_ngs.index', ['mode' => 'scanner']));
+
+        $this->get(route('production_ngs.index', ['mode' => 'scanner']))
+            ->assertOk()
+            ->assertSee('Portal Scanner')
+            ->assertDontSee('Pilih Output NG (Khusus PPIC)');
+        $this->get(route('item_cards.scanner'))->assertOk();
+
+        // Diblokir (403) pada menu PPIC, Export, STAFF_MATERIAL, STAFF_FG, & koreksi verify_batch
+        $this->get(route('dashboard'))->assertForbidden();
+        $this->get(route('users.index'))->assertForbidden();
+        $this->get(route('items.index'))->assertForbidden();
+        $this->get(route('stock_adjustments.index'))->assertForbidden();
+        $this->get(route('exports.production_ngs'))->assertForbidden();
+        $this->get(route('inbounds.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('material_outs.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('material_returns.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('return_to_suppliers.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('productions.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->get(route('deliveries.index', ['mode' => 'scanner']))->assertForbidden();
+        $this->post(route('production_ngs.verify_batch'), ['items' => []])->assertForbidden();
+        $this->getJson(route('productions.lookup', ['code' => 'TEST']))
+            ->assertForbidden()
+            ->assertJson(['ok' => false]);
+        $this->getJson(route('deliveries.lookup', ['code' => 'TEST']))
+            ->assertForbidden()
+            ->assertJson(['ok' => false]);
+
+        // D. PPIC: akses penuh Desktop, Manajemen User, Stock Adjustment, Form NG, dan Portal Scanner
         $this->actingAs($this->ppic);
         $this->get(route('dashboard'))->assertOk();
         $this->get(route('users.index'))->assertOk();
         $this->get(route('inbounds.index'))->assertOk();
         $this->get(route('productions.index'))->assertOk();
+        $this->get(route('production_ngs.index'))->assertOk();
         $this->get(route('stock_adjustments.index'))->assertOk();
-        $this->get(route('scanner.portal'))->assertOk()->assertSee('Stock Adjustment');
+        $this->get(route('scanner.portal'))
+            ->assertOk()
+            ->assertSee('Form NG')
+            ->assertSee('Stock Adjustment');
     }
 
     public function test_05_nonaktifkan_akun_auto_logout_instan_anti_self_lockout_dan_kunci_hapus_profil(): void
@@ -297,17 +363,19 @@ class RbacAndAuthTest extends TestCase
             ])->assertSessionHas('error');
         $this->assertSame(User::ROLE_PPIC, $this->ppic->fresh()->role);
 
-        // Profil staff tampil memakai layout scanner (bukan sidebar desktop) & hapus akun mandiri terkunci 403
-        $this->actingAs($this->staffMaterial)
-            ->get(route('profile.edit'))
-            ->assertOk()
-            ->assertSee('Portal Scanner')
-            ->assertDontSee('Manajemen User');
+        // Profil staff (termasuk STAFF_QC) tampil memakai layout scanner & hapus akun mandiri terkunci 403
+        foreach ([$this->staffMaterial, $this->staffQc] as $staff) {
+            $this->actingAs($staff)
+                ->get(route('profile.edit'))
+                ->assertOk()
+                ->assertSee('Portal Scanner')
+                ->assertDontSee('Manajemen User');
 
-        $this->actingAs($this->staffMaterial)
-            ->delete(route('profile.destroy'), ['password' => 'password123'])
-            ->assertForbidden();
-        $this->assertDatabaseHas('users', ['id' => $this->staffMaterial->id]);
+            $this->actingAs($staff)
+                ->delete(route('profile.destroy'), ['password' => 'password123'])
+                ->assertForbidden();
+            $this->assertDatabaseHas('users', ['id' => $staff->id]);
+        }
 
         // PPIC menonaktifkan akun Staff Material (misal resign)
         $this->actingAs($this->ppic)
@@ -364,5 +432,54 @@ class RbacAndAuthTest extends TestCase
             ->assertSessionHas('error');
 
         Notification::assertNotSentTo($pending, ResetPassword::class);
+    }
+
+    public function test_07_registrasi_dan_acc_staff_qc_hingga_login_portal_scanner(): void
+    {
+        // Pendaftaran mandiri dengan pengajuan divisi STAFF_QC
+        $this->post(route('register'), [
+            'name'                  => 'Siti Rahma',
+            'username'              => 'siti.qc',
+            'email'                 => 'siti.qc@gmail.com',
+            'requested_role'        => User::ROLE_STAFF_QC,
+            'password'              => 'Rahasia123!',
+            'password_confirmation' => 'Rahasia123!',
+        ])->assertRedirect(route('login'))
+          ->assertSessionHas('status');
+
+        $this->assertGuest();
+
+        $pendingQc = User::where('email', 'siti.qc@gmail.com')->firstOrFail();
+        $this->assertSame(User::STATUS_PENDING, $pendingQc->status);
+        $this->assertSame(User::ROLE_STAFF_QC, $pendingQc->requested_role);
+
+        // PPIC melihat pendaftar di Manajemen User & menyetujui dengan role final STAFF_QC
+        $this->actingAs($this->ppic)
+            ->get(route('users.index'))
+            ->assertOk()
+            ->assertSee('Siti Rahma')
+            ->assertSee('STAFF QC');
+
+        $this->actingAs($this->ppic)
+            ->patch(route('users.approve', $pendingQc->id), [
+                'name'     => 'Siti Rahma (QC)',
+                'username' => 'siti.qc',
+                'email'    => 'siti.qc@gmail.com',
+                'role'     => User::ROLE_STAFF_QC,
+            ])->assertRedirect(route('users.index'))
+              ->assertSessionHas('success');
+
+        $pendingQc->refresh();
+        $this->assertSame(User::STATUS_ACTIVE, $pendingQc->status);
+        $this->assertSame(User::ROLE_STAFF_QC, $pendingQc->role);
+        $this->assertSame('Staff QC', $pendingQc->role_label);
+
+        // Login menggunakan username -> langsung ke Portal Scanner dengan modul QC
+        $this->post(route('logout'));
+        $this->post(route('login'), [
+            'email'    => 'siti.qc',
+            'password' => 'Rahasia123!',
+        ])->assertRedirect(route('scanner.portal', absolute: false));
+        $this->assertAuthenticatedAs($pendingQc);
     }
 }

@@ -45,7 +45,15 @@
                            {{ old('requested_role') === 'STAFF_FG' ? 'checked' : '' }} required>
                     <span class="leading-tight">
                         <b class="block text-xs text-slate-900">Staff FG</b>
-                        <small class="text-[11px] text-slate-500">Production, Form NG, Delivery</small>
+                        <small class="text-[11px] text-slate-500">Production, Delivery</small>
+                    </span>
+                </label>
+                <label class="flex items-start gap-2.5 p-2.5 rounded border cursor-pointer bg-white hover:bg-slate-50 border-slate-200 sm:col-span-2">
+                    <input type="radio" name="requested_role" value="STAFF_QC" class="mt-0.5"
+                           {{ old('requested_role') === 'STAFF_QC' ? 'checked' : '' }} required>
+                    <span class="leading-tight">
+                        <b class="block text-xs text-slate-900">Staff QC</b>
+                        <small class="text-[11px] text-slate-500">Form NG (Reject QC), Cek Info Stok</small>
                     </span>
                 </label>
             </div>

@@ -38,12 +38,13 @@ class ManualTestingSeeder extends Seeder
             return;
         }
 
-        // Pastikan 3 akun default (ppic, material, fg) tersedia
+        // Pastikan 4 akun default (ppic, material, fg, qc) tersedia
         $this->call(DatabaseSeeder::class);
 
         $ppic     = User::where('username', 'ppic')->firstOrFail();
         $staffMat = User::where('username', 'material')->firstOrFail();
         $staffFg  = User::where('username', 'fg')->firstOrFail();
+        $staffQc  = User::where('username', 'qc')->firstOrFail();
 
         // Tambah 1 pendaftar PENDING untuk uji menu Manajemen User (ACC Pendaftar)
         User::firstOrCreate(
@@ -84,6 +85,7 @@ class ManualTestingSeeder extends Seeder
             $ppic,
             $staffMat,
             $staffFg,
+            $staffQc,
             $hasFinishedAt,
             $hasFinishedBy,
             $today,
@@ -358,7 +360,7 @@ class ManualTestingSeeder extends Seeder
                 'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 40, 'status_lot' => 'ON PROGRESS',
             ], $dtLot5);
 
-            // LOT 6: NORMAL 4 Hr · WIP = 0 · SIAP TUTUP + NG
+            // LOT 6: NORMAL 4 Hr · WIP = 0 · SIAP TUTUP + NG (dicatat oleh STAFF_QC)
             $dtLot6 = $today->copy()->subDays(4)->setTime(8, 30);
             $lotNo6 = $makeLotNo($dtLot6, 'W', 6);
             MaterialOut::create([
@@ -374,7 +376,7 @@ class ManualTestingSeeder extends Seeder
             $adjustBal($stay->id, 60);
             ProductionNg::create([
                 'date_time' => $today->copy()->subDays(2)->setTime(10, 0), 'lot_number' => $lotNo6,
-                'item_id' => $stay->id, 'user_id' => $staffFg->id, 'qty_ng' => 4,
+                'item_id' => $stay->id, 'user_id' => $staffQc->id, 'qty_ng' => 4,
                 'problem_reason' => 'DIES/TOOLING', 'qty_check' => 'TERCATAT',
             ]);
             $adjustBal($stay->id, -4);

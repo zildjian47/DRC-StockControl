@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Manajemen User"
-                       subtitle="Verifikasi & ACC pendaftar akun baru, pengaturan role divisi (PPIC, Staff Material, Staff FG), penonaktifan akun, dan kirim tautan reset password">
+                       subtitle="Verifikasi & ACC pendaftar akun baru, pengaturan role divisi (PPIC, Staff Material, Staff FG, Staff QC), penonaktifan akun, dan kirim tautan reset password">
             <x-slot name="actions">
                 <div class="flex flex-wrap items-center gap-1.5">
                     <span class="pill pill-warn">{{ $pendingCount }} MENUNGGU ACC</span>
@@ -42,6 +42,7 @@
                     <option value="PPIC">PPIC</option>
                     <option value="STAFF_MATERIAL">Staff Material</option>
                     <option value="STAFF_FG">Staff FG</option>
+                    <option value="STAFF_QC">Staff QC</option>
                 </select>
 
                 <button type="button"
@@ -73,6 +74,7 @@
                             $reqRoleLabel = match ($usr->requested_role) {
                                 'STAFF_MATERIAL' => 'Staff Material',
                                 'STAFF_FG'       => 'Staff FG',
+                                'STAFF_QC'       => 'Staff QC',
                                 'PPIC'           => 'PPIC',
                                 default          => $usr->role_label,
                             };
@@ -121,6 +123,8 @@
                                     <span class="pill pill-info">PPIC</span>
                                 @elseif($usr->role === 'STAFF_MATERIAL')
                                     <span class="pill pill-warn">STAFF MATERIAL</span>
+                                @elseif($usr->role === 'STAFF_QC')
+                                    <span class="pill pill-neu">STAFF QC</span>
                                 @else
                                     <span class="pill pill-good">STAFF FG</span>
                                 @endif
@@ -257,6 +261,10 @@
                                         <span>Staff FG</span>
                                     </label>
                                     <label>
+                                        <input type="radio" name="role" value="STAFF_QC" x-model="approveData.role" required>
+                                        <span>Staff QC</span>
+                                    </label>
+                                    <label>
                                         <input type="radio" name="role" value="PPIC" x-model="approveData.role" required>
                                         <span>PPIC</span>
                                     </label>
@@ -349,6 +357,10 @@
                                     <label>
                                         <input type="radio" name="role" value="STAFF_FG" x-model="editData.role" :disabled="editData.is_self" required>
                                         <span>Staff FG</span>
+                                    </label>
+                                    <label>
+                                        <input type="radio" name="role" value="STAFF_QC" x-model="editData.role" :disabled="editData.is_self" required>
+                                        <span>Staff QC</span>
                                     </label>
                                     <label>
                                         <input type="radio" name="role" value="PPIC" x-model="editData.role" :disabled="editData.is_self" required>
@@ -461,7 +473,7 @@
                     }
                     const mail = String(d.email || '').trim();
                     if (!mail || !mail.includes('@')) return 'Format email tidak valid.';
-                    if (!['PPIC', 'STAFF_MATERIAL', 'STAFF_FG'].includes(d.role)) return 'Pilih role divisi yang valid.';
+                    if (!['PPIC', 'STAFF_MATERIAL', 'STAFF_FG', 'STAFF_QC'].includes(d.role)) return 'Pilih role divisi yang valid.';
                     return '';
                 },
                 submitApprove(formEl) {

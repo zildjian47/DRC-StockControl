@@ -38,7 +38,7 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
     ->name('dashboard');
 
 Route::middleware(['auth', 'active'])->group(function () {
-    // Portal Scanner (Halaman Utama STAFF_MATERIAL & STAFF_FG, juga dapat diakses PPIC)
+    // Portal Scanner (Halaman Utama STAFF_MATERIAL, STAFF_FG, & STAFF_QC; juga dapat diakses PPIC)
     Route::get('/scanner-portal', [ScannerPortalController::class, 'index'])->name('scanner.portal');
 
     // Kartu Info Item Mobile (Read-Only untuk semua role aktif + Scanner Cek Info Stok)
@@ -175,7 +175,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     });
 
     // =========================================================================
-    // GRUP 3: PPIC & STAFF_FG (Production, Form NG, Delivery)
+    // GRUP 3: PPIC & STAFF_FG (Production, Delivery)
     // =========================================================================
     Route::middleware('role:PPIC,STAFF_FG')->group(function () {
         // Productions
@@ -183,15 +183,20 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/productions', [ProductionController::class, 'index'])->middleware('scanner.staff')->name('productions.index');
         Route::post('/productions', [ProductionController::class, 'store'])->name('productions.store');
 
-        // Form Production NG
-        Route::get('/production-ngs/lookup', [ProductionNgController::class, 'lookup'])->name('production_ngs.lookup');
-        Route::get('/production-ngs', [ProductionNgController::class, 'index'])->middleware('scanner.staff')->name('production_ngs.index');
-        Route::post('/production-ngs', [ProductionNgController::class, 'store'])->name('production_ngs.store');
-
         // Deliveries
         Route::get('/deliveries/lookup', [DeliveryController::class, 'lookup'])->name('deliveries.lookup');
         Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('scanner.staff')->name('deliveries.index');
         Route::post('/deliveries', [DeliveryController::class, 'store'])->name('deliveries.store');
+    });
+
+    // =========================================================================
+    // GRUP 4: PPIC & STAFF_QC (Form Production NG)
+    // =========================================================================
+    Route::middleware('role:PPIC,STAFF_QC')->group(function () {
+        // Form Production NG
+        Route::get('/production-ngs/lookup', [ProductionNgController::class, 'lookup'])->name('production_ngs.lookup');
+        Route::get('/production-ngs', [ProductionNgController::class, 'index'])->middleware('scanner.staff')->name('production_ngs.index');
+        Route::post('/production-ngs', [ProductionNgController::class, 'store'])->name('production_ngs.store');
     });
 });
 

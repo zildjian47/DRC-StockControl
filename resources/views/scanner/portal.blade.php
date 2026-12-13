@@ -124,6 +124,8 @@
                         <span class="pill pill-info">PPIC</span>
                     @elseif ($user->isStaffMaterial())
                         <span class="pill pill-warn">STAFF MATERIAL</span>
+                    @elseif ($user->isStaffQc())
+                        <span class="pill pill-neu">STAFF QC</span>
                     @else
                         <span class="pill pill-good">STAFF FG</span>
                     @endif

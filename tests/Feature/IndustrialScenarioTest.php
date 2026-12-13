@@ -28,6 +28,7 @@ class IndustrialScenarioTest extends TestCase
     private User $ppic;
     private User $staffMaterial;
     private User $staffFg;
+    private User $staffQc;
 
     protected function setUp(): void
     {
@@ -59,6 +60,16 @@ class IndustrialScenarioTest extends TestCase
             'username'          => 'fg',
             'email'             => 'fg@drc.co.id',
             'role'              => User::ROLE_STAFF_FG,
+            'status'            => User::STATUS_ACTIVE,
+            'password'          => Hash::make('password'),
+            'email_verified_at' => now(),
+        ]);
+
+        $this->staffQc = User::create([
+            'name'              => 'Dewi Lestari (QC)',
+            'username'          => 'qc',
+            'email'             => 'qc@drc.co.id',
+            'role'              => User::ROLE_STAFF_QC,
             'status'            => User::STATUS_ACTIVE,
             'password'          => Hash::make('password'),
             'email_verified_at' => now(),
@@ -554,8 +565,8 @@ class IndustrialScenarioTest extends TestCase
         $this->assertSame($this->ppic->id, $mr2->corrected_by);
         $this->assertSame('Timbang ulang retur shift 2', $mr2->correction_notes);
 
-        // PRODUCTION NG oleh STAFF_FG + KOREKSI NG oleh PPIC
-        $this->actingAs($this->staffFg);
+        // PRODUCTION NG oleh STAFF_QC + KOREKSI NG oleh PPIC
+        $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), [
             'lot_tracer_id'  => $lotF->id,
             'qty_ng'         => '25',
@@ -705,6 +716,8 @@ class IndustrialScenarioTest extends TestCase
         $this->actingAs($this->staffFg);
         $this->getJson(route('deliveries.lookup', ['code' => 'COIL SPHC 2.3 X 120']))->assertOk()->assertJson(['ok' => false]);
         $this->getJson(route('productions.lookup', ['code' => 'COIL SPHC 2.3 X 120']))->assertOk()->assertJson(['ok' => false]);
+
+        $this->actingAs($this->staffQc);
         $this->getJson(route('production_ngs.lookup', ['code' => 'COIL SPHC 2.3 X 120']))->assertOk()->assertJson(['ok' => false]);
 
         $this->actingAs($this->ppic);
@@ -761,8 +774,8 @@ class IndustrialScenarioTest extends TestCase
         $this->assertSame('Revisi hitung ulang box akhir', $prod1->correction_notes);
         $this->assertSame($this->ppic->id, $prod1->corrected_by);
 
-        // Input NG 4 PCS oleh STAFF_FG
-        $this->actingAs($this->staffFg);
+        // Input NG 4 PCS oleh STAFF_QC
+        $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), [
             'lot_tracer_id'  => $lotG1->id,
             'qty_ng'         => '4',
@@ -791,6 +804,8 @@ class IndustrialScenarioTest extends TestCase
         $this->actingAs($this->staffFg);
         $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26GS0002', 'qty' => '10'])->assertSessionHas('success');
         $lotG2 = LotTracer::where('lot_number', '26GS0002')->firstOrFail();
+
+        $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), ['lot_tracer_id' => $lotG2->id, 'qty_ng' => '2', 'problem_reason' => 'MATERIAL'])->assertSessionHas('success');
 
         $mo2   = MaterialOut::where('lot_number', '26GS0002')->firstOrFail();
@@ -865,13 +880,16 @@ class IndustrialScenarioTest extends TestCase
             'qty'              => '5',
         ])->assertSessionHas('success');
 
-        // Produksi, NG, & Delivery oleh STAFF_FG
+        // Produksi (STAFF_FG), NG (STAFF_QC), & Delivery (STAFF_FG)
         Carbon::setTestNow(Carbon::create(2026, 11, 24, 10, 0, 0, config('app.timezone')));
         $this->actingAs($this->staffFg);
         $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => '26HW0001', 'qty' => '20'])->assertSessionHas('success');
 
         $lotH = LotTracer::where('lot_number', '26HW0001')->firstOrFail();
+        $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), ['lot_tracer_id' => $lotH->id, 'qty_ng' => '2', 'problem_reason' => 'MATERIAL'])->assertSessionHas('success');
+
+        $this->actingAs($this->staffFg);
         $this->post(route('deliveries.store'), ['item_id' => $it['stay']->id, 'qty' => '8'])->assertSessionHas('success');
 
         // Pukul 11:00 WIB: PPIC cek Dashboard + Stock 07:00 + Neraca Riwayat Item
