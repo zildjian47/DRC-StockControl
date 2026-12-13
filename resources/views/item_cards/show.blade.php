@@ -91,6 +91,15 @@
                 <span class="text-xs font-semibold text-slate-600">{{ $info['company'] ?? 'INTERNAL' }}</span>
             </div>
 
+            @if(!empty($item->image_url))
+                <div class="rounded border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden" style="height: 160px;">
+                    <img src="{{ $item->image_url }}"
+                         alt="{{ $item->part_name }}"
+                         loading="lazy"
+                         class="max-h-full max-w-full object-contain">
+                </div>
+            @endif
+
             {{-- SALDO AKTUAL VS STOCK 07:00 --}}
             <div class="grid grid-cols-2 gap-2.5">
                 <div class="p-3 rounded bg-slate-50 border border-slate-200">

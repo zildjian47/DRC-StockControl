@@ -8,7 +8,9 @@ use App\Models\Process;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ItemCardAndQrTest extends TestCase
@@ -407,26 +409,29 @@ class ItemCardAndQrTest extends TestCase
             ->assertRedirect(route('items.index'))
             ->assertSessionHas('error');
 
-        // PPIC cetak 1 item -> memuat URL permanen /item-card/{id}
+        // PPIC cetak 1 item -> memuat URL permanen /item-card/{id} & default ukuran asli (a4_2) + mode rack
         $singleResp = $this->actingAs($this->ppic)
             ->get(route('items.qr_print', ['item_id' => $fg->id]))
             ->assertOk()
             ->assertSee('STAY LOWER ASSY')
             ->assertSee(route('item_cards.show', $fg->id));
         $this->assertCount(1, $singleResp->viewData('labels'));
-        $this->assertSame('a4_3', $singleResp->viewData('layout'));
+        $this->assertSame('a4_2', $singleResp->viewData('layout'));
+        $this->assertSame('rack', $singleResp->viewData('template'));
 
-        // PPIC cetak batch terpilih + layout termal
+        // PPIC cetak batch terpilih + layout termal + mode label barang
         $batchResp = $this->actingAs($this->ppic)
             ->get(route('items.qr_print', [
-                'ids'    => "{$rm->id},{$kmp->id}",
-                'layout' => 'thermal',
+                'ids'      => "{$rm->id},{$kmp->id}",
+                'layout'   => 'thermal',
+                'template' => 'label',
             ]))
             ->assertOk()
             ->assertSee('PIPA 2&quot; SCH40', false)
             ->assertSee('BRACKET BASE');
         $this->assertCount(2, $batchResp->viewData('labels'));
         $this->assertSame('thermal', $batchResp->viewData('layout'));
+        $this->assertSame('label', $batchResp->viewData('template'));
 
         // PPIC cetak semua dengan filter tipe RM
         $allRmResp = $this->actingAs($this->ppic)
@@ -434,5 +439,189 @@ class ItemCardAndQrTest extends TestCase
             ->assertOk();
         $this->assertCount(1, $allRmResp->viewData('labels'));
         $this->assertSame($rm->id, $allRmResp->viewData('labels')[0]['id']);
+    }
+
+    public function test_07_template_qr_otomatis_per_tipe_item_bom_dan_checkbox_scan(): void
+    {
+        $m = $this->setupSampleItemsViaHttp();
+        $this->actingAs($this->ppic);
+
+        // Tambah 3 item lagi: KOMPONEN Supplier, FG/KOMPONEN Internal, dan TRANSIT Supplier
+        $this->post(route('items.store'), [
+            'part_no'    => 'KMP-NUT-01',
+            'part_name'  => 'WELD NUT M8',
+            'type'       => 'KOMPONEN',
+            'uom'        => 'PCS',
+            'company_id' => $m['supKs']->id,
+        ])->assertSessionHasNoErrors();
+
+        $this->post(route('items.store'), [
+            'part_no'      => 'FGK-PLT-01',
+            'part_name'    => 'PLATE LOWER',
+            'type'         => 'FG/KOMPONEN',
+            'uom'          => 'PCS',
+            'company_id'   => $m['intDrc']->id,
+            'qty_po'       => 1000,
+            'working_days' => 20,
+            'qty_kanban'   => 25,
+        ])->assertSessionHasNoErrors();
+
+        $this->post(route('items.store'), [
+            'part_no'      => 'TRS-BLT-01',
+            'part_name'    => 'SPECIAL BOLT M10',
+            'type'         => 'TRANSIT',
+            'uom'          => 'PCS',
+            'company_id'   => $m['supKs']->id,
+            'qty_po'       => 400,
+            'working_days' => 20,
+            'qty_kanban'   => 20,
+        ])->assertSessionHasNoErrors();
+
+        $kmpSup  = Item::where('part_no', 'KMP-NUT-01')->firstOrFail();
+        $fgk     = Item::where('part_no', 'FGK-PLT-01')->firstOrFail();
+        $transit = Item::where('part_no', 'TRS-BLT-01')->firstOrFail();
+
+        // Buat BOM kedua memakai RM yang sama agar RM menjadi SHARED (dipakai KMP-BRK-01 & FGK-PLT-01)
+        $this->post(route('boms.store'), [
+            'process_id'    => $m['pStamp']->id,
+            'trigger_index' => 0,
+            'inputs'        => [
+                ['item_id' => $m['rm']->id, 'qty_usage' => '0.25'],
+            ],
+            'outputs'       => [
+                ['item_id' => $fgk->id],
+            ],
+        ])->assertSessionHas('success');
+
+        $resp = $this->get(route('items.qr_print', ['all' => 1, 'template' => 'label']))
+            ->assertOk();
+
+        $byId = collect($resp->viewData('labels'))->keyBy('id');
+
+        // 1. RM (Supplier) -> Label Material QC PASS + SHARED + 4 checkbox material
+        $rmLbl = $byId[$m['rm']->id];
+        $this->assertSame('material', $rmLbl['label_kind']);
+        $this->assertSame('STORE RAW MATERIAL', $rmLbl['rack_title']);
+        $this->assertSame(['INB', 'OUT', 'RET', 'R.SUP'], $rmLbl['scan_checks']);
+        $this->assertTrue($rmLbl['is_shared']);
+        $this->assertStringContainsString('KMP-BRK-01 - BRACKET BASE', $rmLbl['target_display']);
+        $this->assertStringContainsString('FGK-PLT-01 - PLATE LOWER', $rmLbl['target_display']);
+
+        // 2. KOMPONEN (Supplier) -> Label Material QC PASS
+        $kmpSupLbl = $byId[$kmpSup->id];
+        $this->assertSame('material', $kmpSupLbl['label_kind']);
+        $this->assertSame(['INB', 'OUT', 'RET', 'R.SUP'], $kmpSupLbl['scan_checks']);
+
+        // 3. KOMPONEN (Internal) -> Product Label dengan PROD, OUT, RET & kolom OUT DATE + info BOM di Label Rak
+        $kmpIntLbl = $byId[$m['kmp']->id];
+        $this->assertSame('product', $kmpIntLbl['label_kind']);
+        $this->assertSame(['PROD', 'OUT', 'RET'], $kmpIntLbl['scan_checks']);
+        $this->assertSame('PRODUCTION DATE', $kmpIntLbl['date_col_1']);
+        $this->assertSame('OUT DATE', $kmpIntLbl['date_col_2']);
+        $this->assertSame('STAMPING', $kmpIntLbl['processes_text']);
+        $this->assertStringContainsString('PIPA 2" SCH40', $kmpIntLbl['materials_text']);
+
+        // 4. FG/KOMPONEN (Internal) -> Product Label dengan PROD, OUT, RET, DELV
+        $fgkLbl = $byId[$fgk->id];
+        $this->assertSame('product', $fgkLbl['label_kind']);
+        $this->assertSame('STORE FG / KOMPONEN', $fgkLbl['rack_title']);
+        $this->assertSame(['PROD', 'OUT', 'RET', 'DELV'], $fgkLbl['scan_checks']);
+
+        // 5. FG (Customer) -> Product Label dengan PROD, DELV
+        $fgLbl = $byId[$m['fg']->id];
+        $this->assertSame('product', $fgLbl['label_kind']);
+        $this->assertSame('STORE FINISH GOOD', $fgLbl['rack_title']);
+        $this->assertSame(['PROD', 'DELV'], $fgLbl['scan_checks']);
+
+        // 6. TRANSIT (Supplier) -> Product Label dengan INB, DELV & INBOUND DATE
+        $trsLbl = $byId[$transit->id];
+        $this->assertSame('product', $trsLbl['label_kind']);
+        $this->assertSame('STORE TRANSIT', $trsLbl['rack_title']);
+        $this->assertSame(['INB', 'DELV'], $trsLbl['scan_checks']);
+        $this->assertSame('INBOUND DATE', $trsLbl['date_col_1']);
+        $this->assertSame('DELIVERY DATE', $trsLbl['date_col_2']);
+    }
+
+    public function test_08_upload_ganti_hapus_foto_visual_part_dan_aman_untuk_item_berriwayat(): void
+    {
+        Storage::fake('public');
+
+        $m = $this->setupSampleItemsViaHttp();
+        $this->actingAs($this->ppic);
+
+        // 1. Input item baru beserta foto opsional -> otomatis tersimpan & muncul di /items/{id}/info dan /item-card/{id}
+        $this->post(route('items.store'), [
+            'part_no'      => 'FG-FOTO-01',
+            'part_name'    => 'PART DENGAN FOTO',
+            'type'         => 'FG',
+            'uom'          => 'PCS',
+            'company_id'   => $m['cusDpm']->id,
+            'qty_po'       => 500,
+            'working_days' => 20,
+            'qty_kanban'   => 25,
+            'image'        => UploadedFile::fake()->image('part-awal.jpg', 900, 600),
+        ])->assertSessionHas('success');
+
+        $itemWithPhoto = Item::where('part_no', 'FG-FOTO-01')->firstOrFail();
+        $firstPath     = $itemWithPhoto->image_path;
+        $this->assertNotEmpty($firstPath);
+        Storage::disk('public')->assertExists($firstPath);
+
+        $this->getJson(route('items.info', $itemWithPhoto->id))
+            ->assertOk()
+            ->assertJsonPath('image_url', '/storage/' . $firstPath);
+
+        $this->get(route('item_cards.show', $itemWithPhoto->id))
+            ->assertOk()
+            ->assertSee('/storage/' . $firstPath);
+
+        // 2. Ganti foto pada item tanpa riwayat -> foto lama terhapus dari disk, foto baru tersimpan
+        $this->put(route('items.update', $itemWithPhoto->id), [
+            'part_no'      => 'FG-FOTO-01',
+            'part_name'    => 'PART DENGAN FOTO',
+            'type'         => 'FG',
+            'uom'          => 'PCS',
+            'company_id'   => $m['cusDpm']->id,
+            'qty_po'       => 500,
+            'working_days' => 20,
+            'qty_kanban'   => 25,
+            'image'        => UploadedFile::fake()->image('part-baru.png', 500, 400),
+        ])->assertSessionHas('success');
+
+        $itemWithPhoto->refresh();
+        $secondPath = $itemWithPhoto->image_path;
+        $this->assertNotSame($firstPath, $secondPath);
+        Storage::disk('public')->assertMissing($firstPath);
+        Storage::disk('public')->assertExists($secondPath);
+
+        // 3. Hapus permanen item tanpa riwayat -> file foto ikut dibersihkan dari disk
+        $this->delete(route('items.destroy', $itemWithPhoto->id))
+            ->assertSessionHas('success');
+        Storage::disk('public')->assertMissing($secondPath);
+
+        // 4. Item RM yang sudah punya riwayat BOM/transaksi tetap boleh tambah & hapus foto,
+        //    namun submit tanpa perubahan foto tetap ditolak aturan guardrail
+        $rm = $m['rm'];
+        $this->assertTrue($rm->hasTransactionHistory());
+
+        $this->put(route('items.update', $rm->id), [])
+            ->assertSessionHas('error');
+
+        $this->put(route('items.update', $rm->id), [
+            'image' => UploadedFile::fake()->image('pipa.jpg', 700, 500),
+        ])->assertSessionHas('success');
+
+        $rm->refresh();
+        $rmImgPath = $rm->image_path;
+        $this->assertNotEmpty($rmImgPath);
+        Storage::disk('public')->assertExists($rmImgPath);
+
+        $this->put(route('items.update', $rm->id), [
+            'remove_image' => '1',
+        ])->assertSessionHas('success');
+
+        $rm->refresh();
+        $this->assertNull($rm->image_path);
+        Storage::disk('public')->assertMissing($rmImgPath);
     }
 }

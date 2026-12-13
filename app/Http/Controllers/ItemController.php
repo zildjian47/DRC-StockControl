@@ -6,8 +6,12 @@ use App\Models\Company;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Throwable;
 
 class ItemController extends Controller
 {
@@ -76,14 +80,19 @@ class ItemController extends Controller
     }
 
     /**
-     * Halaman cetak stiker QR Info Rak (satuan, centang massal, atau semua item aktif)
-     * lengkap dengan pengaturan jumlah stiker per item & penambah item langsung dari daftar aktif.
+     * Halaman cetak Label QR Rak (STORE ... 10x5 cm) & Label Barang per Tipe Item
+     * (QC PASS 10x8 cm & PRODUCT LABEL 10x6 cm) lengkap dengan pengatur Qty & muat cepat per tipe.
      */
     public function qrPrint(Request $request)
     {
-        $layout = (string) $request->query('layout', 'a4_3');
-        if (!in_array($layout, ['a4_3', 'a4_4', 'thermal'], true)) {
-            $layout = 'a4_3';
+        $layout = (string) $request->query('layout', 'a4_2');
+        if (!in_array($layout, ['a4_2', 'a4_3', 'a4_4', 'thermal'], true)) {
+            $layout = 'a4_2';
+        }
+
+        $template = (string) $request->query('template', 'rack');
+        if (!in_array($template, ['rack', 'label'], true)) {
+            $template = 'rack';
         }
 
         $ids    = [];
@@ -101,7 +110,15 @@ class ItemController extends Controller
             }
         }
 
-        $query = Item::with('company')->orderBy('type')->orderBy('part_name');
+        $eager = [
+            'company',
+            'bomsAsOutput.inputItem',
+            'bomsAsOutput.process',
+            'bomsAsInput.outputItem',
+            'bomsAsInput.process',
+        ];
+
+        $query = Item::with($eager)->orderBy('type')->orderBy('part_name');
 
         if (!empty($ids)) {
             $query->whereIn('id', $ids);
@@ -121,18 +138,121 @@ class ItemController extends Controller
                 ->with('error', 'Tidak ada item aktif yang cocok untuk dicetak.');
         }
 
-        $rawQtys = $request->input('qtys', []);
+        $rawQtys     = $request->input('qtys', []);
         $formatLabel = function (Item $it, int $qty = 1): array {
+            $companyCode = $it->company->company_code ?? 'INTERNAL';
+            $companyName = $it->company->company_name ?? 'PT. Dian Raya Cipta';
+            $companyType = $it->company->type_company ?? 'INTERNAL';
+
+            // Proses & material pembentuk (untuk Label Rak FG / FG-KOMPONEN / KOMPONEN Internal)
+            $outBoms = $it->bomsAsOutput->filter(fn ($b) => $b->inputItem && !$b->inputItem->trashed());
+
+            $processes = $outBoms
+                ->map(fn ($b) => $b->process?->process_name)
+                ->filter()
+                ->unique()
+                ->values();
+
+            $materials = $outBoms
+                ->map(function ($b) {
+                    $in = $b->inputItem;
+                    return ($in->part_no ? $in->part_no . ' - ' : '') . $in->part_name;
+                })
+                ->unique()
+                ->values();
+
+            // Tujuan produk output (untuk Label Material RM / KOMPONEN Supplier)
+            $inBoms = $it->bomsAsInput->filter(fn ($b) => $b->outputItem && !$b->outputItem->trashed());
+
+            $targetOutputs = $inBoms
+                ->map(function ($b) {
+                    $out = $b->outputItem;
+                    return [
+                        'id'    => $out->id,
+                        'label' => ($out->part_no ? $out->part_no . ' - ' : '') . $out->part_name,
+                    ];
+                })
+                ->unique('id')
+                ->values();
+
+            $targetCount = $targetOutputs->count();
+            if ($targetCount === 0) {
+                $targetDisplay = '-';
+            } elseif ($targetCount <= 2) {
+                $targetDisplay = $targetOutputs->pluck('label')->implode(', ');
+            } else {
+                $targetDisplay = $targetOutputs->take(2)->pluck('label')->implode(', ')
+                    . ' (+' . ($targetCount - 2) . ' PART LAIN)';
+            }
+
+            $isMaterialLabel = $it->type === 'RM'
+                || ($it->type === 'KOMPONEN' && $companyType === 'SUPPLIER');
+
+            $rackTitle = match ($it->type) {
+                'FG'          => 'STORE FINISH GOOD',
+                'FG/KOMPONEN' => 'STORE FG / KOMPONEN',
+                'KOMPONEN'    => 'STORE KOMPONEN',
+                'RM'          => 'STORE RAW MATERIAL',
+                'TRANSIT'     => 'STORE TRANSIT',
+                default       => 'STORE STOCK',
+            };
+
+            $partyLabel = match ($companyType) {
+                'CUSTOMER' => 'CUSTOMER',
+                'SUPPLIER' => 'SUPPLIER',
+                default    => 'INTERNAL',
+            };
+
+            $partyShort = match ($companyType) {
+                'CUSTOMER' => 'CUST',
+                'SUPPLIER' => 'SUPP',
+                default    => 'INT',
+            };
+
+            if ($isMaterialLabel) {
+                $scanChecks = ['INB', 'OUT', 'RET', 'R.SUP'];
+            } else {
+                $scanChecks = match ($it->type) {
+                    'FG'          => ['PROD', 'DELV'],
+                    'FG/KOMPONEN' => ['PROD', 'OUT', 'RET', 'DELV'],
+                    'KOMPONEN'    => ['PROD', 'OUT', 'RET'],
+                    'TRANSIT'     => ['INB', 'DELV'],
+                    default       => ['PROD', 'DELV'],
+                };
+            }
+
+            [$dateCol1, $dateCol2] = match ($it->type) {
+                'TRANSIT'  => ['INBOUND DATE', 'DELIVERY DATE'],
+                'KOMPONEN' => ['PRODUCTION DATE', 'OUT DATE'],
+                default    => ['PRODUCTION DATE', 'DELIVERY DATE'],
+            };
+
             return [
-                'id'           => $it->id,
-                'part_no'      => $it->part_no ?: '-',
-                'part_name'    => $it->part_name,
-                'type'         => $it->type,
-                'uom'          => $it->uom,
-                'company_code' => $it->company->company_code ?? 'INTERNAL',
-                'company_type' => $it->company->type_company ?? 'INTERNAL',
-                'qr_url'       => route('item_cards.show', $it->id),
-                'qty'          => max(1, min(100, $qty)),
+                'id'                    => $it->id,
+                'part_no'               => $it->part_no ?: '-',
+                'part_name'             => $it->part_name,
+                'material_self_display' => ($it->part_no ? $it->part_no . ' - ' : '') . $it->part_name,
+                'image_url'             => $it->image_url,
+                'type'                  => $it->type,
+                'uom'                   => $it->uom,
+                'qty_kanban'            => floatval($it->qty_kanban),
+                'company_code'          => $companyCode,
+                'company_name'          => $companyName,
+                'company_type'          => $companyType,
+                'party_label'           => $partyLabel,
+                'party_short'           => $partyShort,
+                'rack_title'            => $rackTitle,
+                'label_kind'            => $isMaterialLabel ? 'material' : 'product',
+                'processes_text'        => $processes->isNotEmpty() ? $processes->implode(' / ') : '-',
+                'materials_text'        => $materials->isNotEmpty() ? $materials->implode(', ') : '-',
+                'target_display'        => $targetDisplay,
+                'is_shared'             => $targetCount > 1,
+                'target_count'          => $targetCount,
+                'scan_checks'           => $scanChecks,
+                'date_col_1'            => $dateCol1,
+                'date_col_2'            => $dateCol2,
+                'qr_url'                => route('item_cards.show', $it->id),
+                'qty'                   => max(1, min(100, $qty)),
             ];
         };
 
@@ -141,7 +261,7 @@ class ItemController extends Controller
             return $formatLabel($it, $qty);
         })->values();
 
-        $allActiveItems = Item::with('company')
+        $allActiveItems = Item::with($eager)
             ->orderBy('type')
             ->orderBy('part_name')
             ->get()
@@ -152,6 +272,7 @@ class ItemController extends Controller
             'labels'         => $labels,
             'allActiveItems' => $allActiveItems,
             'layout'         => $layout,
+            'template'       => $template,
             'currentUrl'     => $request->getSchemeAndHttpHost(),
             'isLocalUrl'     => str_contains($request->getHost(), 'trycloudflare')
                 || str_contains($request->getHost(), 'ngrok')
@@ -205,6 +326,7 @@ class ItemController extends Controller
                 'max:255',
                 Rule::unique('items', 'part_name')->whereNull('deleted_at'),
             ],
+            'image'      => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
             'type'       => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
             'uom'        => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
             'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
@@ -220,6 +342,9 @@ class ItemController extends Controller
             'part_no.required'  => 'Part No wajib diisi untuk tipe item selain RM.',
             'part_no.unique'    => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
             'part_name.unique'  => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
+            'image.image'       => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+            'image.mimes'       => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+            'image.max'         => 'Ukuran file foto part maksimal 5 MB.',
             'company_id.exists' => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
             'qty_po.max'        => 'Qty PO maksimal 99.999.999,99.',
             'qty_kanban.max'    => 'Qty Kanban maksimal 99.999.999,99.',
@@ -236,33 +361,43 @@ class ItemController extends Controller
             );
         }
 
-        DB::transaction(function () use ($request, $allowsPo) {
-            $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
-            $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
-            $qtyKanban   = ($allowsPo && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
+        $uploadedImagePath = $request->hasFile('image')
+            ? $this->storeOptimizedItemImage($request->file('image'))
+            : null;
 
-            $calc = $allowsPo
-                ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
-                : ['std_day_1_po_wd' => 0, 'std_day_1' => 0];
+        try {
+            DB::transaction(function () use ($request, $allowsPo, $uploadedImagePath) {
+                $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
+                $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
+                $qtyKanban   = ($allowsPo && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
 
-            $item = Item::create([
-                'part_no'         => $request->part_no,
-                'part_name'       => $request->part_name,
-                'type'            => $request->type,
-                'uom'             => $request->uom,
-                'company_id'      => $request->company_id,
-                'qty_po'          => $qtyPo,
-                'working_days'    => $workingDays,
-                'qty_kanban'      => $qtyKanban,
-                'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
-                'std_day_1'       => $calc['std_day_1'],
-            ]);
+                $calc = $allowsPo
+                    ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
+                    : ['std_day_1_po_wd' => 0, 'std_day_1' => 0];
 
-            InventoryStock::firstOrCreate(
-                ['item_id' => $item->id],
-                ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
-            );
-        });
+                $item = Item::create([
+                    'part_no'         => $request->part_no,
+                    'part_name'       => $request->part_name,
+                    'image_path'      => $uploadedImagePath,
+                    'type'            => $request->type,
+                    'uom'             => $request->uom,
+                    'company_id'      => $request->company_id,
+                    'qty_po'          => $qtyPo,
+                    'working_days'    => $workingDays,
+                    'qty_kanban'      => $qtyKanban,
+                    'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                    'std_day_1'       => $calc['std_day_1'],
+                ]);
+
+                InventoryStock::firstOrCreate(
+                    ['item_id' => $item->id],
+                    ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
+                );
+            });
+        } catch (Throwable $e) {
+            $this->deleteItemImage($uploadedImagePath);
+            throw $e;
+        }
 
         return redirect()->route('items.index')->with('success', 'Master Item baru berhasil didaftarkan.');
     }
@@ -270,6 +405,7 @@ class ItemController extends Controller
     public function update(Request $request, Item $item)
     {
         $hasHistory = $item->hasTransactionHistory();
+        $oldImage   = $item->image_path;
 
         if (!$hasHistory) {
             $request->merge([
@@ -293,9 +429,11 @@ class ItemController extends Controller
                     'max:255',
                     Rule::unique('items', 'part_name')->ignore($item->id)->whereNull('deleted_at'),
                 ],
-                'type'       => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
-                'uom'        => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
-                'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
+                'image'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+                'remove_image' => 'nullable|boolean',
+                'type'         => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
+                'uom'          => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
+                'company_id'   => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
             ];
 
             if ($allowsPo) {
@@ -308,6 +446,9 @@ class ItemController extends Controller
                 'part_no.required'  => 'Part No wajib diisi untuk tipe item selain RM.',
                 'part_no.unique'    => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
                 'part_name.unique'  => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
+                'image.image'       => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+                'image.mimes'       => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+                'image.max'         => 'Ukuran file foto part maksimal 5 MB.',
                 'company_id.exists' => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
                 'qty_po.max'        => 'Qty PO maksimal 99.999.999,99.',
                 'qty_kanban.max'    => 'Qty Kanban maksimal 99.999.999,99.',
@@ -331,38 +472,91 @@ class ItemController extends Controller
                 ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
                 : ['std_day_1_po_wd' => 0, 'std_day_1' => 0];
 
-            DB::transaction(function () use ($item, $request, $type, $qtyPo, $workingDays, $qtyKanban, $calc) {
-                $item->update([
-                    'part_no'         => $request->part_no,
-                    'part_name'       => $request->part_name,
-                    'type'            => $type,
-                    'uom'             => $request->uom,
-                    'company_id'      => $request->company_id,
-                    'qty_po'          => $qtyPo,
-                    'working_days'    => $workingDays,
-                    'qty_kanban'      => $qtyKanban,
-                    'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
-                    'std_day_1'       => $calc['std_day_1'],
-                ]);
+            $newImagePath   = $oldImage;
+            $uploadedPath   = null;
+            $shouldCleanOld = false;
 
-                InventoryStock::with('item')
-                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                    ->get()
-                    ->each(fn ($st) => $st->updateDynamicStatus());
-            });
-        } else {
-            if (in_array($item->type, ['RM', 'KOMPONEN'], true)) {
-                return back()->with('error', 'Parameter item bertipe ' . $item->type . ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis.');
+            if ($request->hasFile('image')) {
+                $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                $newImagePath   = $uploadedPath;
+                $shouldCleanOld = !empty($oldImage);
+            } elseif ($request->boolean('remove_image')) {
+                $newImagePath   = null;
+                $shouldCleanOld = !empty($oldImage);
             }
 
+            try {
+                DB::transaction(function () use ($item, $request, $type, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath) {
+                    $item->update([
+                        'part_no'         => $request->part_no,
+                        'part_name'       => $request->part_name,
+                        'image_path'      => $newImagePath,
+                        'type'            => $type,
+                        'uom'             => $request->uom,
+                        'company_id'      => $request->company_id,
+                        'qty_po'          => $qtyPo,
+                        'working_days'    => $workingDays,
+                        'qty_kanban'      => $qtyKanban,
+                        'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                        'std_day_1'       => $calc['std_day_1'],
+                    ]);
+
+                    InventoryStock::with('item')
+                        ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                        ->get()
+                        ->each(fn ($st) => $st->updateDynamicStatus());
+                });
+            } catch (Throwable $e) {
+                $this->deleteItemImage($uploadedPath);
+                throw $e;
+            }
+
+            if ($shouldCleanOld) {
+                $this->deleteItemImage($oldImage);
+            }
+        } else {
             $request->validate([
+                'image'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+                'remove_image' => 'nullable|boolean',
                 'qty_po'       => 'nullable|numeric|min:0|max:' . Item::MAX_QTY,
                 'working_days' => 'nullable|integer|min:0|max:366',
                 'qty_kanban'   => 'nullable|numeric|min:0|max:' . Item::MAX_QTY,
             ], [
+                'image.image'    => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+                'image.mimes'    => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+                'image.max'      => 'Ukuran file foto part maksimal 5 MB.',
                 'qty_po.max'     => 'Qty PO maksimal 99.999.999,99.',
                 'qty_kanban.max' => 'Qty Kanban maksimal 99.999.999,99.',
             ]);
+
+            $hasImageChange = $request->hasFile('image') || $request->boolean('remove_image');
+
+            if (in_array($item->type, ['RM', 'KOMPONEN'], true)) {
+                if (!$hasImageChange) {
+                    return back()->with('error', 'Parameter item bertipe ' . $item->type . ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis.');
+                }
+
+                $uploadedPath   = $request->hasFile('image')
+                    ? $this->storeOptimizedItemImage($request->file('image'))
+                    : null;
+                $newImagePath   = $request->hasFile('image') ? $uploadedPath : null;
+                $shouldCleanOld = !empty($oldImage);
+
+                try {
+                    DB::transaction(function () use ($item, $newImagePath) {
+                        $item->update(['image_path' => $newImagePath]);
+                    });
+                } catch (Throwable $e) {
+                    $this->deleteItemImage($uploadedPath);
+                    throw $e;
+                }
+
+                if ($shouldCleanOld) {
+                    $this->deleteItemImage($oldImage);
+                }
+
+                return redirect()->route('items.index')->with('success', 'Foto visual part berhasil diperbarui.');
+            }
 
             $qtyPo       = $request->filled('qty_po') ? round((float) $request->qty_po, 2) : 0;
             $workingDays = $request->filled('working_days') ? (int) $request->working_days : 0;
@@ -370,20 +564,43 @@ class ItemController extends Controller
 
             $calc = Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban);
 
-            DB::transaction(function () use ($item, $qtyPo, $workingDays, $qtyKanban, $calc) {
-                $item->update([
-                    'qty_po'          => $qtyPo,
-                    'working_days'    => $workingDays,
-                    'qty_kanban'      => $qtyKanban,
-                    'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
-                    'std_day_1'       => $calc['std_day_1'],
-                ]);
+            $newImagePath   = $oldImage;
+            $uploadedPath   = null;
+            $shouldCleanOld = false;
 
-                InventoryStock::with('item')
-                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                    ->get()
-                    ->each(fn ($st) => $st->updateDynamicStatus());
-            });
+            if ($request->hasFile('image')) {
+                $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                $newImagePath   = $uploadedPath;
+                $shouldCleanOld = !empty($oldImage);
+            } elseif ($request->boolean('remove_image')) {
+                $newImagePath   = null;
+                $shouldCleanOld = !empty($oldImage);
+            }
+
+            try {
+                DB::transaction(function () use ($item, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath) {
+                    $item->update([
+                        'image_path'      => $newImagePath,
+                        'qty_po'          => $qtyPo,
+                        'working_days'    => $workingDays,
+                        'qty_kanban'      => $qtyKanban,
+                        'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                        'std_day_1'       => $calc['std_day_1'],
+                    ]);
+
+                    InventoryStock::with('item')
+                        ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+                        ->get()
+                        ->each(fn ($st) => $st->updateDynamicStatus());
+                });
+            } catch (Throwable $e) {
+                $this->deleteItemImage($uploadedPath);
+                throw $e;
+            }
+
+            if ($shouldCleanOld) {
+                $this->deleteItemImage($oldImage);
+            }
         }
 
         return redirect()->route('items.index')->with('success', 'Data Master Item berhasil diperbarui.');
@@ -405,10 +622,14 @@ class ItemController extends Controller
             return redirect()->route('items.index')->with('success', 'Item berhasil dinonaktifkan karena sudah memiliki riwayat transaksi.');
         }
 
+        $oldImage = $item->image_path;
+
         DB::transaction(function () use ($item) {
             InventoryStock::where('item_id', $item->id)->delete();
             $item->forceDelete();
         });
+
+        $this->deleteItemImage($oldImage);
 
         return redirect()->route('items.index')->with('success', 'Item belum memiliki riwayat transaksi dan berhasil dihapus permanen.');
     }
@@ -441,5 +662,73 @@ class ItemController extends Controller
         });
 
         return redirect()->route('items.trashed')->with('success', 'Item berhasil diaktifkan kembali.');
+    }
+
+    /**
+     * Resize & kompres otomatis foto part (maks sisi 600px, JPEG kualitas 75%) ke storage/app/public/items/.
+     */
+    private function storeOptimizedItemImage(UploadedFile $file): string
+    {
+        $filename = 'items/' . Str::uuid()->toString() . '.jpg';
+
+        if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+            $raw = @file_get_contents($file->getRealPath());
+            if ($raw !== false) {
+                $src = @imagecreatefromstring($raw);
+                if ($src !== false) {
+                    // Perbaiki rotasi foto HP dari EXIF JPEG jika tersedia
+                    if (function_exists('exif_read_data') && str_contains(strtolower((string) $file->getMimeType()), 'jpeg')) {
+                        $exif = @exif_read_data($file->getRealPath());
+                        $ori  = (int) ($exif['Orientation'] ?? 1);
+                        if ($ori === 3) {
+                            $src = imagerotate($src, 180, 0);
+                        } elseif ($ori === 6) {
+                            $src = imagerotate($src, -90, 0);
+                        } elseif ($ori === 8) {
+                            $src = imagerotate($src, 90, 0);
+                        }
+                    }
+
+                    $srcW = imagesx($src);
+                    $srcH = imagesy($src);
+                    $max  = 600;
+
+                    if ($srcW > $max || $srcH > $max) {
+                        $scale = min($max / max(1, $srcW), $max / max(1, $srcH));
+                        $dstW  = max(1, (int) round($srcW * $scale));
+                        $dstH  = max(1, (int) round($srcH * $scale));
+                    } else {
+                        $dstW = max(1, $srcW);
+                        $dstH = max(1, $srcH);
+                    }
+
+                    $dst   = imagecreatetruecolor($dstW, $dstH);
+                    $white = imagecolorallocate($dst, 255, 255, 255);
+                    imagefill($dst, 0, 0, $white);
+                    imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+                    ob_start();
+                    imagejpeg($dst, null, 75);
+                    $binary = ob_get_clean();
+
+                    imagedestroy($src);
+                    imagedestroy($dst);
+
+                    if (is_string($binary) && $binary !== '') {
+                        Storage::disk('public')->put($filename, $binary);
+                        return $filename;
+                    }
+                }
+            }
+        }
+
+        return (string) $file->store('items', 'public');
+    }
+
+    private function deleteItemImage(?string $path): void
+    {
+        if (!empty($path) && Storage::disk('public')->exists($path)) {
+            Storage::disk('public')->delete($path);
+        }
     }
 }

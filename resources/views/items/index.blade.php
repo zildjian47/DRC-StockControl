@@ -72,7 +72,7 @@
 
     <div class="panel"
          x-data="masterItemPage({{ $items->count() }}, {{ Js::from($companiesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('items.qr_print')) }}, {{ Js::from(route('exports.items')) }})"
-         @open-add-item.window="addOpen = true; addError = ''; syncAddCompany()"
+         @open-add-item.window="openAddModal()"
          @print-qr-smart.window="openQrPrint('smart')"
          @export-items.window="exportData()"
          x-init="syncAddCompany(); recalc()"
@@ -115,7 +115,7 @@
              class="px-4 py-2.5 bg-blue-50/80 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div class="flex items-center gap-2 text-slate-700">
                 <span class="pill pill-info num" x-text="selectedIds.length + ' TERPILIH'"></span>
-                <span>Siap dicetak sebagai label QR Info Rak (URL permanen).</span>
+                <span>Siap dicetak sebagai Label Rak maupun Label Barang (URL QR permanen).</span>
             </div>
             <div class="flex items-center gap-2">
                 <button type="button" class="btn btn-sm" @click="clearSelection()">Batal Pilih</button>
@@ -171,6 +171,7 @@
                                 'id'           => $item->id,
                                 'part_no'      => $item->part_no ?? '',
                                 'part_name'    => $item->part_name,
+                                'image_url'    => $item->image_url ?? '',
                                 'type'         => $item->type,
                                 'uom'          => $item->uom,
                                 'company_id'   => $item->company_id !== null ? (string) $item->company_id : '',
@@ -259,7 +260,7 @@
                                     <a href="{{ route('items.qr_print', ['item_id' => $item->id]) }}"
                                        target="_blank"
                                        class="act-btn"
-                                       title="Cetak Label QR Info Rak">
+                                       title="Cetak Label QR">
                                         <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                             <rect x="3" y="3" width="7" height="7" rx="1"/>
                                             <rect x="14" y="3" width="7" height="7" rx="1"/>
@@ -296,7 +297,7 @@
                     </button>
                 </div>
 
-                <form action="{{ route('items.store') }}" method="POST" novalidate
+                <form action="{{ route('items.store') }}" method="POST" enctype="multipart/form-data" novalidate
                       @submit.prevent="submitAdd($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
@@ -306,6 +307,9 @@
                         <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau Item</div>
                             <div class="sumc">
+                                <div x-show="addImagePreview" x-cloak class="mb-2 rounded border border-slate-200 bg-white overflow-hidden flex items-center justify-center" style="height: 112px;">
+                                    <img :src="addImagePreview" alt="Pratinjau foto part" class="max-h-full max-w-full object-contain">
+                                </div>
                                 <div class="dlg-code num" x-text="addPartNo || '–'"></div>
                                 <div class="dlg-name uppercase" x-text="addPartName || 'NAMA PART'"></div>
                                 <div class="flex items-center gap-2 mt-1">
@@ -392,6 +396,23 @@
                                 </div>
                             </div>
 
+                            {{-- FOTO VISUAL PART (OPSIONAL) --}}
+                            <div class="pt-1 border-t border-slate-100">
+                                <label class="lbl" for="add_image">
+                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional · untuk Label Rak &amp; Info Item)</span>
+                                </label>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input id="add_image" x-ref="addImageInput" type="file" name="image"
+                                           accept="image/jpeg,image/png,image/webp"
+                                           @change="onAddImageChange($event)"
+                                           class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
+                                    <button type="button" x-show="addImagePreview" x-cloak @click="clearAddImage()" class="btn btn-sm">
+                                        Hapus Pilihan
+                                    </button>
+                                </div>
+                                <p class="hint">Format JPG, PNG, atau WebP (maks. 5 MB). Foto otomatis diperkecil agar ringan di server.</p>
+                            </div>
+
                             <div x-show="allowsPo(addType)" class="space-y-2 pt-1 border-t border-slate-100">
                                 <div class="dlg-k">
                                     Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
@@ -439,15 +460,22 @@
                     </button>
                 </div>
 
-                <form :action="'{{ url('items') }}/' + editData.id" method="POST" novalidate
+                <form :action="'{{ url('items') }}/' + editData.id" method="POST" enctype="multipart/form-data" novalidate
                       @submit.prevent="submitEdit($el)"
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
                     @method('PUT')
+                    <input type="hidden" name="remove_image" :value="editRemoveImage ? '1' : '0'">
                     <div class="dlg-split">
                         <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau Item</div>
                             <div class="sumc">
+                                <div x-show="editImagePreview" x-cloak class="mb-2 rounded border border-slate-200 bg-white overflow-hidden flex items-center justify-center" style="height: 112px;">
+                                    <img :src="editImagePreview" alt="Pratinjau foto part" class="max-h-full max-w-full object-contain">
+                                </div>
+                                <div x-show="!editImagePreview && editRemoveImage" x-cloak class="mb-2 rounded border border-dashed border-rose-300 bg-rose-50 px-2 py-3 text-center text-[11px] font-semibold text-rose-700">
+                                    Foto akan dihapus saat disimpan
+                                </div>
                                 <div class="dlg-code num" x-text="editData.part_no || '–'"></div>
                                 <div class="dlg-name uppercase" x-text="editData.part_name || 'NAMA PART'"></div>
                                 <div class="flex items-center gap-2 mt-1">
@@ -481,7 +509,7 @@
                             <template x-if="editData.has_history">
                                 <div class="alert alert-crit text-xs leading-relaxed">
                                     <x-icon name="alert" />
-                                    <div>Identitas utama terkunci karena item ini sudah memiliki riwayat transaksi / BOM. Anda tetap dapat memperbarui parameter PO, Working Days, dan Kanban (untuk tipe FG, FG/KOMPONEN, &amp; TRANSIT).</div>
+                                    <div>Identitas utama terkunci karena item ini sudah memiliki riwayat transaksi / BOM. Anda tetap dapat memperbarui foto visual part, serta parameter PO, Working Days, dan Kanban (untuk tipe FG, FG/KOMPONEN, &amp; TRANSIT).</div>
                                 </div>
                             </template>
 
@@ -539,6 +567,31 @@
                                 </div>
                             </div>
 
+                            {{-- FOTO VISUAL PART (SELALU BISA DIPERBARUI MESKI SUDAH ADA TRANSAKSI) --}}
+                            <div class="pt-1 border-t border-slate-100">
+                                <label class="lbl" for="edit_image">
+                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional · selalu bisa ditambah/diganti)</span>
+                                </label>
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <input id="edit_image" x-ref="editImageInput" type="file" name="image"
+                                           accept="image/jpeg,image/png,image/webp"
+                                           @change="onEditImageChange($event)"
+                                           class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
+                                    <button type="button" x-show="editNewFile" x-cloak @click="cancelNewEditImage()" class="btn btn-sm">
+                                        Batal Pilih
+                                    </button>
+                                    <button type="button" x-show="editData.image_url && !editNewFile && !editRemoveImage" x-cloak
+                                            @click="markRemoveEditImage()" class="btn btn-sm btn-danger">
+                                        Hapus Foto
+                                    </button>
+                                    <button type="button" x-show="editRemoveImage && !editNewFile" x-cloak
+                                            @click="undoRemoveEditImage()" class="btn btn-sm">
+                                        Urungkan Hapus
+                                    </button>
+                                </div>
+                                <p class="hint">Format JPG, PNG, atau WebP (maks. 5 MB). Kosongkan jika tidak ingin mengganti foto saat ini.</p>
+                            </div>
+
                             <div x-show="allowsPo(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
                                 <div class="dlg-k">
                                     Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
@@ -571,7 +624,7 @@
                     <div class="panel-foot">
                         <button type="button" class="btn" @click="editOpen = false">Batal</button>
                         <button type="submit" class="btn btn-primary"
-                                :disabled="editData.has_history && !allowsPo(editData.type)">
+                                :disabled="editData.has_history && !allowsPo(editData.type) && !editNewFile && !editRemoveImage">
                             Simpan Perubahan
                         </button>
                     </div>
@@ -651,6 +704,9 @@
     <script>
         function masterItemPage(initialCount, companiesList, openInitially, oldAdd, qrPrintBase, exportBase) {
             const MAX_QTY = 99999999.99;
+            const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+            const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
             return {
                 q: '',
                 fType: '',
@@ -670,13 +726,20 @@
                 addPo: (oldAdd && oldAdd.qty_po !== undefined) ? oldAdd.qty_po : '',
                 addWd: (oldAdd && oldAdd.working_days !== undefined) ? oldAdd.working_days : '',
                 addKb: (oldAdd && oldAdd.qty_kanban !== undefined) ? oldAdd.qty_kanban : '',
+                addImagePreview: '',
+                addObjectUrl: '',
                 addError: '',
                 editOpen: false,
                 editError: '',
+                editImagePreview: '',
+                editObjectUrl: '',
+                editNewFile: false,
+                editRemoveImage: false,
                 editData: {
                     id: null,
                     part_no: '',
                     part_name: '',
+                    image_url: '',
                     type: 'FG',
                     uom: 'PCS',
                     company_id: '',
@@ -699,6 +762,98 @@
                     has_history: false
                 },
 
+                openAddModal() {
+                    this.addOpen = true;
+                    this.addError = '';
+                    this.clearAddImage();
+                    this.syncAddCompany();
+                },
+                validateImageFile(file) {
+                    if (!file) return '';
+                    if (file.type && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
+                        return 'Format foto part yang didukung hanya JPG, PNG, atau WebP.';
+                    }
+                    if (file.size > MAX_IMAGE_BYTES) {
+                        return 'Ukuran file foto part maksimal 5 MB.';
+                    }
+                    return '';
+                },
+                onAddImageChange(e) {
+                    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+                    this.addError = '';
+                    if (this.addObjectUrl) {
+                        URL.revokeObjectURL(this.addObjectUrl);
+                        this.addObjectUrl = '';
+                    }
+                    if (!file) {
+                        this.addImagePreview = '';
+                        return;
+                    }
+                    const err = this.validateImageFile(file);
+                    if (err) {
+                        this.addError = err;
+                        this.addImagePreview = '';
+                        e.target.value = '';
+                        return;
+                    }
+                    this.addObjectUrl = URL.createObjectURL(file);
+                    this.addImagePreview = this.addObjectUrl;
+                },
+                clearAddImage() {
+                    if (this.addObjectUrl) {
+                        URL.revokeObjectURL(this.addObjectUrl);
+                        this.addObjectUrl = '';
+                    }
+                    this.addImagePreview = '';
+                    if (this.$refs.addImageInput) {
+                        this.$refs.addImageInput.value = '';
+                    }
+                },
+                onEditImageChange(e) {
+                    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+                    this.editError = '';
+                    if (this.editObjectUrl) {
+                        URL.revokeObjectURL(this.editObjectUrl);
+                        this.editObjectUrl = '';
+                    }
+                    if (!file) {
+                        this.editNewFile = false;
+                        this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
+                        return;
+                    }
+                    const err = this.validateImageFile(file);
+                    if (err) {
+                        this.editError = err;
+                        this.editNewFile = false;
+                        this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
+                        e.target.value = '';
+                        return;
+                    }
+                    this.editRemoveImage = false;
+                    this.editNewFile = true;
+                    this.editObjectUrl = URL.createObjectURL(file);
+                    this.editImagePreview = this.editObjectUrl;
+                },
+                cancelNewEditImage() {
+                    if (this.editObjectUrl) {
+                        URL.revokeObjectURL(this.editObjectUrl);
+                        this.editObjectUrl = '';
+                    }
+                    this.editNewFile = false;
+                    this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
+                    if (this.$refs.editImageInput) {
+                        this.$refs.editImageInput.value = '';
+                    }
+                },
+                markRemoveEditImage() {
+                    this.cancelNewEditImage();
+                    this.editRemoveImage = true;
+                    this.editImagePreview = '';
+                },
+                undoRemoveEditImage() {
+                    this.editRemoveImage = false;
+                    this.editImagePreview = this.editData.image_url || '';
+                },
                 exportData() {
                     const params = new URLSearchParams();
                     if (this.q.trim()) params.set('q', this.q.trim());
@@ -880,7 +1035,11 @@
                     this.editError = '';
                     if (this.editData.has_history) {
                         if (!this.allowsPo(this.editData.type)) {
-                            this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis.';
+                            if (!this.editNewFile && !this.editRemoveImage) {
+                                this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis. Pilih atau hapus foto jika ingin memperbarui foto part.';
+                                return;
+                            }
+                            formEl.submit();
                             return;
                         }
                         const poErr = this.validatePoParams(this.editData.qty_po, this.editData.working_days, this.editData.qty_kanban);
@@ -926,12 +1085,23 @@
                     formEl.submit();
                 },
                 openEdit(payload) {
+                    if (this.editObjectUrl) {
+                        URL.revokeObjectURL(this.editObjectUrl);
+                        this.editObjectUrl = '';
+                    }
                     this.editData = Object.assign({}, payload, {
+                        image_url: payload.image_url || '',
                         company_id: payload.company_id !== null && payload.company_id !== undefined ? String(payload.company_id) : ''
                     });
+                    this.editImagePreview = this.editData.image_url;
+                    this.editNewFile = false;
+                    this.editRemoveImage = false;
                     this.editError = '';
                     this.editOpen = true;
                     this.$nextTick(() => {
+                        if (this.$refs.editImageInput) {
+                            this.$refs.editImageInput.value = '';
+                        }
                         if (this.$refs.editCompanySelect) {
                             this.$refs.editCompanySelect.value = String(this.editData.company_id || '');
                         }

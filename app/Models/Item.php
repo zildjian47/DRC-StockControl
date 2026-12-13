@@ -21,6 +21,7 @@ class Item extends Model
     protected $fillable = [
         'part_no',
         'part_name',
+        'image_path',
         'type',
         'uom',
         'company_id',
@@ -44,6 +45,18 @@ class Item extends Model
         static::saved(function (self $item) {
             $item->cachedStdDay1 = null;
         });
+    }
+
+    /**
+     * URL relatif foto visual part di disk public (kebal ganti domain / Cloudflare Tunnel).
+     */
+    public function getImageUrlAttribute(): ?string
+    {
+        if (empty($this->image_path)) {
+            return null;
+        }
+
+        return '/storage/' . ltrim((string) $this->image_path, '/');
     }
 
     /**
@@ -881,6 +894,7 @@ class Item extends Model
             'id'            => $this->id,
             'part_no'       => $this->part_no ?: '-',
             'part_name'     => $this->part_name,
+            'image_url'     => $this->image_url,
             'type'          => $this->type,
             'uom'           => $this->uom,
             'company'       => $this->company ? ($this->company->company_code . ' — ' . $this->company->company_name) : 'INTERNAL',
