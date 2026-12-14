@@ -43,47 +43,70 @@
         }
 
         /* =========================================================
-           GRID CETAK A4 & TERMAL
+           GRID CETAK A4 PORTRAIT & TERMAL
            ========================================================= */
+        .qr-group-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin: 14px 0 8px;
+            padding: 0 2px;
+            font-size: 12px;
+            font-weight: 700;
+            color: #475569;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+        .qr-group-block:first-child .qr-group-head {
+            margin-top: 0;
+        }
         .qr-grid {
             display: grid;
-            gap: 4mm;
             align-items: start;
         }
         .qr-grid.layout-a4_2 {
-            grid-template-columns: repeat(2, 100mm);
+            grid-template-columns: repeat(2, 98mm);
+            justify-content: center;
+            gap: 3.5mm;
+        }
+        .qr-grid.layout-a4_3 {
+            grid-template-columns: repeat(3, auto);
             justify-content: center;
             gap: 3mm;
         }
-        .qr-grid.layout-a4_3 {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 3mm;
-        }
         .qr-grid.layout-a4_4 {
-            grid-template-columns: repeat(4, minmax(0, 1fr));
+            grid-template-columns: repeat(4, auto);
+            justify-content: center;
             gap: 2.5mm;
         }
         .qr-grid.layout-thermal {
             grid-template-columns: 1fr;
-            max-width: 100mm;
+            max-width: 98mm;
             margin: 0 auto;
             gap: 4mm;
         }
 
         .lbl-wrap {
+            width: 98mm;
             break-inside: avoid;
             page-break-inside: avoid;
             background: #FFFFFF;
             box-shadow: 0 1px 4px rgba(15, 30, 51, 0.12);
         }
+        .layout-a4_3 .lbl-wrap {
+            zoom: 0.64;
+        }
+        .layout-a4_4 .lbl-wrap {
+            zoom: 0.48;
+        }
 
         /* =========================================================
-           TEMPLATE 1: LABEL RAK (STORE ... — 100mm x 50mm)
+           TEMPLATE 1: LABEL RAK (STORE ... — 98mm x 50mm)
            ========================================================= */
         .rack-card {
-            width: 100mm;
+            width: 98mm;
             height: 50mm;
-            border: 1.4px solid #243E6B;
+            border: 1pt solid #243E6B;
             background: #FFFFFF;
             display: flex;
             flex-direction: column;
@@ -91,41 +114,45 @@
             color: #0F172A;
         }
         .rack-top {
-            flex: 1 1 auto;
+            height: 36.6mm;
+            flex: 0 0 36.6mm;
             display: flex;
-            min-height: 0;
+            overflow: hidden;
         }
         .rack-left {
             flex: 1 1 auto;
             min-width: 0;
+            height: 36.6mm;
             display: flex;
             flex-direction: column;
+            overflow: hidden;
         }
         .rack-banner {
             background: #2C4673;
             color: #FFFFFF;
-            height: 7.4mm;
+            height: 7.2mm;
+            flex: 0 0 7.2mm;
             padding: 0 2mm;
             display: flex;
             align-items: center;
             gap: 2mm;
-            flex: none;
+            overflow: hidden;
         }
         .rack-logo {
             background: #FFFFFF;
             color: #1E3A63;
             font-weight: 800;
             font-style: italic;
-            font-size: 8.5pt;
+            font-size: 8.2pt;
             line-height: 1;
-            padding: 0.9mm 1.6mm;
+            padding: 0.8mm 1.5mm;
             border-radius: 1px;
             letter-spacing: -0.02em;
             flex: none;
         }
         .rack-title {
             font-weight: 800;
-            font-size: 10.5pt;
+            font-size: 10pt;
             letter-spacing: 0.03em;
             text-transform: uppercase;
             white-space: nowrap;
@@ -134,14 +161,16 @@
         }
         .rack-party {
             background: #EDF2F8;
-            border-bottom: 0.8px solid #CBD5E1;
-            padding: 0.7mm 2mm;
+            border-bottom: 1pt solid #CBD5E1;
+            height: 4.3mm;
+            flex: 0 0 4.3mm;
+            padding: 0 2mm;
             display: flex;
-            align-items: baseline;
+            align-items: center;
             gap: 1.5mm;
-            font-size: 6.2pt;
-            line-height: 1.15;
-            flex: none;
+            font-size: 6pt;
+            line-height: 1;
+            overflow: hidden;
         }
         .rack-party-k {
             color: #475569;
@@ -158,16 +187,16 @@
             text-overflow: ellipsis;
         }
         .rack-info {
-            flex: 1 1 auto;
-            min-height: 0;
-            padding: 1mm 2mm 0.8mm;
+            height: 25.1mm;
+            flex: 0 0 25.1mm;
+            padding: 1mm 2mm 0.9mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
-            gap: 0.8mm;
+            overflow: hidden;
         }
         .rack-lbl {
-            font-size: 5pt;
+            font-size: 4.9pt;
             font-weight: 700;
             color: #64748B;
             letter-spacing: 0.04em;
@@ -175,7 +204,7 @@
             line-height: 1;
         }
         .rack-partname {
-            font-size: 8.4pt;
+            font-size: 8.2pt;
             font-weight: 800;
             color: #0F172A;
             line-height: 1.12;
@@ -187,20 +216,23 @@
         }
         .rack-mid {
             display: flex;
-            align-items: stretch;
+            align-items: flex-end;
             gap: 2mm;
-            flex: 1 1 auto;
-            min-height: 0;
+            height: 16.4mm;
+            flex: 0 0 16.4mm;
+            overflow: hidden;
         }
         .rack-mid-left {
             flex: 1 1 auto;
             min-width: 0;
+            height: 16.4mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
+            overflow: hidden;
         }
         .rack-partno {
-            font-size: 8.8pt;
+            font-size: 8.4pt;
             font-weight: 800;
             color: #1E293B;
             line-height: 1.1;
@@ -212,37 +244,41 @@
         .rack-qty-row {
             display: flex;
             align-items: stretch;
-            gap: 1.8mm;
-            margin-top: 0.8mm;
+            gap: 1.6mm;
+            height: 9.8mm;
+            flex: 0 0 9.8mm;
+            overflow: hidden;
         }
         .rack-qty-box {
             background: #2C4673;
             color: #FFFFFF;
             border-radius: 2px;
-            width: 15.5mm;
-            flex: none;
-            padding: 0.8mm 1mm;
+            width: 15mm;
+            height: 9.8mm;
+            flex: 0 0 15mm;
+            padding: 0.7mm 0.8mm;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             text-align: center;
             line-height: 1;
+            overflow: hidden;
         }
         .rack-qty-k {
-            font-size: 4.5pt;
+            font-size: 4.4pt;
             font-weight: 700;
             letter-spacing: 0.03em;
             opacity: 0.9;
         }
         .rack-qty-v {
-            font-size: 11pt;
+            font-size: 10.5pt;
             font-weight: 800;
             margin: 0.5mm 0 0.3mm;
             font-variant-numeric: tabular-nums;
         }
         .rack-qty-u {
-            font-size: 5pt;
+            font-size: 4.9pt;
             font-weight: 700;
             opacity: 0.95;
         }
@@ -252,10 +288,11 @@
             display: flex;
             flex-direction: column;
             justify-content: center;
-            gap: 0.7mm;
+            gap: 0.8mm;
+            overflow: hidden;
         }
         .rack-bom-v {
-            font-size: 6pt;
+            font-size: 5.8pt;
             font-weight: 700;
             color: #0F172A;
             line-height: 1.15;
@@ -264,26 +301,31 @@
             text-overflow: ellipsis;
         }
         .rack-visual {
-            width: 24mm;
-            flex: 0 0 24mm;
+            width: 22.5mm;
+            height: 16.4mm;
+            flex: 0 0 22.5mm;
             display: flex;
             flex-direction: column;
-            min-height: 0;
+            justify-content: flex-end;
+            overflow: hidden;
         }
         .rack-visual-box {
-            flex: 1 1 auto;
-            min-height: 14mm;
-            margin-top: 0.4mm;
-            border: 0.8px solid #CBD5E1;
+            width: 22.5mm;
+            height: 13.6mm;
+            flex: 0 0 13.6mm;
+            margin-top: 0.5mm;
+            border: 1pt solid #CBD5E1;
             border-radius: 1.5px;
             background: #FFFFFF;
             display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            padding: 0.5mm;
+            padding: 0.6mm;
         }
         .rack-visual-box img {
+            width: 100%;
+            height: 100%;
             max-width: 100%;
             max-height: 100%;
             object-fit: contain;
@@ -291,94 +333,98 @@
         }
         .rack-qr-col {
             width: 21.5mm;
+            height: 36.6mm;
             flex: 0 0 21.5mm;
-            border-left: 1px solid #243E6B;
+            border-left: 1pt solid #243E6B;
             padding: 1mm 1.2mm;
             display: flex;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             background: #FFFFFF;
+            overflow: hidden;
         }
         .rack-qr-lbl {
-            font-size: 5.5pt;
+            font-size: 5.4pt;
             font-weight: 800;
             color: #243E6B;
             letter-spacing: 0.04em;
             margin-bottom: 0.8mm;
         }
-        .rack-qr-svg {
-            width: 18.5mm;
-            height: 18.5mm;
-            display: grid;
-            place-items: center;
-        }
-        .rack-qr-svg svg {
-            width: 100%;
-            height: 100%;
+        .rack-qr-img {
+            width: 18.2mm;
+            height: 18.2mm;
             display: block;
+            object-fit: contain;
         }
         .rack-mon-head {
             background: #2C4673;
             color: #FFFFFF;
-            font-size: 5.2pt;
+            height: 3.4mm;
+            flex: 0 0 3.4mm;
+            font-size: 5.1pt;
             font-weight: 700;
             letter-spacing: 0.05em;
             text-transform: uppercase;
-            padding: 0.6mm 2mm;
-            line-height: 1.1;
-            flex: none;
+            padding: 0 2mm;
+            display: flex;
+            align-items: center;
+            line-height: 1;
+            overflow: hidden;
         }
         .rack-mon-tbl {
             width: 100%;
-            border-collapse: collapse;
+            border-collapse: separate;
+            border-spacing: 0;
             table-layout: fixed;
-            height: 9.8mm;
-            flex: none;
+            flex: 1 1 auto;
         }
         .rack-mon-tbl th {
             background: #EDF2F8;
+            background-clip: padding-box;
             color: #1E293B;
-            font-size: 5.4pt;
+            height: 3.4mm;
+            font-size: 5.3pt;
             font-weight: 800;
             text-align: center;
-            padding: 0.5mm 1mm;
-            border-right: 0.9px solid #94A3B8;
-            border-bottom: 0.9px solid #94A3B8;
-            line-height: 1.1;
+            padding: 0 1mm;
+            border-right: 1pt solid #94A3B8;
+            border-bottom: 1pt solid #94A3B8;
+            line-height: 1;
         }
         .rack-mon-tbl th:last-child,
         .rack-mon-tbl td:last-child {
             border-right: 0;
         }
         .rack-mon-tbl td {
-            height: 6.2mm;
             background: #FFFFFF;
-            border-right: 0.9px solid #94A3B8;
+            border-right: 1pt solid #94A3B8;
         }
 
         /* =========================================================
-           TEMPLATE 2A: LABEL MATERIAL (QC PASS — 100mm x 80mm)
+           TEMPLATE 2A: LABEL MATERIAL SUPPLIER (QC PASS — 98mm x 80mm)
            ========================================================= */
         .mat-card {
-            width: 100mm;
+            width: 98mm;
             height: 80mm;
-            border: 1.4px solid #0F172A;
             background: #FFFFFF;
             color: #0F172A;
-            overflow: hidden;
         }
         .mat-tbl {
             width: 100%;
             height: 100%;
-            border-collapse: collapse;
+            border-collapse: separate;
+            border-spacing: 0;
+            border-top: 1pt solid #0F172A;
+            border-left: 1pt solid #0F172A;
             table-layout: fixed;
         }
         .mat-tbl td {
-            border: 0.85px solid #0F172A;
-            padding: 0.8mm 1.8mm;
+            border-right: 1pt solid #0F172A;
+            border-bottom: 1pt solid #0F172A;
+            padding: 0.4mm 1.8mm;
             vertical-align: middle;
-            overflow: hidden;
+            background: transparent;
         }
         .mat-brand {
             font-size: 13pt;
@@ -389,7 +435,7 @@
             line-height: 1;
         }
         .mat-co {
-            font-size: 9pt;
+            font-size: 8.8pt;
             font-weight: 800;
             text-align: center;
             letter-spacing: 0.02em;
@@ -400,58 +446,74 @@
             font-weight: 800;
             text-align: center;
             vertical-align: top !important;
-            padding-top: 1.5mm !important;
-            color: #1E293B;
+            padding-top: 1.4mm !important;
+            color: #0F172A;
         }
         .mat-k {
-            font-size: 6.2pt;
+            font-size: 6pt;
             font-weight: 800;
             text-transform: uppercase;
-            color: #1E293B;
+            color: #0F172A;
             line-height: 1.1;
+            white-space: nowrap;
         }
         .mat-v {
-            font-size: 7.4pt;
+            font-size: 7pt;
             font-weight: 800;
             color: #0F172A;
             line-height: 1.15;
             text-transform: uppercase;
             word-break: break-word;
         }
+        .mat-clamp-1 {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .mat-clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            max-height: 7.4mm;
+            line-height: 1.18;
+        }
         .mat-shared-tag {
             display: inline-block;
-            font-size: 5.4pt;
+            font-size: 5.2pt;
             font-weight: 800;
-            border: 0.8px solid #0F172A;
-            padding: 0.2mm 1.2mm;
+            border: 0.9pt solid #0F172A;
+            padding: 0.1mm 1mm;
             margin-left: 1mm;
             border-radius: 1.5px;
             vertical-align: middle;
+            line-height: 1.1;
         }
         .mat-checks {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 2mm;
+            gap: 1.5mm;
+            padding: 0 0.5mm;
         }
         .mat-chk-item {
             display: inline-flex;
             align-items: center;
-            gap: 1.2mm;
-            font-size: 6.4pt;
+            gap: 1.1mm;
+            font-size: 6.2pt;
             font-weight: 800;
             white-space: nowrap;
         }
         .chk-box {
             display: inline-block;
-            width: 3.4mm;
-            height: 3.4mm;
-            border: 1px solid #0F172A;
+            width: 3.2mm;
+            height: 3.2mm;
+            border: 1pt solid #0F172A;
             background: #FFFFFF;
             flex: none;
         }
         .mat-uom {
-            font-size: 6.4pt;
+            font-size: 6.2pt;
             font-weight: 800;
             color: #334155;
             text-align: right;
@@ -462,53 +524,38 @@
             vertical-align: middle !important;
             padding: 1.2mm !important;
         }
-        .mat-qr-svg {
+        .mat-qr-img {
             width: 24.5mm;
             height: 24.5mm;
             margin: 0 auto;
-            display: grid;
-            place-items: center;
-        }
-        .mat-qr-svg svg {
-            width: 100%;
-            height: 100%;
             display: block;
+            object-fit: contain;
         }
 
         /* =========================================================
-           TEMPLATE 2B: PRODUCT LABEL (FM-QC-006 Rev.01 — 100mm x 60mm)
+           TEMPLATE 2B: PRODUCT LABEL (98mm x 60mm)
            ========================================================= */
         .prod-card {
-            width: 100mm;
+            width: 98mm;
             height: 60mm;
             background: #FFFFFF;
             color: #0F172A;
-            display: flex;
-            flex-direction: column;
-            padding: 0.8mm 1mm 1mm;
-            overflow: hidden;
-        }
-        .prod-docno {
-            font-size: 5.4pt;
-            font-weight: 700;
-            text-align: right;
-            color: #334155;
-            line-height: 1.1;
-            margin-bottom: 0.6mm;
-            flex: none;
         }
         .prod-tbl {
             width: 100%;
-            flex: 1 1 auto;
-            border-collapse: collapse;
+            height: 100%;
+            border-collapse: separate;
+            border-spacing: 0;
+            border-top: 1pt solid #0F172A;
+            border-left: 1pt solid #0F172A;
             table-layout: fixed;
-            border: 1.4px solid #0F172A;
         }
         .prod-tbl td {
-            border: 0.85px solid #0F172A;
-            padding: 0.6mm 1.2mm;
+            border-right: 1pt solid #0F172A;
+            border-bottom: 1pt solid #0F172A;
+            padding: 0.5mm 1mm;
             vertical-align: middle;
-            overflow: hidden;
+            background: transparent;
         }
         .prod-brand {
             font-size: 13.5pt;
@@ -526,63 +573,69 @@
             line-height: 1;
         }
         .prod-chk-cell {
-            padding: 0.7mm 1.2mm !important;
+            padding: 0.8mm 1.4mm !important;
             vertical-align: middle !important;
         }
         .prod-chk-title {
-            font-size: 5.2pt;
+            font-size: 5.3pt;
             font-weight: 800;
             text-align: center;
-            border-bottom: 0.7px solid #0F172A;
-            padding-bottom: 0.4mm;
-            margin-bottom: 0.7mm;
+            border-bottom: 1pt solid #0F172A;
+            padding-bottom: 0.5mm;
+            margin-bottom: 1mm;
             line-height: 1;
+            letter-spacing: 0.02em;
         }
         .prod-chk-grid {
             display: grid;
-            gap: 0.8mm 1.5mm;
+            align-items: center;
         }
         .prod-chk-grid.cols-1 {
             grid-template-columns: 1fr;
+            gap: 1.1mm;
+            padding: 0 2mm;
         }
         .prod-chk-grid.cols-2 {
             grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1.1mm 1.8mm;
         }
         .prod-chk-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            gap: 1mm;
-            font-size: 6pt;
+            gap: 0.8mm;
+            font-size: 5.6pt;
             font-weight: 800;
             line-height: 1;
+            white-space: nowrap;
         }
         .prod-chk-box {
             display: inline-block;
-            width: 3.1mm;
-            height: 3.1mm;
-            border: 0.95px solid #0F172A;
+            width: 2.9mm;
+            height: 2.9mm;
+            border: 1pt solid #0F172A;
             background: #FFFFFF;
             flex: none;
         }
         .prod-col-h {
-            font-size: 6pt;
+            font-size: 5.5pt;
             font-weight: 800;
             text-align: center;
             text-transform: uppercase;
-            background: #F8FAFC;
-            line-height: 1.1;
-            padding: 0.7mm 0.8mm !important;
+            background: transparent;
+            line-height: 1.12;
+            padding: 0.4mm 0.6mm !important;
         }
         .prod-val-cust {
-            font-size: 10.5pt;
+            font-size: 11pt;
             font-weight: 800;
             text-align: center;
             line-height: 1.1;
+            text-transform: uppercase;
             word-break: break-word;
         }
         .prod-val-partno {
-            font-size: 8.6pt;
+            font-size: 8.2pt;
             font-weight: 800;
             text-align: center;
             line-height: 1.15;
@@ -607,36 +660,15 @@
             font-size: 5.5pt;
             font-weight: 700;
             color: #475569;
-            margin-top: 0.4mm;
+            margin-top: 0.5mm;
             text-align: center;
         }
-        .prod-qr-svg {
-            width: 16.5mm;
-            height: 16.5mm;
+        .prod-qr-img {
+            width: 16mm;
+            height: 16mm;
             margin: 0 auto;
-            display: grid;
-            place-items: center;
-        }
-        .prod-qr-svg svg {
-            width: 100%;
-            height: 100%;
             display: block;
-        }
-
-        /* Skala adaptif saat user memilih A4 3 Kolom / 4 Kolom */
-        .layout-a4_3 .rack-card,
-        .layout-a4_3 .mat-card,
-        .layout-a4_3 .prod-card,
-        .layout-a4_4 .rack-card,
-        .layout-a4_4 .mat-card,
-        .layout-a4_4 .prod-card {
-            width: 100%;
-        }
-        .layout-a4_3 .lbl-wrap {
-            zoom: 0.64;
-        }
-        .layout-a4_4 .lbl-wrap {
-            zoom: 0.48;
+            object-fit: contain;
         }
 
         /* Dropdown Pencarian Tambah Item */
@@ -656,7 +688,7 @@
 
         @page {
             size: A4 portrait;
-            margin: 5mm 3mm;
+            margin: 6mm 5mm;
         }
 
         @media print {
@@ -674,17 +706,23 @@
             .lbl-wrap {
                 box-shadow: none !important;
             }
+            .print-break-before {
+                page-break-before: always;
+                break-before: page;
+            }
             .qr-grid.layout-a4_2 {
-                grid-template-columns: repeat(2, 100mm);
-                justify-content: start;
-                gap: 3mm;
+                grid-template-columns: repeat(2, 98mm);
+                justify-content: center;
+                gap: 3.5mm;
             }
             .qr-grid.layout-a4_3 {
-                grid-template-columns: repeat(3, minmax(0, 1fr));
+                grid-template-columns: repeat(3, auto);
+                justify-content: center;
                 gap: 3mm;
             }
             .qr-grid.layout-a4_4 {
-                grid-template-columns: repeat(4, minmax(0, 1fr));
+                grid-template-columns: repeat(4, auto);
+                justify-content: center;
                 gap: 2.5mm;
             }
             .qr-grid.layout-thermal {
@@ -692,7 +730,7 @@
                 max-width: none;
             }
             .layout-thermal .lbl-wrap {
-                width: 100mm;
+                width: 98mm;
                 margin: 0 auto 3mm;
                 page-break-after: always;
                 break-after: page;
@@ -944,19 +982,18 @@
                 </div>
 
                 <p class="hint" style="margin: 0">
-                    Tips Cetak Presisi: Pada jendela print browser pilih kertas <b>A4</b>, <b>Scale: 100%</b>, dan aktifkan <b>Background graphics</b> agar warna biru Label Rak tercetak persis (Label Rak <b>10×5 cm</b>, Product Label <b>10×6 cm</b>, Material QC Pass <b>10×8 cm</b>).
+                    Tips Cetak Presisi: Pada jendela print browser pilih kertas <b>A4 · Portrait</b>, <b>Scale: 100%</b>, dan aktifkan <b>Background graphics</b> agar warna biru Label Rak tercetak persis. Product Label (10×6 cm) dan Label Material (10×8 cm) otomatis dipisah halaman saat dicetak bersamaan.
                 </p>
             </div>
         </section>
 
         {{-- =====================================================================
-             PRATINJAU & AREA CETAK LABEL QR
+             MODE 1: PRATINJAU & CETAK LABEL RAK (10×5 CM)
              ===================================================================== --}}
-        <div class="qr-grid" :class="'layout-' + layout" x-show="expandedCards.length > 0">
-            <template x-for="card in expandedCards" :key="template + '-' + card._key">
-                <div class="lbl-wrap">
-                    {{-- MODE 1: LABEL RAK (STORE ... — 100mm x 50mm) --}}
-                    <template x-if="template === 'rack'">
+        <template x-if="template === 'rack' && expandedCards.length > 0">
+            <div class="qr-grid" :class="'layout-' + layout">
+                <template x-for="card in expandedCards" :key="'rk-' + card._key">
+                    <div class="lbl-wrap">
                         <article class="rack-card">
                             <div class="rack-top">
                                 <div class="rack-left">
@@ -1003,7 +1040,7 @@
                                             <div class="rack-visual">
                                                 <div class="rack-lbl">VISUAL PART</div>
                                                 <div class="rack-visual-box">
-                                                    <img x-show="card.image_url" :src="card.image_url" :alt="card.part_name">
+                                                    <img x-show="card.image_url" :src="card.image_url" :alt="card.part_name" decoding="async">
                                                 </div>
                                             </div>
                                         </div>
@@ -1012,7 +1049,7 @@
 
                                 <div class="rack-qr-col">
                                     <div class="rack-qr-lbl">SCAN HERE</div>
-                                    <div class="rack-qr-svg" x-html="qrSvg(card.qr_url)" :aria-label="'QR ' + card.part_name"></div>
+                                    <img class="rack-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
                                 </div>
                             </div>
 
@@ -1032,149 +1069,183 @@
                                 </tbody>
                             </table>
                         </article>
-                    </template>
+                    </div>
+                </template>
+            </div>
+        </template>
 
-                    {{-- MODE 2A: LABEL MATERIAL SUPPLIER (QC PASS — 100mm x 80mm) --}}
-                    <template x-if="template === 'label' && card.label_kind === 'material'">
-                        <article class="mat-card">
-                            <table class="mat-tbl">
-                                <colgroup>
-                                    <col style="width: 27mm;">
-                                    <col style="width: 43mm;">
-                                    <col style="width: 30mm;">
-                                </colgroup>
-                                <tbody>
-                                    <tr style="height: 7.5mm;">
-                                        <td class="mat-brand">DRC</td>
-                                        <td class="mat-co">PT. DIAN RAYA CIPTA</td>
-                                        <td class="mat-qc" rowspan="2">QC PASS</td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">TGL DITERIMA</td>
-                                        <td></td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">DARI PERUSAHAAN</td>
-                                        <td class="mat-v" colspan="2" x-text="card.company_code + ' — ' + card.company_name"></td>
-                                    </tr>
-                                    <tr style="height: 8mm;">
-                                        <td class="mat-k">TUJUAN PART</td>
-                                        <td class="mat-v" colspan="2">
-                                            <span x-text="card.target_display"></span>
-                                            <span class="mat-shared-tag" x-show="card.is_shared">SHARED</span>
-                                        </td>
-                                    </tr>
-                                    <tr style="height: 8mm;">
-                                        <td class="mat-k">MATERIAL</td>
-                                        <td class="mat-v" colspan="2" x-text="card.material_self_display"></td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">LOKASI AREA</td>
-                                        <td colspan="2"></td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">CEK SCAN QR</td>
-                                        <td colspan="2">
-                                            <div class="mat-checks">
-                                                <template x-for="ck in card.scan_checks" :key="'mc-' + card._key + '-' + ck">
-                                                    <span class="mat-chk-item">
-                                                        <span class="chk-box"></span>
-                                                        <span x-text="ck"></span>
-                                                    </span>
-                                                </template>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <tr style="height: 11mm;">
-                                        <td class="mat-k">JUMLAH</td>
-                                        <td class="mat-uom" x-text="card.uom"></td>
-                                        <td class="mat-qr-cell" rowspan="4">
-                                            <div class="mat-qr-svg" x-html="qrSvg(card.qr_url)" :aria-label="'QR ' + card.part_name"></div>
-                                        </td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">PENERIMA 1</td>
-                                        <td></td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">PENERIMA 2</td>
-                                        <td></td>
-                                    </tr>
-                                    <tr style="height: 6.5mm;">
-                                        <td class="mat-k">SISA MATERIAL</td>
-                                        <td class="mat-uom" x-text="card.uom"></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </article>
-                    </template>
-
-                    {{-- MODE 2B: PRODUCT LABEL (FM-QC-006 Rev.01 — 100mm x 60mm) --}}
-                    <template x-if="template === 'label' && card.label_kind === 'product'">
-                        <article class="prod-card">
-                            <div class="prod-docno">No Doc : FM-QC-006 Rev.01</div>
-                            <table class="prod-tbl">
-                                <colgroup>
-                                    <col style="width: 18mm;">
-                                    <col style="width: 24mm;">
-                                    <col style="width: 18mm;">
-                                    <col style="width: 17mm;">
-                                    <col style="width: 21mm;">
-                                </colgroup>
-                                <tbody>
-                                    <tr style="height: 14.5mm;">
-                                        <td class="prod-brand">DRC</td>
-                                        <td class="prod-title" colspan="3">PRODUCT LABEL</td>
-                                        <td class="prod-chk-cell">
-                                            <div class="prod-chk-title">CEK SCAN QR</div>
-                                            <div class="prod-chk-grid" :class="card.scan_checks.length > 2 ? 'cols-2' : 'cols-1'">
-                                                <template x-for="ck in card.scan_checks" :key="'pc-' + card._key + '-' + ck">
-                                                    <div class="prod-chk-row">
-                                                        <span x-text="ck"></span>
-                                                        <span class="prod-chk-box"></span>
+        {{-- =====================================================================
+             MODE 2: PRATINJAU & CETAK LABEL BARANG PER TIPE (DIPISAH 6 CM VS 8 CM)
+             ===================================================================== --}}
+        <template x-if="template === 'label' && expandedCards.length > 0">
+            <div>
+                {{-- GRUP 2A: PRODUCT LABEL (98mm x 60mm) --}}
+                <div class="qr-group-block" x-show="productCards.length > 0">
+                    <div class="qr-group-head no-print">
+                        <span>Product Label · 10×6 cm (FG, FG/Komponen, Komponen Internal, Transit)</span>
+                        <span class="count-chip"><span x-text="productCards.length"></span><span>LABEL</span></span>
+                    </div>
+                    <div class="qr-grid" :class="'layout-' + layout">
+                        <template x-for="card in productCards" :key="'pr-' + card._key">
+                            <div class="lbl-wrap">
+                                <article class="prod-card">
+                                    <table class="prod-tbl">
+                                        <colgroup>
+                                            <col style="width: 16mm;">
+                                            <col style="width: 25mm;">
+                                            <col style="width: 16mm;">
+                                            <col style="width: 16mm;">
+                                            <col style="width: 25mm;">
+                                        </colgroup>
+                                        <tbody>
+                                            <tr style="height: 24%;">
+                                                <td class="prod-brand">DRC</td>
+                                                <td class="prod-title" colspan="3">PRODUCT LABEL</td>
+                                                <td class="prod-chk-cell">
+                                                    <div class="prod-chk-title">CEK SCAN QR</div>
+                                                    <div class="prod-chk-grid" :class="card.scan_checks.length > 2 ? 'cols-2' : 'cols-1'">
+                                                        <template x-for="ck in card.scan_checks" :key="'pc-' + card._key + '-' + ck">
+                                                            <div class="prod-chk-row">
+                                                                <span x-text="ck"></span>
+                                                                <span class="prod-chk-box"></span>
+                                                            </div>
+                                                        </template>
                                                     </div>
-                                                </template>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                    <tr style="height: 5mm;">
-                                        <td class="prod-col-h" x-text="card.party_short"></td>
-                                        <td class="prod-col-h">PART NO</td>
-                                        <td class="prod-col-h" colspan="2">PART NAME</td>
-                                        <td class="prod-col-h">QTY/KBN</td>
-                                    </tr>
-                                    <tr style="height: 13.5mm;">
-                                        <td class="prod-val-cust" x-text="card.company_code"></td>
-                                        <td class="prod-val-partno num" x-text="card.part_no"></td>
-                                        <td class="prod-val-partname" colspan="2" x-text="card.part_name"></td>
-                                        <td>
-                                            <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
-                                            <div class="prod-val-uom" x-text="card.uom"></div>
-                                        </td>
-                                    </tr>
-                                    <tr style="height: 5mm;">
-                                        <td class="prod-col-h">NO LOT</td>
-                                        <td class="prod-col-h">QR CODE</td>
-                                        <td class="prod-col-h" x-text="card.date_col_1"></td>
-                                        <td class="prod-col-h" x-text="card.date_col_2"></td>
-                                        <td class="prod-col-h">STATUS QC</td>
-                                    </tr>
-                                    <tr style="height: 18mm;">
-                                        <td></td>
-                                        <td style="text-align: center; padding: 0.6mm;">
-                                            <div class="prod-qr-svg" x-html="qrSvg(card.qr_url)" :aria-label="'QR ' + card.part_name"></div>
-                                        </td>
-                                        <td></td>
-                                        <td></td>
-                                        <td></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </article>
-                    </template>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 9%;">
+                                                <td class="prod-col-h" x-text="card.party_short"></td>
+                                                <td class="prod-col-h">PART NO</td>
+                                                <td class="prod-col-h" colspan="2">PART NAME</td>
+                                                <td class="prod-col-h">QTY/KBN</td>
+                                            </tr>
+                                            <tr style="height: 24%;">
+                                                <td class="prod-val-cust" x-text="card.company_short || card.company_code"></td>
+                                                <td class="prod-val-partno num" x-text="card.part_no"></td>
+                                                <td class="prod-val-partname" colspan="2" x-text="card.part_name"></td>
+                                                <td>
+                                                    <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
+                                                    <div class="prod-val-uom" x-text="card.uom"></div>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 10%;">
+                                                <td class="prod-col-h">NO LOT</td>
+                                                <td class="prod-col-h">QR CODE</td>
+                                                <td class="prod-col-h" x-text="card.date_col_1"></td>
+                                                <td class="prod-col-h" x-text="card.date_col_2"></td>
+                                                <td class="prod-col-h">STATUS QC</td>
+                                            </tr>
+                                            <tr style="height: 33%;">
+                                                <td></td>
+                                                <td style="text-align: center; padding: 0.6mm;">
+                                                    <img class="prod-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
+                                                </td>
+                                                <td></td>
+                                                <td></td>
+                                                <td></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </article>
+                            </div>
+                        </template>
+                    </div>
                 </div>
-            </template>
-        </div>
+
+                {{-- GRUP 2B: LABEL MATERIAL SUPPLIER (98mm x 80mm) — OTOMATIS HALAMAN BARU SAAT PRINT --}}
+                <div class="qr-group-block"
+                     x-show="materialCards.length > 0"
+                     :class="productCards.length > 0 ? 'print-break-before' : ''">
+                    <div class="qr-group-head no-print">
+                        <span>Label Material QC Pass · 10×8 cm (RM &amp; Komponen Supplier)</span>
+                        <span class="count-chip"><span x-text="materialCards.length"></span><span>LABEL</span></span>
+                    </div>
+                    <div class="qr-grid" :class="'layout-' + layout">
+                        <template x-for="card in materialCards" :key="'mt-' + card._key">
+                            <div class="lbl-wrap">
+                                <article class="mat-card">
+                                    <table class="mat-tbl">
+                                        <colgroup>
+                                            <col style="width: 26mm;">
+                                            <col style="width: 42mm;">
+                                            <col style="width: 30mm;">
+                                        </colgroup>
+                                        <tbody>
+                                            <tr style="height: 9.5%;">
+                                                <td class="mat-brand">DRC</td>
+                                                <td class="mat-co">PT. DIAN RAYA CIPTA</td>
+                                                <td class="mat-qc" rowspan="2">QC PASS</td>
+                                            </tr>
+                                            <tr style="height: 7.5%;">
+                                                <td class="mat-k">TGL DITERIMA</td>
+                                                <td></td>
+                                            </tr>
+                                            <tr style="height: 8%;">
+                                                <td class="mat-k">DARI PERUSAHAAN</td>
+                                                <td class="mat-v" colspan="2">
+                                                    <div class="mat-clamp-1" x-text="card.company_code + ' — ' + card.company_name"></div>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 11.5%;">
+                                                <td class="mat-k">TUJUAN PART</td>
+                                                <td class="mat-v" colspan="2">
+                                                    <div class="mat-clamp-2">
+                                                        <span x-text="card.target_display"></span>
+                                                        <span class="mat-shared-tag" x-show="card.is_shared">SHARED</span>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 9%;">
+                                                <td class="mat-k">MATERIAL</td>
+                                                <td class="mat-v" colspan="2">
+                                                    <div class="mat-clamp-2" x-text="card.material_self_display"></div>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 7.5%;">
+                                                <td class="mat-k">LOKASI AREA</td>
+                                                <td colspan="2"></td>
+                                            </tr>
+                                            <tr style="height: 8%;">
+                                                <td class="mat-k">CEK SCAN QR</td>
+                                                <td colspan="2">
+                                                    <div class="mat-checks">
+                                                        <template x-for="ck in card.scan_checks" :key="'mc-' + card._key + '-' + ck">
+                                                            <span class="mat-chk-item">
+                                                                <span class="chk-box"></span>
+                                                                <span x-text="ck"></span>
+                                                            </span>
+                                                        </template>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 11%;">
+                                                <td class="mat-k">JUMLAH</td>
+                                                <td class="mat-uom" x-text="card.uom"></td>
+                                                <td class="mat-qr-cell" rowspan="4">
+                                                    <img class="mat-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
+                                                </td>
+                                            </tr>
+                                            <tr style="height: 9.3%;">
+                                                <td class="mat-k">PENERIMA 1</td>
+                                                <td></td>
+                                            </tr>
+                                            <tr style="height: 9.3%;">
+                                                <td class="mat-k">PENERIMA 2</td>
+                                                <td></td>
+                                            </tr>
+                                            <tr style="height: 9.4%;">
+                                                <td class="mat-k">SISA MATERIAL</td>
+                                                <td class="mat-uom" x-text="card.uom"></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </article>
+                            </div>
+                        </template>
+                    </div>
+                </div>
+            </div>
+        </template>
 
         <div x-show="expandedCards.length === 0" x-cloak class="panel panel-body text-center text-xs text-slate-500 no-print">
             Belum ada label QR yang dipilih untuk dicetak.
@@ -1229,7 +1300,7 @@
                 selectedAddItem: null,
                 dropdownOpen: false,
                 activeIdx: 0,
-                svgCache: {},
+                qrUriCache: {},
 
                 init() {
                     if (typeof window.qrcode !== 'function') {
@@ -1331,17 +1402,27 @@
                     });
                     return out;
                 },
-                qrSvg(text) {
+                get productCards() {
+                    return this.expandedCards.filter(c => c.label_kind === 'product');
+                },
+                get materialCards() {
+                    return this.expandedCards.filter(c => c.label_kind === 'material');
+                },
+                qrDataUri(text) {
                     const key = String(text || '');
                     if (!key || typeof window.qrcode !== 'function') return '';
-                    if (this.svgCache[key]) return this.svgCache[key];
+                    if (this.qrUriCache[key]) return this.qrUriCache[key];
 
                     const qr = window.qrcode(0, 'M');
                     qr.addData(key);
                     qr.make();
-                    const svg = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
-                    this.svgCache[key] = svg;
-                    return svg;
+                    let svg = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
+                    if (!svg.includes('xmlns=')) {
+                        svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
+                    }
+                    const uri = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+                    this.qrUriCache[key] = uri;
+                    return uri;
                 }
             };
         }

@@ -20,6 +20,7 @@ class ItemCardAndQrTest extends TestCase
     private User $ppic;
     private User $staffMaterial;
     private User $staffFg;
+    private User $staffQc;
 
     protected function setUp(): void
     {
@@ -51,6 +52,16 @@ class ItemCardAndQrTest extends TestCase
             'username'          => 'riko.fg',
             'email'             => 'riko.fg@drc.co.id',
             'role'              => User::ROLE_STAFF_FG,
+            'status'            => User::STATUS_ACTIVE,
+            'password'          => Hash::make('password123'),
+            'email_verified_at' => now(),
+        ]);
+
+        $this->staffQc = User::create([
+            'name'              => 'Dewi Lestari (QC)',
+            'username'          => 'dewi.qc',
+            'email'             => 'dewi.qc@drc.co.id',
+            'role'              => User::ROLE_STAFF_QC,
             'status'            => User::STATUS_ACTIVE,
             'password'          => Hash::make('password123'),
             'email_verified_at' => now(),
@@ -143,7 +154,7 @@ class ItemCardAndQrTest extends TestCase
 
     public function test_01_portal_scanner_menampilkan_cek_info_stok_untuk_semua_role(): void
     {
-        foreach ([$this->ppic, $this->staffMaterial, $this->staffFg] as $user) {
+        foreach ([$this->ppic, $this->staffMaterial, $this->staffFg, $this->staffQc] as $user) {
             $this->actingAs($user)
                 ->get(route('scanner.portal'))
                 ->assertOk()
@@ -266,8 +277,8 @@ class ItemCardAndQrTest extends TestCase
         $this->assertTrue($ppicResp->viewData('canViewPo'));
         $this->assertEquals(4321.0, (float) $ppicResp->viewData('poParams')['qty_po']);
 
-        // STAFF_MATERIAL dan STAFF_FG tidak boleh melihat blok PO, angka 4321, maupun tombol Cetak QR
-        foreach ([$this->staffMaterial, $this->staffFg] as $staff) {
+        // STAFF_MATERIAL, STAFF_FG, dan STAFF_QC tidak boleh melihat blok PO, angka 4321, maupun tombol Cetak QR
+        foreach ([$this->staffMaterial, $this->staffFg, $this->staffQc] as $staff) {
             $resp = $this->actingAs($staff)
                 ->get(route('item_cards.show', $fg->id))
                 ->assertOk()
@@ -403,6 +414,10 @@ class ItemCardAndQrTest extends TestCase
             ->get(route('items.qr_print', ['item_id' => $fg->id]))
             ->assertForbidden();
 
+        $this->actingAs($this->staffQc)
+            ->get(route('items.qr_print', ['item_id' => $fg->id]))
+            ->assertForbidden();
+
         // PPIC tanpa memilih item -> kembali ke Master Item dengan pesan error
         $this->actingAs($this->ppic)
             ->get(route('items.qr_print'))
@@ -494,7 +509,8 @@ class ItemCardAndQrTest extends TestCase
         ])->assertSessionHas('success');
 
         $resp = $this->get(route('items.qr_print', ['all' => 1, 'template' => 'label']))
-            ->assertOk();
+            ->assertOk()
+            ->assertDontSee('FM-QC-006');
 
         $byId = collect($resp->viewData('labels'))->keyBy('id');
 
@@ -506,15 +522,18 @@ class ItemCardAndQrTest extends TestCase
         $this->assertTrue($rmLbl['is_shared']);
         $this->assertStringContainsString('KMP-BRK-01 - BRACKET BASE', $rmLbl['target_display']);
         $this->assertStringContainsString('FGK-PLT-01 - PLATE LOWER', $rmLbl['target_display']);
+        $this->assertSame('KS', $rmLbl['company_short']);
 
         // 2. KOMPONEN (Supplier) -> Label Material QC PASS
         $kmpSupLbl = $byId[$kmpSup->id];
         $this->assertSame('material', $kmpSupLbl['label_kind']);
         $this->assertSame(['INB', 'OUT', 'RET', 'R.SUP'], $kmpSupLbl['scan_checks']);
 
-        // 3. KOMPONEN (Internal) -> Product Label dengan PROD, OUT, RET & kolom OUT DATE + info BOM di Label Rak
+        // 3. KOMPONEN (Internal) -> Product Label tanpa dobel prefix INT-, PROD/OUT/RET & OUT DATE
         $kmpIntLbl = $byId[$m['kmp']->id];
         $this->assertSame('product', $kmpIntLbl['label_kind']);
+        $this->assertSame('INT', $kmpIntLbl['party_short']);
+        $this->assertSame('DRC', $kmpIntLbl['company_short']);
         $this->assertSame(['PROD', 'OUT', 'RET'], $kmpIntLbl['scan_checks']);
         $this->assertSame('PRODUCTION DATE', $kmpIntLbl['date_col_1']);
         $this->assertSame('OUT DATE', $kmpIntLbl['date_col_2']);
@@ -525,18 +544,23 @@ class ItemCardAndQrTest extends TestCase
         $fgkLbl = $byId[$fgk->id];
         $this->assertSame('product', $fgkLbl['label_kind']);
         $this->assertSame('STORE FG / KOMPONEN', $fgkLbl['rack_title']);
+        $this->assertSame('DRC', $fgkLbl['company_short']);
         $this->assertSame(['PROD', 'OUT', 'RET', 'DELV'], $fgkLbl['scan_checks']);
 
-        // 5. FG (Customer) -> Product Label dengan PROD, DELV
+        // 5. FG (Customer) -> Product Label tanpa dobel prefix CUS-, PROD & DELV
         $fgLbl = $byId[$m['fg']->id];
         $this->assertSame('product', $fgLbl['label_kind']);
         $this->assertSame('STORE FINISH GOOD', $fgLbl['rack_title']);
+        $this->assertSame('CUST', $fgLbl['party_short']);
+        $this->assertSame('DPM', $fgLbl['company_short']);
         $this->assertSame(['PROD', 'DELV'], $fgLbl['scan_checks']);
 
-        // 6. TRANSIT (Supplier) -> Product Label dengan INB, DELV & INBOUND DATE
+        // 6. TRANSIT (Supplier) -> Product Label tanpa dobel prefix SUP-, INB & DELV
         $trsLbl = $byId[$transit->id];
         $this->assertSame('product', $trsLbl['label_kind']);
         $this->assertSame('STORE TRANSIT', $trsLbl['rack_title']);
+        $this->assertSame('SUPP', $trsLbl['party_short']);
+        $this->assertSame('KS', $trsLbl['company_short']);
         $this->assertSame(['INB', 'DELV'], $trsLbl['scan_checks']);
         $this->assertSame('INBOUND DATE', $trsLbl['date_col_1']);
         $this->assertSame('DELIVERY DATE', $trsLbl['date_col_2']);

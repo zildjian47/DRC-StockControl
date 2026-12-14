@@ -110,6 +110,11 @@ class ItemController extends Controller
             }
         }
 
+        if (empty($ids) && !$request->boolean('all')) {
+            return redirect()->route('items.index')
+                ->with('error', 'Pilih minimal 1 item untuk mencetak label QR.');
+        }
+
         $eager = [
             'company',
             'bomsAsOutput.inputItem',
@@ -118,31 +123,14 @@ class ItemController extends Controller
             'bomsAsInput.process',
         ];
 
-        $query = Item::with($eager)->orderBy('type')->orderBy('part_name');
-
-        if (!empty($ids)) {
-            $query->whereIn('id', $ids);
-        } elseif ($request->boolean('all')) {
-            if ($request->filled('type')) {
-                $query->where('type', $request->query('type'));
-            }
-        } else {
-            return redirect()->route('items.index')
-                ->with('error', 'Pilih minimal 1 item untuk mencetak label QR.');
-        }
-
-        $items = $query->get();
-
-        if ($items->isEmpty()) {
-            return redirect()->route('items.index')
-                ->with('error', 'Tidak ada item aktif yang cocok untuk dicetak.');
-        }
-
-        $rawQtys     = $request->input('qtys', []);
         $formatLabel = function (Item $it, int $qty = 1): array {
-            $companyCode = $it->company->company_code ?? 'INTERNAL';
-            $companyName = $it->company->company_name ?? 'PT. Dian Raya Cipta';
-            $companyType = $it->company->type_company ?? 'INTERNAL';
+            $companyCode  = $it->company->company_code ?? 'INTERNAL';
+            $companyName  = $it->company->company_name ?? 'PT. Dian Raya Cipta';
+            $companyType  = $it->company->type_company ?? 'INTERNAL';
+            $strippedCode = preg_replace('/^(?:CUST|CUS|SUPP|SUP|INT)[\-\s_]+/i', '', trim((string) $companyCode));
+            $companyShort = ($strippedCode !== null && trim($strippedCode) !== '')
+                ? trim($strippedCode)
+                : $companyCode;
 
             // Proses & material pembentuk (untuk Label Rak FG / FG-KOMPONEN / KOMPONEN Internal)
             $outBoms = $it->bomsAsOutput->filter(fn ($b) => $b->inputItem && !$b->inputItem->trashed());
@@ -237,6 +225,7 @@ class ItemController extends Controller
                 'uom'                   => $it->uom,
                 'qty_kanban'            => floatval($it->qty_kanban),
                 'company_code'          => $companyCode,
+                'company_short'         => $companyShort,
                 'company_name'          => $companyName,
                 'company_type'          => $companyType,
                 'party_label'           => $partyLabel,
@@ -256,17 +245,36 @@ class ItemController extends Controller
             ];
         };
 
-        $labels = $items->map(function (Item $it) use ($rawQtys, $formatLabel) {
-            $qty = is_array($rawQtys) && isset($rawQtys[$it->id]) ? (int) $rawQtys[$it->id] : 1;
-            return $formatLabel($it, $qty);
-        })->values();
-
+        // Ambil & format seluruh item aktif sekali saja (hindari query & pemetaan BOM ganda)
         $allActiveItems = Item::with($eager)
             ->orderBy('type')
             ->orderBy('part_name')
             ->get()
             ->map(fn (Item $it) => $formatLabel($it, 1))
             ->values();
+
+        if (!empty($ids)) {
+            $idLookup = array_flip($ids);
+            $selected = $allActiveItems->filter(fn (array $row) => isset($idLookup[$row['id']]))->values();
+        } else {
+            $typeFilter = $request->filled('type') ? (string) $request->query('type') : '';
+            $selected   = $typeFilter !== ''
+                ? $allActiveItems->filter(fn (array $row) => $row['type'] === $typeFilter)->values()
+                : $allActiveItems;
+        }
+
+        if ($selected->isEmpty()) {
+            return redirect()->route('items.index')
+                ->with('error', 'Tidak ada item aktif yang cocok untuk dicetak.');
+        }
+
+        $rawQtys = $request->input('qtys', []);
+        $labels  = $selected->map(function (array $row) use ($rawQtys) {
+            if (is_array($rawQtys) && isset($rawQtys[$row['id']])) {
+                $row['qty'] = max(1, min(100, (int) $rawQtys[$row['id']]));
+            }
+            return $row;
+        })->values();
 
         return view('items.qr-print', [
             'labels'         => $labels,
