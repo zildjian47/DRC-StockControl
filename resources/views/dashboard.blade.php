@@ -7,23 +7,14 @@
                     <a href="{{ route('exports.stock', ['format' => 'xlsx', 'snapshot_mode' => '07', 'source' => 'dashboard_stock_07']) }}"
                        class="btn"
                        title="Export seluruh posisi Stock 07:00 ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
-                        <span>Stock 07:00 Excel</span>
+                        <x-icon name="download" />
+                        <span>Excel 07:00</span>
                     </a>
                     <a href="{{ route('exports.stock', ['format' => 'pdf', 'snapshot_mode' => '07', 'source' => 'dashboard_stock_07']) }}"
                        class="btn"
                        title="Export seluruh posisi Stock 07:00 ke PDF">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="16" y1="13" x2="8" y2="13"/>
-                            <line x1="16" y1="17" x2="8" y2="17"/>
-                        </svg>
-                        <span>Stock 07:00 PDF</span>
+                        <x-icon name="file-text" />
+                        <span>PDF 07:00</span>
                     </a>
                 </span>
             </x-slot>
@@ -100,7 +91,7 @@
             <div class="grid grid-cols-1 xl:grid-cols-3 gap-[18px] items-stretch">
                 <section class="panel xl:col-span-2 flex flex-col">
                     <div class="panel-head" style="position: static;">
-                        <h3 class="panel-title">Output produksi, 7 hari terakhir</h3>
+                        <h3 class="panel-title">Output Produksi 7 Hari Terakhir</h3>
                     </div>
                     <div class="panel-body flex-1 flex flex-col justify-between">
                         @php
@@ -111,7 +102,7 @@
                             $max = max(1, $series->max('v'));
                             $W = 560; $H = 225; $L = 46; $R = 12; $T = 16; $B = 28; $step = ($W - $L - $R) / 7; $bw = 36;
                         @endphp
-                        <svg viewBox="0 0 {{ $W }} {{ $H }}" class="w-full h-auto min-h-[250px]" role="img" aria-label="Output produksi 7 hari terakhir">
+                        <svg viewBox="0 0 {{ $W }} {{ $H }}" class="w-full h-auto min-h-[210px] sm:min-h-[250px]" role="img" aria-label="Output produksi 7 hari terakhir">
                             @foreach ([0, 0.5, 1] as $g)
                                 @php $y = $T + ($H - $T - $B) * (1 - $g); @endphp
                                 <line x1="{{ $L }}" x2="{{ $W - $R }}" y1="{{ $y }}" y2="{{ $y }}" stroke="var(--line)" stroke-width="1"/>
@@ -133,13 +124,13 @@
                                 <text x="{{ $x + $bw / 2 }}" y="{{ $H - 8 }}" text-anchor="middle" fill="var(--mut)" font-size="11" font-family="Inter, sans-serif">{{ $s['label'] }}</text>
                             @endforeach
                         </svg>
-                        <p class="hint mt-2">Batang paling kanan adalah akumulasi output hari ini dan masih berjalan.</p>
+                        <p class="hint mt-2">Batang terakhir merupakan akumulasi output hari ini.</p>
                     </div>
                 </section>
 
                 <section class="panel flex flex-col">
                     <div class="panel-head" style="position: static;">
-                        <h3 class="panel-title">Perlu tindakan</h3>
+                        <h3 class="panel-title">Perlu Tindakan</h3>
                     </div>
                     <div class="panel-body flex-1 flex flex-col justify-between gap-4">
                         <div class="divide-y divide-slate-200 border-b border-slate-200 text-[13px]">
@@ -152,45 +143,45 @@
                             </div>
                             <div class="flex items-center justify-between py-3.5">
                                 <div>
-                                    <div class="font-semibold text-slate-900">Total Item Stock Rendah</div>
-                                    <div class="text-xs text-slate-500 mt-0.5">Status Low Stock di bawah Std Day 2</div>
+                                    <div class="font-semibold text-slate-900">Stock Rendah</div>
+                                    <div class="text-xs text-slate-500 mt-0.5">Di bawah Std Day 2</div>
                                 </div>
                                 <span class="pill {{ $lowStockItems > 0 ? 'pill-warn' : 'pill-good' }} num">{{ $lowStockItems }}</span>
                             </div>
                             <div class="flex items-center justify-between py-3.5">
                                 <div>
-                                    <div class="font-semibold text-slate-900">Log Delay Delivery Hari Ini</div>
-                                    <div class="text-xs text-slate-500 mt-0.5">Kendala pengiriman tercatat hari ini</div>
+                                    <div class="font-semibold text-slate-900">Delay Delivery Hari Ini</div>
+                                    <div class="text-xs text-slate-500 mt-0.5">Kendala pengiriman hari ini</div>
                                 </div>
                                 <span class="pill {{ $delayCount ? 'pill-crit' : 'pill-good' }} num">{{ $delayCount }}</span>
                             </div>
                             <div class="flex items-center justify-between py-3.5">
                                 <div>
-                                    <div class="font-semibold text-slate-900">Lot Sedang Berjalan</div>
-                                    <div class="text-xs text-slate-500 mt-0.5">Status pemantauan WIP ON PROGRESS</div>
+                                    <div class="font-semibold text-slate-900">Lot Aktif</div>
+                                    <div class="text-xs text-slate-500 mt-0.5">WIP ON PROGRESS</div>
                                 </div>
                                 <span class="pill pill-info num">{{ $runningLots }}</span>
                             </div>
                         </div>
 
-                        <div class="flex items-center justify-between gap-2">
-                            <a href="{{ route('inventory_stocks.index') }}" class="btn btn-sm flex-1">Cek Inventory Stock</a>
-                            <a href="{{ route('problem_delays.index') }}" class="btn btn-sm flex-1">Buka Delay Delivery</a>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <a href="{{ route('inventory_stocks.index') }}" class="btn btn-sm flex-1">Inventory Stock</a>
+                            <a href="{{ route('problem_delays.index') }}" class="btn btn-sm flex-1">Delay Delivery</a>
                         </div>
                     </div>
                 </section>
             </div>
 
-            {{-- 3. LOT SEDANG BERJALAN (LIVE WIP) --}}
+            {{-- 3. LOT AKTIF (LIVE WIP) --}}
             <section class="panel">
                 <div class="panel-head" style="position: static;">
                     <div class="panel-title">
-                        <span>Lot Sedang Berjalan</span>
+                        <span>Lot Aktif</span>
                         <span class="count-chip"><span>{{ $activeLots->count() }}</span><span>LOT</span></span>
                     </div>
                     <a href="{{ route('lot_tracers.index') }}" class="btn btn-sm btn-primary">
                         <x-icon name="route" />
-                        <span>Buka Lot Tracer</span>
+                        <span>Lot Tracer</span>
                     </a>
                 </div>
                 <div class="tbl-wrap tbl-no-freeze">
@@ -256,12 +247,12 @@
                         <span class="count-chip"><span x-text="priorityRows.length"></span><span>ITEM</span></span>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                         <input type="text" x-model="q"
                                placeholder="Cari Part No / Part Name..."
-                               class="h-8 text-xs px-2.5 w-44">
+                               class="h-8 text-xs px-2.5 w-full sm:w-44">
 
-                        <select x-model="fGroup" class="h-8 text-xs py-0 pl-2 pr-7">
+                        <select x-model="fGroup" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                             <option value="TARGET_PROD">FG + FG/KOMPONEN</option>
                             <option value="MATERIAL">Material (RM + KOMPONEN + FG/KOMPONEN)</option>
                             <option value="FG">FG</option>
@@ -272,7 +263,7 @@
                             <option value="ALL">Semua Tipe</option>
                         </select>
 
-                        <select x-model="fCompany" class="h-8 text-xs py-0 pl-2 pr-7">
+                        <select x-model="fCompany" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                             <option value="">Semua Perusahaan</option>
                             @foreach($allCompaniesList as $c)
                                 <option value="{{ $c['id'] }}">{{ $c['code'] }} — {{ $c['name'] }}</option>
@@ -289,21 +280,12 @@
                         <span class="btn-group">
                             <button type="button" class="btn btn-sm" @click="exportPriority('xlsx')"
                                     title="Export Prioritas Stock 07:00 sesuai filter aktif ke Excel (.xlsx)">
-                                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="7 10 12 15 17 10"/>
-                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                </svg>
+                                <x-icon name="download" />
                                 <span>Excel</span>
                             </button>
                             <button type="button" class="btn btn-sm" @click="exportPriority('pdf')"
                                     title="Export Prioritas Stock 07:00 sesuai filter aktif ke PDF">
-                                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                    <polyline points="14 2 14 8 20 8"/>
-                                    <line x1="16" y1="13" x2="8" y2="13"/>
-                                    <line x1="16" y1="17" x2="8" y2="17"/>
-                                </svg>
+                                <x-icon name="file-text" />
                                 <span>PDF</span>
                             </button>
                         </span>
@@ -395,17 +377,17 @@
                         <span class="count-chip"><span x-text="chartItems.length"></span><span>ITEM</span></span>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                         {{-- Switch 1: Bentuk Grafik (Khusus Mode Produk) --}}
                         <span class="btn-group" role="group" aria-label="Bentuk grafik" x-show="!isRealStockMode">
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'grouped' ? 'btn-primary' : ''"
-                                    @click="chartView = 'grouped'">
+                                    @click="chartView = 'grouped'; refreshChartData()">
                                 <span>Per Material</span>
                             </button>
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'stacked' ? 'btn-primary' : ''"
-                                    @click="chartView = 'stacked'">
+                                    @click="chartView = 'stacked'; refreshChartData()">
                                 <span>Total</span>
                             </button>
                         </span>
@@ -414,18 +396,18 @@
                         <span class="btn-group" role="group" aria-label="Waktu data">
                             <button type="button" class="btn btn-sm"
                                     :class="snapshotMode === 'now' ? 'btn-primary' : ''"
-                                    @click="snapshotMode = 'now'; syncHovered()">
+                                    @click="snapshotMode = 'now'; refreshChartData()">
                                 <span>Live</span>
                             </button>
                             <button type="button" class="btn btn-sm"
                                     :class="snapshotMode === '07' ? 'btn-primary' : ''"
-                                    @click="snapshotMode = '07'; syncHovered()">
+                                    @click="snapshotMode = '07'; refreshChartData()">
                                 <span>07:00</span>
                             </button>
                         </span>
 
-                        <select x-ref="stockCompanySelect" x-model="fCompany" @change="syncHovered()"
-                                class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Perusahaan">
+                        <select x-ref="stockCompanySelect" x-model="fCompany" @change="refreshChartData()"
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Perusahaan">
                             <option value="">Semua Perusahaan</option>
                             <template x-for="c in availableCompanies" :key="'sc-' + c.id">
                                 <option :value="String(c.id)"
@@ -434,7 +416,7 @@
                             </template>
                         </select>
 
-                        <select x-model="fCategory" @change="onCategoryChange()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Tipe Item">
+                        <select x-model="fCategory" @change="onCategoryChange()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Tipe Item">
                             <option value="FG_FGK">FG + FG/KOMPONEN</option>
                             <option value="FG">FG</option>
                             <option value="FG/KOMPONEN">FG/KOMPONEN</option>
@@ -445,7 +427,7 @@
 
                         <select x-model="fSharedMat" @change="onSharedMatChange()"
                                 x-show="!isRealStockMode"
-                                class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Material Pembentuk">
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Material Pembentuk">
                             <option value="">Semua Material</option>
                             @foreach($sharedMaterialsList as $sm)
                                 <option value="{{ $sm['id'] }}">{{ $sm['label'] }}</option>
@@ -462,21 +444,12 @@
                         <span class="btn-group">
                             <button type="button" class="btn btn-sm" @click="exportChart('xlsx')"
                                     title="Export Detail Stock ke Excel (.xlsx)">
-                                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="7 10 12 15 17 10"/>
-                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                </svg>
+                                <x-icon name="download" />
                                 <span>Excel</span>
                             </button>
                             <button type="button" class="btn btn-sm" @click="exportChart('pdf')"
                                     title="Export Detail Stock ke PDF">
-                                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                    <polyline points="14 2 14 8 20 8"/>
-                                    <line x1="16" y1="13" x2="8" y2="13"/>
-                                    <line x1="16" y1="17" x2="8" y2="17"/>
-                                </svg>
+                                <x-icon name="file-text" />
                                 <span>PDF</span>
                             </button>
                         </span>
@@ -599,7 +572,7 @@
                                             </tr>
                                         </thead>
                                         <tbody class="divide-y divide-slate-100">
-                                            <template x-for="mb in materialBars(hoveredItem)" :key="'mrow-' + hoveredItem.id + '-' + mb.id">
+                                            <template x-for="mb in materialBarsFor(hoveredItem)" :key="'mrow-' + hoveredItem.id + '-' + mb.id">
                                                 <tr :title="mb.tooltip">
                                                     <td class="py-1.5 pr-2 align-middle">
                                                         <div class="flex items-center gap-1.5 min-w-0">
@@ -711,7 +684,7 @@
 
                                         <div class="relative flex items-end justify-center" style="height: 205px; gap: 10px;">
                                             {{-- Batang material (real stock lapangan tanpa konversi + garis target material) --}}
-                                            <template x-for="mb in materialBars(it)" :key="'matbar-' + it.id + '-' + mb.id">
+                                            <template x-for="mb in materialBarsFor(it)" :key="'matbar-' + it.id + '-' + mb.id">
                                                 <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;" :title="mb.tooltip">
                                                     <div class="dvl"
                                                          :class="mb.isShort ? 'text-rose-700' : 'text-slate-600'"
@@ -938,15 +911,15 @@
                             <span class="count-chip"><span x-text="filteredDelays.length"></span><span>KASUS</span></span>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-2">
-                            <select x-model="fYear" class="h-8 text-xs py-0 pl-2 pr-7">
+                        <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                            <select x-model="fYear" @change="refreshDelayData()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                                 <option value="">Semua Tahun</option>
                                 @foreach($delayYears as $yr)
                                     <option value="{{ $yr }}">Tahun {{ $yr }}</option>
                                 @endforeach
                             </select>
 
-                            <select x-model="fCompany" class="h-8 text-xs py-0 pl-2 pr-7">
+                            <select x-model="fCompany" @change="refreshDelayData()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                                 <option value="">Semua Perusahaan / Customer</option>
                                 @foreach($allCompaniesList as $c)
                                     <option value="{{ $c['id'] }}">{{ $c['code'] }} — {{ $c['name'] }}</option>
@@ -959,21 +932,12 @@
                             <span class="btn-group">
                                 <button type="button" class="btn btn-sm" @click="exportDelays('xlsx')"
                                         title="Export Delay Delivery sesuai filter aktif ke Excel (.xlsx)">
-                                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                        <polyline points="7 10 12 15 17 10"/>
-                                        <line x1="12" y1="15" x2="12" y2="3"/>
-                                    </svg>
+                                    <x-icon name="download" />
                                     <span>Excel</span>
                                 </button>
                                 <button type="button" class="btn btn-sm" @click="exportDelays('pdf')"
                                         title="Export Delay Delivery sesuai filter aktif ke PDF">
-                                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                                        <polyline points="14 2 14 8 20 8"/>
-                                        <line x1="16" y1="13" x2="8" y2="13"/>
-                                        <line x1="16" y1="17" x2="8" y2="17"/>
-                                    </svg>
+                                    <x-icon name="file-text" />
                                     <span>PDF</span>
                                 </button>
                             </span>
@@ -997,11 +961,11 @@
 
                 {{-- SUSUNAN ATAS-BAWAH (1 KOLOM PENUH) --}}
                 <div class="space-y-[18px]">
-                    {{-- GRAFIK 1: PROBLEM DELAY PER PERUSAHAAN / CUSTOMER --}}
+                    {{-- GRAFIK 1: DELAY PER PERUSAHAAN --}}
                     <section class="panel">
                         <div class="panel-head" style="position: static;">
                             <div class="panel-title">
-                                <span>1. Problem delay per perusahaan / customer</span>
+                                <span>Delay per Perusahaan</span>
                                 <span class="count-chip"><span x-text="companyGroups.length"></span><span>PERUSAHAAN</span></span>
                             </div>
                         </div>
@@ -1100,11 +1064,11 @@
                         </div>
                     </section>
 
-                    {{-- GRAFIK 2: PROBLEM DELAY BERDASARKAN PROBLEM REASON --}}
+                    {{-- GRAFIK 2: DELAY PER PENYEBAB --}}
                     <section class="panel">
                         <div class="panel-head" style="position: static;">
                             <div class="panel-title">
-                                <span>2. Problem delay berdasarkan problem reason</span>
+                                <span>Delay per Penyebab</span>
                                 <span class="count-chip"><span x-text="reasonGroups.length"></span><span>KATEGORI</span></span>
                             </div>
                         </div>
@@ -1297,6 +1261,9 @@
                 fCategory: 'FG_FGK',
                 fSharedMat: '',
                 hoveredItem: null,
+                chartItems: [],
+                yMax: 100,
+                materialBarsCache: {},
 
                 get isRealStockMode() {
                     return this.fCategory === 'RM_KOMP';
@@ -1329,189 +1296,14 @@
                         this.fCompany = '';
                         this.effectiveDefaultCompanyId = '';
                     }
+                    this.refreshChartData();
                     this.$nextTick(() => {
                         if (this.$refs.stockCompanySelect) {
                             this.$refs.stockCompanySelect.value = String(this.fCompany || '');
                         }
                     });
-                    this.syncHovered();
                 },
-                onCategoryChange() {
-                    if (this.isRealStockMode) {
-                        this.fSharedMat = '';
-                    }
-                    if (this.fCompany !== '') {
-                        const validCompany = this.availableCompanies.some(c => String(c.id) === String(this.fCompany));
-                        if (!validCompany || this.chartItems.length === 0) {
-                            this.fCompany = '';
-                        }
-                    }
-                    this.$nextTick(() => {
-                        if (this.$refs.stockCompanySelect) {
-                            this.$refs.stockCompanySelect.value = String(this.fCompany || '');
-                        }
-                    });
-                    this.syncHovered();
-                },
-                onSharedMatChange() {
-                    if (this.fSharedMat !== '') {
-                        this.fCompany = '';
-                        this.fCategory = 'ALL_PROD';
-                        this.$nextTick(() => {
-                            if (this.$refs.stockCompanySelect) {
-                                this.$refs.stockCompanySelect.value = '';
-                            }
-                        });
-                    }
-                    this.syncHovered();
-                },
-                syncHovered() {
-                    this.$nextTick(() => {
-                        if (this.chartItems.length > 0) {
-                            const stillExists = this.hoveredItem && this.chartItems.some(x => x.id === this.hoveredItem.id);
-                            if (!stillExists) {
-                                this.hoveredItem = this.chartItems[0];
-                            }
-                        } else {
-                            this.hoveredItem = null;
-                        }
-                    });
-                },
-                resetStockChart() {
-                    this.fCompany = this.effectiveDefaultCompanyId;
-                    this.fCategory = 'FG_FGK';
-                    this.fSharedMat = '';
-                    this.snapshotMode = 'now';
-                    this.chartView = 'grouped';
-                    this.$nextTick(() => {
-                        if (this.$refs.stockCompanySelect) {
-                            this.$refs.stockCompanySelect.value = String(this.fCompany || '');
-                        }
-                    });
-                    this.syncHovered();
-                },
-                tyClass(t) {
-                    return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : t);
-                },
-                activeStock(it) {
-                    if (!it) return 0;
-                    return Number(this.snapshotMode === '07' ? (it.stock_07 ?? it.current_stock ?? 0) : (it.current_stock ?? 0));
-                },
-                activeRatio(it) {
-                    if (!it) return 0;
-                    return Number(this.snapshotMode === '07' ? (it.ratio_07 ?? it.ratio_stock ?? 0) : (it.ratio_stock ?? 0));
-                },
-                activeMatPot(it) {
-                    if (!it) return 0;
-                    return Number(this.snapshotMode === '07' ? (it.pot_max_07 ?? it.pot_max ?? 0) : (it.pot_max ?? 0));
-                },
-                wipRatio(it) {
-                    if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
-                    return Math.round((Number(it.wip_active || 0) / Number(it.std_day_1)) * 100) / 100;
-                },
-                matRatio(it) {
-                    if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
-                    return Math.round((this.activeMatPot(it) / Number(it.std_day_1)) * 100) / 100;
-                },
-                totalPipeline(it) {
-                    if (!it) return 0;
-                    if (this.isRealStockMode) {
-                        return Math.round((this.activeStock(it) + Number(it.wip_active || 0)) * 100) / 100;
-                    }
-                    return Math.round((this.activeStock(it) + Number(it.wip_active || 0) + this.activeMatPot(it)) * 100) / 100;
-                },
-                pipelineRatio(it) {
-                    if (!it || Number(it.std_day_1 || 0) <= 0) return 0;
-                    return Math.round((this.totalPipeline(it) / Number(it.std_day_1)) * 100) / 100;
-                },
-                fmtDays(val, std1) {
-                    const s1 = Number(std1 || 0);
-                    if (s1 <= 0) return '-';
-                    const d = Math.round((Number(val || 0) / s1) * 100) / 100;
-                    return d + ' Hr';
-                },
-                fgGap(it) {
-                    if (!it || Number(it.std_day_2 || 0) <= 0) return 0;
-                    return Math.round((this.activeStock(it) - Number(it.std_day_2)) * 100) / 100;
-                },
-                materialBars(it) {
-                    if (!it) return [];
-                    const list = Array.isArray(it.materials_detail) ? it.materials_detail : [];
-                    const std1 = Number(it.std_day_1 || 0);
-
-                    if (list.length === 0) {
-                        return [];
-                    }
-
-                    return list.map((md, idx) => {
-                        const realStock = Number(this.snapshotMode === '07' ? (md.stock_07 ?? md.stock ?? 0) : (md.stock ?? 0));
-                        const matStd1   = Number(md.std_day_1 || 0);
-                        const matStd2   = Number(md.std_day_2 || 0);
-                        const realGap   = matStd2 > 0 ? Math.round((realStock - matStd2) * 100) / 100 : 0;
-                        const isShort   = matStd2 > 0 && realStock < matStd2;
-                        const val       = Number(this.snapshotMode === '07' ? (md.make_max_07 ?? md.make_max ?? 0) : (md.make_max ?? 0));
-                        const days      = std1 > 0 ? Math.round((val / std1) * 100) / 100 : 0;
-                        const uom       = md.uom || '';
-                        const gapInfo   = matStd2 > 0
-                            ? (realGap < 0 ? (', Kurang ' + Math.abs(realGap) + ' ' + uom) : (realGap > 0 ? (', Lebih +' + realGap + ' ' + uom) : ', Pas'))
-                            : '';
-
-                        return {
-                            id: md.id || ('m-' + idx),
-                            partName: md.part_name || md.name || 'Material',
-                            realStock: realStock,
-                            realUom: uom,
-                            matStd1: matStd1,
-                            matStd2: matStd2,
-                            matDaysText: this.fmtDays(realStock, matStd1),
-                            matTargetDaysText: matStd2 > 0 ? '2 Hr' : '-',
-                            val: val,
-                            days: days,
-                            gap: realGap,
-                            isShort: isShort,
-                            isShared: Boolean(md.is_shared),
-                            tooltip: (md.name || 'Material')
-                                + ': ' + realStock + ' ' + uom
-                                + (matStd2 > 0 ? (', Target 2 Hari ' + matStd2 + ' ' + uom) : '')
-                                + gapInfo
-                                + (md.is_shared ? ', SHARED RM' : '')
-                        };
-                    });
-                },
-                groupMinWidth(it) {
-                    const barCount = this.materialBars(it).length + 2;
-                    return Math.max(116, barCount * 38 + 20);
-                },
-                groupBoxStyle(it) {
-                    const minW = this.groupMinWidth(it);
-                    const maxW = minW + 44;
-                    const active = this.hoveredItem && this.hoveredItem.id === it.id
-                        ? ' background: var(--sunk);'
-                        : '';
-                    return `height: 225px; min-width: ${minW}px; max-width: ${maxW}px; padding: 0 8px;${active}`;
-                },
-                groupLabelStyle(it) {
-                    const minW = this.groupMinWidth(it);
-                    const maxW = minW + 44;
-                    return `min-width: ${minW}px; max-width: ${maxW}px;`;
-                },
-                statusBadgeText(it) {
-                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'TANPA TARGET';
-                    const gap = this.fgGap(it);
-                    const unit = this.isRealStockMode ? (' ' + it.uom) : '';
-                    if (gap < 0) return 'KURANG ' + Math.abs(gap) + unit;
-                    return 'CUKUP';
-                },
-                statusBdgClass(it) {
-                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'bdg-neu';
-                    return this.fgGap(it) < 0 ? 'bdg-crit' : 'bdg-good';
-                },
-                isEligibleProdItem(it) {
-                    if (['FG', 'FG/KOMPONEN'].includes(it.type)) return true;
-                    if (it.type === 'KOMPONEN' && it.has_bom_inputs) return true;
-                    return false;
-                },
-                get chartItems() {
+                computeChartItems() {
                     if (this.isRealStockMode) {
                         return this.items
                             .filter(it => {
@@ -1563,36 +1355,210 @@
                             return a.std_day_1 - b.std_day_1;
                         });
                 },
-                get yMax() {
-                    if (this.chartItems.length === 0) return 100;
-                    let m = 10;
-                    this.chartItems.forEach(it => {
+                refreshChartData() {
+                    const list = this.computeChartItems();
+                    const barsCache = {};
+                    let maxVal = 10;
+
+                    for (let i = 0; i < list.length; i++) {
+                        const it = list[i];
                         const std2 = Number(it.std_day_2 || 0);
+                        const mBars = this.buildMaterialBars(it);
+                        barsCache[it.id] = mBars;
+
                         if (this.isRealStockMode) {
                             const localMax = Math.max(
                                 this.activeStock(it),
                                 Number(it.wip_active || 0),
                                 std2
                             );
-                            if (localMax > m) m = localMax;
+                            if (localMax > maxVal) maxVal = localMax;
                         } else if (this.chartView === 'grouped') {
-                            const mBars   = this.materialBars(it);
-                            const matVals = mBars.map(mb => Number(mb.realStock || 0));
-                            const matTgts = mBars.map(mb => Number(mb.matStd2 || 0));
-                            const localMax = Math.max(
+                            let localMax = Math.max(
                                 this.activeStock(it),
                                 Number(it.wip_active || 0),
-                                std2,
-                                ...matVals,
-                                ...matTgts
+                                std2
                             );
-                            if (localMax > m) m = localMax;
+                            for (let j = 0; j < mBars.length; j++) {
+                                const rs = Number(mBars[j].realStock || 0);
+                                const ms = Number(mBars[j].matStd2 || 0);
+                                if (rs > localMax) localMax = rs;
+                                if (ms > localMax) localMax = ms;
+                            }
+                            if (localMax > maxVal) maxVal = localMax;
                         } else {
                             const tot = this.totalPipeline(it);
-                            if (tot > m) m = tot;
+                            if (tot > maxVal) maxVal = tot;
+                        }
+                    }
+
+                    this.materialBarsCache = barsCache;
+                    this.chartItems = list;
+                    this.yMax = list.length === 0 ? 100 : Math.ceil(maxVal * 1.15);
+
+                    if (list.length > 0) {
+                        const stillExists = this.hoveredItem && list.some(x => x.id === this.hoveredItem.id);
+                        if (!stillExists) {
+                            this.hoveredItem = list[0];
+                        }
+                    } else {
+                        this.hoveredItem = null;
+                    }
+                },
+                onCategoryChange() {
+                    if (this.isRealStockMode) {
+                        this.fSharedMat = '';
+                    }
+                    if (this.fCompany !== '') {
+                        const validCompany = this.availableCompanies.some(c => String(c.id) === String(this.fCompany));
+                        if (!validCompany || this.computeChartItems().length === 0) {
+                            this.fCompany = '';
+                        }
+                    }
+                    this.refreshChartData();
+                    this.$nextTick(() => {
+                        if (this.$refs.stockCompanySelect) {
+                            this.$refs.stockCompanySelect.value = String(this.fCompany || '');
                         }
                     });
-                    return Math.ceil(m * 1.15);
+                },
+                onSharedMatChange() {
+                    if (this.fSharedMat !== '') {
+                        this.fCompany = '';
+                        this.fCategory = 'ALL_PROD';
+                        this.$nextTick(() => {
+                            if (this.$refs.stockCompanySelect) {
+                                this.$refs.stockCompanySelect.value = '';
+                            }
+                        });
+                    }
+                    this.refreshChartData();
+                },
+                resetStockChart() {
+                    this.fCompany = this.effectiveDefaultCompanyId;
+                    this.fCategory = 'FG_FGK';
+                    this.fSharedMat = '';
+                    this.snapshotMode = 'now';
+                    this.chartView = 'grouped';
+                    this.refreshChartData();
+                    this.$nextTick(() => {
+                        if (this.$refs.stockCompanySelect) {
+                            this.$refs.stockCompanySelect.value = String(this.fCompany || '');
+                        }
+                    });
+                },
+                tyClass(t) {
+                    return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : t);
+                },
+                activeStock(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.stock_07 ?? it.current_stock ?? 0) : (it.current_stock ?? 0));
+                },
+                activeRatio(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.ratio_07 ?? it.ratio_stock ?? 0) : (it.ratio_stock ?? 0));
+                },
+                activeMatPot(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.pot_max_07 ?? it.pot_max ?? 0) : (it.pot_max ?? 0));
+                },
+                totalPipeline(it) {
+                    if (!it) return 0;
+                    if (this.isRealStockMode) {
+                        return Math.round((this.activeStock(it) + Number(it.wip_active || 0)) * 100) / 100;
+                    }
+                    return Math.round((this.activeStock(it) + Number(it.wip_active || 0) + this.activeMatPot(it)) * 100) / 100;
+                },
+                fmtDays(val, std1) {
+                    const s1 = Number(std1 || 0);
+                    if (s1 <= 0) return '-';
+                    const d = Math.round((Number(val || 0) / s1) * 100) / 100;
+                    return d + ' Hr';
+                },
+                fgGap(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 0;
+                    return Math.round((this.activeStock(it) - Number(it.std_day_2)) * 100) / 100;
+                },
+                materialBarsFor(it) {
+                    if (!it) return [];
+                    return this.materialBarsCache[it.id] || this.buildMaterialBars(it);
+                },
+                buildMaterialBars(it) {
+                    if (!it) return [];
+                    const list = Array.isArray(it.materials_detail) ? it.materials_detail : [];
+                    const std1 = Number(it.std_day_1 || 0);
+
+                    if (list.length === 0) {
+                        return [];
+                    }
+
+                    return list.map((md, idx) => {
+                        const realStock = Number(this.snapshotMode === '07' ? (md.stock_07 ?? md.stock ?? 0) : (md.stock ?? 0));
+                        const matStd1   = Number(md.std_day_1 || 0);
+                        const matStd2   = Number(md.std_day_2 || 0);
+                        const realGap   = matStd2 > 0 ? Math.round((realStock - matStd2) * 100) / 100 : 0;
+                        const isShort   = matStd2 > 0 && realStock < matStd2;
+                        const val       = Number(this.snapshotMode === '07' ? (md.make_max_07 ?? md.make_max ?? 0) : (md.make_max ?? 0));
+                        const days      = std1 > 0 ? Math.round((val / std1) * 100) / 100 : 0;
+                        const uom       = md.uom || '';
+                        const gapInfo   = matStd2 > 0
+                            ? (realGap < 0 ? (', Kurang ' + Math.abs(realGap) + ' ' + uom) : (realGap > 0 ? (', Lebih +' + realGap + ' ' + uom) : ', Pas'))
+                            : '';
+
+                        return {
+                            id: md.id || ('m-' + idx),
+                            partName: md.part_name || md.name || 'Material',
+                            realStock: realStock,
+                            realUom: uom,
+                            matStd1: matStd1,
+                            matStd2: matStd2,
+                            matDaysText: this.fmtDays(realStock, matStd1),
+                            matTargetDaysText: matStd2 > 0 ? '2 Hr' : '-',
+                            val: val,
+                            days: days,
+                            gap: realGap,
+                            isShort: isShort,
+                            isShared: Boolean(md.is_shared),
+                            tooltip: (md.name || 'Material')
+                                + ': ' + realStock + ' ' + uom
+                                + (matStd2 > 0 ? (', Target 2 Hari ' + matStd2 + ' ' + uom) : '')
+                                + gapInfo
+                                + (md.is_shared ? ', SHARED RM' : '')
+                        };
+                    });
+                },
+                groupMinWidth(it) {
+                    const barCount = this.materialBarsFor(it).length + 2;
+                    return Math.max(116, barCount * 38 + 20);
+                },
+                groupBoxStyle(it) {
+                    const minW = this.groupMinWidth(it);
+                    const maxW = minW + 44;
+                    const active = this.hoveredItem && this.hoveredItem.id === it.id
+                        ? ' background: var(--sunk);'
+                        : '';
+                    return `height: 225px; min-width: ${minW}px; max-width: ${maxW}px; padding: 0 8px;${active}`;
+                },
+                groupLabelStyle(it) {
+                    const minW = this.groupMinWidth(it);
+                    const maxW = minW + 44;
+                    return `min-width: ${minW}px; max-width: ${maxW}px;`;
+                },
+                statusBadgeText(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'TANPA TARGET';
+                    const gap = this.fgGap(it);
+                    const unit = this.isRealStockMode ? (' ' + it.uom) : '';
+                    if (gap < 0) return 'KURANG ' + Math.abs(gap) + unit;
+                    return 'CUKUP';
+                },
+                statusBdgClass(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'bdg-neu';
+                    return this.fgGap(it) < 0 ? 'bdg-crit' : 'bdg-good';
+                },
+                isEligibleProdItem(it) {
+                    if (['FG', 'FG/KOMPONEN'].includes(it.type)) return true;
+                    if (it.type === 'KOMPONEN' && it.has_bom_inputs) return true;
+                    return false;
                 },
                 barPx(val) {
                     const v = Number(val || 0);
@@ -1646,7 +1612,19 @@
                 fYear: defaultYear || '',
                 fCompany: '',
                 selectedMonths: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+                filteredDelays: [],
+                activeMonthsLegend: [],
+                monthColorMap: {},
+                companyGroups: [],
+                compYMax: 5,
+                partFrequencyList: [],
+                reasonGroups: [],
+                reasonYMax: 5,
+                reasonSummaryList: [],
 
+                init() {
+                    this.refreshDelayData();
+                },
                 exportDelays(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
@@ -1667,58 +1645,56 @@
                         this.selectedMonths.push(mNum);
                         this.selectedMonths.sort((a, b) => a - b);
                     }
+                    this.refreshDelayData();
                 },
                 selectAllMonths() {
                     this.selectedMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+                    this.refreshDelayData();
                 },
                 resetDelayFilter() {
                     this.fYear = this.defaultYear;
                     this.fCompany = '';
-                    this.selectAllMonths();
+                    this.selectedMonths = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+                    this.refreshDelayData();
                 },
                 monthColor(mKey) {
-                    const order = this.activeMonthsLegend.map(m => String(m.month_key));
-                    const i = order.indexOf(String(mKey));
-                    const n = order.length;
-                    const t = (n <= 1 || i < 0) ? 1 : i / (n - 1);
-                    const a = [188, 211, 234];
-                    const b = [11, 74, 142];
-                    return 'rgb(' + a.map((v, k) => Math.round(v + (b[k] - v) * t)).join(',') + ')';
+                    return this.monthColorMap[String(mKey)] || 'rgb(11,74,142)';
                 },
                 tyClass(t) {
                     return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : t);
                 },
-                get filteredDelays() {
-                    return this.delays.filter(d => {
+                refreshDelayData() {
+                    const filtered = this.delays.filter(d => {
                         if (this.fYear !== '' && String(d.year) !== String(this.fYear)) return false;
                         if (this.fCompany !== '' && String(d.company_id) !== String(this.fCompany)) return false;
                         if (!this.selectedMonths.includes(Number(d.month_num))) return false;
                         return true;
                     });
-                },
-                get activeMonthsLegend() {
-                    const map = {};
+                    this.filteredDelays = filtered;
+
                     const showYear = this.fYear === '';
-                    this.filteredDelays.forEach(d => {
-                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
-                        if (!map[mKey]) {
-                            const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
-                            map[mKey] = {
+                    const legMap = {};
+                    const compMap = {};
+                    const partMap = {};
+                    const reasonMap = {};
+                    const reasonSumMap = {};
+
+                    filtered.forEach(d => {
+                        const mNum = Number(d.month_num);
+                        const mKey = String(d.month_key || (d.year + '-' + String(mNum).padStart(2, '0')));
+                        const mObj = ALL_MONTHS.find(x => x.num === mNum);
+
+                        if (!legMap[mKey]) {
+                            legMap[mKey] = {
                                 month_key: mKey,
-                                month_num: Number(d.month_num),
+                                month_num: mNum,
                                 label: showYear ? d.month_label : (mObj ? mObj.full : d.month_label)
                             };
                         }
-                    });
-                    return Object.values(map).sort((a, b) => a.month_key.localeCompare(b.month_key));
-                },
-                get companyGroups() {
-                    const map = {};
-                    const showYear = this.fYear === '';
-                    this.filteredDelays.forEach(d => {
+
                         const cid = d.company_id;
-                        if (!map[cid]) {
-                            map[cid] = {
+                        if (!compMap[cid]) {
+                            compMap[cid] = {
                                 company_id: cid,
                                 company_code: d.company_code,
                                 company_name: d.company_name,
@@ -1726,44 +1702,22 @@
                                 monthMap: {}
                             };
                         }
-                        map[cid].total++;
-                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
-                        if (!map[cid].monthMap[mKey]) {
-                            const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
-                            map[cid].monthMap[mKey] = {
+                        compMap[cid].total++;
+                        if (!compMap[cid].monthMap[mKey]) {
+                            compMap[cid].monthMap[mKey] = {
                                 month_key: mKey,
-                                month_num: Number(d.month_num),
+                                month_num: mNum,
                                 month_short: showYear ? d.month_short : (mObj ? mObj.short : d.month_short),
                                 month_label: d.month_label,
                                 count: 0
                             };
                         }
-                        map[cid].monthMap[mKey].count++;
-                    });
+                        compMap[cid].monthMap[mKey].count++;
 
-                    return Object.values(map)
-                        .map(g => ({
-                            ...g,
-                            months: Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key))
-                        }))
-                        .sort((a, b) => b.total - a.total);
-                },
-                get compYMax() {
-                    let m = 4;
-                    this.companyGroups.forEach(cg => {
-                        cg.months.forEach(mb => {
-                            if (mb.count > m) m = mb.count;
-                        });
-                    });
-                    return Math.ceil(m * 1.15);
-                },
-                get partFrequencyList() {
-                    const map = {};
-                    this.filteredDelays.forEach(d => {
-                        const k = d.company_code + '|' + d.item_id;
-                        if (!map[k]) {
-                            map[k] = {
-                                key: k,
+                        const pk = d.company_code + '|' + d.item_id;
+                        if (!partMap[pk]) {
+                            partMap[pk] = {
+                                key: pk,
                                 part_no: d.part_no,
                                 part_name: d.part_name,
                                 item_type: d.item_type,
@@ -1771,77 +1725,74 @@
                                 count: 0
                             };
                         }
-                        map[k].count++;
-                    });
-                    return Object.values(map).sort((a, b) => b.count - a.count);
-                },
-                get reasonGroups() {
-                    const map = {};
-                    const showYear = this.fYear === '';
-                    this.filteredDelays.forEach(d => {
+                        partMap[pk].count++;
+
                         const r = d.problem_reason;
-                        if (!map[r]) {
-                            map[r] = {
-                                reason: r,
-                                total: 0,
-                                monthMap: {}
-                            };
+                        if (!reasonMap[r]) {
+                            reasonMap[r] = { reason: r, total: 0, monthMap: {} };
                         }
-                        map[r].total++;
-                        const mKey = String(d.month_key || (d.year + '-' + String(d.month_num).padStart(2, '0')));
-                        if (!map[r].monthMap[mKey]) {
-                            const mObj = ALL_MONTHS.find(x => x.num === Number(d.month_num));
-                            map[r].monthMap[mKey] = {
+                        reasonMap[r].total++;
+                        if (!reasonMap[r].monthMap[mKey]) {
+                            reasonMap[r].monthMap[mKey] = {
                                 month_key: mKey,
-                                month_num: Number(d.month_num),
+                                month_num: mNum,
                                 month_short: showYear ? d.month_short : (mObj ? mObj.short : d.month_short),
                                 month_label: d.month_label,
                                 count: 0
                             };
                         }
-                        map[r].monthMap[mKey].count++;
-                    });
+                        reasonMap[r].monthMap[mKey].count++;
 
-                    return Object.values(map)
-                        .map(g => ({
-                            ...g,
-                            months: Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key))
-                        }))
-                        .sort((a, b) => b.total - a.total);
-                },
-                get reasonYMax() {
-                    let m = 4;
-                    this.reasonGroups.forEach(rg => {
-                        rg.months.forEach(mb => {
-                            if (mb.count > m) m = mb.count;
-                        });
-                    });
-                    return Math.ceil(m * 1.15);
-                },
-                get reasonSummaryList() {
-                    const map = {};
-                    this.filteredDelays.forEach(d => {
-                        const r = d.problem_reason;
-                        if (!map[r]) {
-                            map[r] = {
-                                reason: r,
-                                total: 0,
-                                itemsMap: {}
-                            };
+                        if (!reasonSumMap[r]) {
+                            reasonSumMap[r] = { reason: r, total: 0, itemsMap: {} };
                         }
-                        map[r].total++;
-                        const ik = d.item_id;
-                        if (!map[r].itemsMap[ik]) {
-                            map[r].itemsMap[ik] = {
+                        reasonSumMap[r].total++;
+                        if (!reasonSumMap[r].itemsMap[d.item_id]) {
+                            reasonSumMap[r].itemsMap[d.item_id] = {
                                 part_no: d.part_no,
                                 part_name: d.part_name,
                                 count: 0
                             };
                         }
-                        map[r].itemsMap[ik].count++;
+                        reasonSumMap[r].itemsMap[d.item_id].count++;
                     });
 
-                    return Object.values(map)
+                    const legend = Object.values(legMap).sort((a, b) => a.month_key.localeCompare(b.month_key));
+                    this.activeMonthsLegend = legend;
+
+                    const colorMap = {};
+                    const n = legend.length;
+                    const aRgb = [188, 211, 234];
+                    const bRgb = [11, 74, 142];
+                    legend.forEach((m, i) => {
+                        const t = n <= 1 ? 1 : i / (n - 1);
+                        colorMap[String(m.month_key)] = 'rgb(' + aRgb.map((v, k) => Math.round(v + (bRgb[k] - v) * t)).join(',') + ')';
+                    });
+                    this.monthColorMap = colorMap;
+
+                    let cMax = 4;
+                    this.companyGroups = Object.values(compMap)
+                        .map(g => {
+                            const months = Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key));
+                            months.forEach(mb => { if (mb.count > cMax) cMax = mb.count; });
+                            return { ...g, months };
+                        })
+                        .sort((a, b) => b.total - a.total);
+                    this.compYMax = Math.ceil(cMax * 1.15);
+
+                    this.partFrequencyList = Object.values(partMap).sort((a, b) => b.count - a.count);
+
+                    let rMax = 4;
+                    this.reasonGroups = Object.values(reasonMap)
+                        .map(g => {
+                            const months = Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key));
+                            months.forEach(mb => { if (mb.count > rMax) rMax = mb.count; });
+                            return { ...g, months };
+                        })
+                        .sort((a, b) => b.total - a.total);
+                    this.reasonYMax = Math.ceil(rMax * 1.15);
+
+                    this.reasonSummaryList = Object.values(reasonSumMap)
                         .map(g => ({
                             reason: g.reason,
                             total: g.total,

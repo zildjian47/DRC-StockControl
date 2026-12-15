@@ -1,7 +1,7 @@
 <x-guest-layout variant="split">
     <div class="mb-5">
         <h2 class="page-title" style="font-size:24px">Daftar Akun Baru</h2>
-        <p class="page-sub">Isi data diri Anda. Akun akan aktif setelah diverifikasi dan disetujui (ACC) oleh PPIC.</p>
+        <p class="page-sub">Akun aktif setelah diverifikasi dan di-ACC oleh PPIC.</p>
     </div>
 
     <form method="POST" action="{{ route('register') }}" class="space-y-3.5">
@@ -15,17 +15,17 @@
         </div>
 
         <div>
-            <x-input-label for="username" value="Username (untuk login cepat)" />
+            <x-input-label for="username" value="Username" />
             <x-text-input id="username" class="block w-full lowercase" type="text" name="username" :value="old('username')"
-                          placeholder="Contoh: andi.rm (huruf kecil/angka)" required autocomplete="username" />
+                          placeholder="Contoh: andi.rm" required autocomplete="username" />
             <x-input-error :messages="$errors->get('username')" class="mt-1" />
         </div>
 
         <div>
-            <x-input-label for="email" value="Email (Gmail Aktif)" />
+            <x-input-label for="email" value="Email Aktif" />
             <x-text-input id="email" class="block w-full" type="email" name="email" :value="old('email')"
                           placeholder="Contoh: andi.pratama@gmail.com" required autocomplete="email" />
-            <p class="text-[11px] mt-1" style="color:var(--mut)">Digunakan untuk verifikasi PPIC &amp; pemulihan lupa password mandiri.</p>
+            <p class="text-[11px] mt-1" style="color:var(--mut)">Untuk verifikasi PPIC dan pemulihan password.</p>
             <x-input-error :messages="$errors->get('email')" class="mt-1" />
         </div>
 
@@ -82,11 +82,6 @@
                 </button>
             </div>
             <x-input-error :messages="$errors->get('password_confirmation')" class="mt-1" />
-        </div>
-
-        <div class="alert alert-info text-[11.5px] leading-relaxed">
-            <x-icon name="info" />
-            <span>Password Anda terenkripsi privat (PPIC tidak dapat melihat password). PPIC hanya memverifikasi nama, username, email, dan penetapan role.</span>
         </div>
 
         <button type="submit" class="btn btn-primary btn-lg w-full">Daftar &amp; Ajukan ACC</button>

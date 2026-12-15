@@ -1,7 +1,7 @@
 <x-guest-layout variant="split">
     <div class="mb-6">
         <h2 class="page-title" style="font-size:26px">Masuk</h2>
-        <p class="page-sub">Gunakan username atau email beserta password akun DRC Stock Control Anda.</p>
+        <p class="page-sub">Masukkan username atau email dan password Anda.</p>
     </div>
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
@@ -11,7 +11,7 @@
         <div>
             <x-input-label for="email" value="Username atau Email" />
             <x-text-input id="email" class="block w-full" type="text" name="email" :value="old('email')"
-                          placeholder="Contoh: ppic atau andi@gmail.com"
+                          placeholder="Contoh: ppic atau andi@drc.co.id"
                           required autofocus autocomplete="username" />
             <x-input-error :messages="$errors->get('email')" class="mt-1.5" />
         </div>
@@ -28,7 +28,7 @@
             <x-input-error :messages="$errors->get('password')" class="mt-1.5" />
         </div>
 
-        <div class="flex items-center justify-between text-[13px]">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <label for="remember_me" class="inline-flex items-center gap-2 cursor-pointer">
                 <input id="remember_me" type="checkbox" name="remember"> Ingat perangkat ini
             </label>

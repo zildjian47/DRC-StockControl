@@ -1,12 +1,15 @@
 @php
-    $isPpic = Auth::user()->isPpic();
+    $isPpic   = Auth::user()->isPpic();
+    $rolePill = $user->isStaffMaterial()
+        ? 'pill-warn'
+        : ($user->isStaffQc() ? 'pill-neu' : 'pill-good');
 @endphp
 
 @if ($isPpic)
     <x-app-layout>
         <x-slot name="header">
             <x-page-header title="Profil Pengguna"
-                           subtitle="Kelola informasi nama petugas, alamat email login, dan keamanan password akun Anda" />
+                           subtitle="Kelola identitas petugas, email login, dan keamanan password." />
         </x-slot>
 
         <div class="grid grid-cols-1 xl:grid-cols-2 gap-[18px] items-start">
@@ -37,14 +40,10 @@
                 </div>
             </section>
 
-            <section class="panel xl:col-span-2">
-                <div class="panel-body">
-                    <div class="alert alert-info text-xs leading-relaxed">
-                        <x-icon name="info" />
-                        <div>Penghapusan akun mandiri dinonaktifkan demi menjaga keutuhan jejak audit petugas pada riwayat transaksi. Untuk menonaktifkan akun karyawan, gunakan menu <b>Manajemen User</b>.</div>
-                    </div>
-                </div>
-            </section>
+            <div class="alert alert-info text-xs xl:col-span-2">
+                <x-icon name="info" />
+                <div>Penghapusan akun mandiri dinonaktifkan demi jejak audit. Nonaktifkan akun melalui menu <b>Manajemen User</b>.</div>
+            </div>
         </div>
     </x-app-layout>
 @else
@@ -54,10 +53,10 @@
         <section class="panel">
             <div class="panel-head">
                 <div class="panel-title">Informasi Akun</div>
-                <span class="pill {{ $user->isStaffMaterial() ? 'pill-warn' : 'pill-good' }}">{{ strtoupper($user->role_label) }}</span>
+                <span class="pill {{ $rolePill }}">{{ strtoupper($user->role_label) }}</span>
             </div>
             <div class="panel-body space-y-4">
-                <div class="p-3 rounded bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
+                <div class="p-3 rounded bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
                     <span class="text-slate-500">Username Login</span>
                     <b class="num text-slate-900">{{ $user->username ?: '-' }}</b>
                 </div>
@@ -75,9 +74,6 @@
             </div>
         </section>
 
-        <div class="alert alert-info text-xs leading-relaxed">
-            <x-icon name="info" />
-            <div>Jika perlu mengubah role divisi atau menonaktifkan akun, silakan hubungi admin PPIC.</div>
-        </div>
+        <p class="hint px-1">Perubahan role atau penonaktifan akun dilakukan oleh bagian PPIC.</p>
     </x-scanner-layout>
 @endif

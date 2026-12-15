@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Lot Tracer"
-                       subtitle="Pemantauan progres Lot produksi, durasi Lot, sisa material di mesin, komponen pendamping, WIP, Act FG, dan Top/End Coil">
+                       subtitle="Pemantauan progres Lot produksi, durasi, sisa material, WIP, Act FG, dan Top/End Coil.">
             <x-slot name="actions">
                 @php
                     $overdueActionCount = (int) ($bulkModalData['overdue_ready_count'] ?? 0)
@@ -10,11 +10,7 @@
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-lot-tracers')"
                             title="Export Lot Tracer sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Export Excel</span>
                     </button>
                     <button type="button" class="btn btn-primary"
@@ -53,37 +49,37 @@
                 <span class="count-chip count-chip-sub"><span x-text="visibleTargets">{{ $totalTargetRows }}</span><span>TARGET WIP</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari No. Lot, Material, Output..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
                            @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
-                           class="h-8 text-xs px-2 w-32"
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Mulai">
                     <span class="text-slate-400">–</span>
                     <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
-                           class="h-8 text-xs px-2 w-32"
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Akhir">
                 </div>
 
-                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Proses</option>
                     @foreach($processes as $proc)
                         <option value="{{ $proc->id }}">{{ $proc->process_name }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Status</option>
                     <option value="ON PROGRESS">ON PROGRESS</option>
                     <option value="FINISH">FINISH</option>
                 </select>
 
-                <select x-model="fWipState" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Kondisi WIP">
+                <select x-model="fWipState" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Kondisi WIP">
                     <option value="">Semua Kondisi WIP</option>
                     <option value="ready_zero">WIP = 0 (Siap Tutup)</option>
                     <option value="wip_positive">WIP &gt; 0 (Semua Masih Ada WIP)</option>
@@ -91,7 +87,7 @@
                     <option value="wip_zero_prod">WIP &gt; 0 · Belum Produksi (0%)</option>
                 </select>
 
-                <select x-model="fAgeGroup" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7" title="Filter Durasi Lot">
+                <select x-model="fAgeGroup" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Durasi Lot">
                     <option value="">Semua Durasi</option>
                     <option value="normal">≤ {{ $overdueDays }} Hari (Normal)</option>
                     <option value="overdue">&gt; {{ $overdueDays }} Hari (Overdue)</option>
@@ -195,7 +191,6 @@
                             {{-- 4. MATERIAL & PENDAMPING --}}
                             <td class="!p-0">
                                 <div class="divide-y divide-slate-200">
-                                    {{-- Baris Trigger Utama --}}
                                     <div class="subrow justify-between gap-2">
                                         <div class="flex items-center gap-2 min-w-0">
                                             <span class="pill pill-good w-[78px] justify-center flex-none">TRIGGER</span>
@@ -211,7 +206,6 @@
                                         </span>
                                     </div>
 
-                                    {{-- Baris Komponen Pendamping --}}
                                     @foreach($companions as $comp)
                                         @php
                                             $compType = $comp['type'] ?? 'RM';
@@ -325,7 +319,7 @@
                                 </div>
                             </td>
 
-                            {{-- 10. TARGET EST (+ UOM OUTPUT) --}}
+                            {{-- 10. TARGET EST --}}
                             <td class="num !p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($rows as $r)
@@ -338,7 +332,7 @@
                                 </div>
                             </td>
 
-                            {{-- 11. ACT PROD (+ UOM OUTPUT) --}}
+                            {{-- 11. ACT PROD --}}
                             <td class="num !p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($rows as $r)
@@ -351,7 +345,7 @@
                                 </div>
                             </td>
 
-                            {{-- 12. NG (SEJAJAR LURUS + UOM OUTPUT) --}}
+                            {{-- 12. NG --}}
                             <td class="num !p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($rows as $r)
@@ -366,7 +360,7 @@
                                 </div>
                             </td>
 
-                            {{-- 13. ACT FG (+ UOM OUTPUT) --}}
+                            {{-- 13. ACT FG --}}
                             <td class="num !p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($rows as $r)
@@ -379,7 +373,7 @@
                                 </div>
                             </td>
 
-                            {{-- 14. WIP (+ UOM OUTPUT) --}}
+                            {{-- 14. WIP --}}
                             <td class="num !p-0">
                                 <div class="divide-y divide-slate-200">
                                     @foreach($rows as $r)
@@ -413,7 +407,7 @@
                                 </div>
                             </td>
 
-                            {{-- 16. STATUS & AKSI (+ TANGGAL CLOSE, DURASI, & PETUGAS PENUTUP) --}}
+                            {{-- 16. STATUS & AKSI --}}
                             <td class="text-center whitespace-nowrap">
                                 @php
                                     $closeMsg = "Tutup seluruh Lot {$grp['lot_number']} menjadi FINISH? Semua sisa WIP pada Lot ini akan dianggap 0"
@@ -473,7 +467,7 @@
             </table>
         </div>
 
-        {{-- POP-UP MODAL TUTUP MASSAL LOT PRODUKSI (PILIHAN B: 2 TAB) --}}
+        {{-- POP-UP MODAL TUTUP MASSAL LOT PRODUKSI --}}
         <div x-show="bulkOpen" x-cloak class="modal-backdrop" @click.self="bulkOpen = false" @keydown.escape.window="bulkOpen = false">
             <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Tutup Massal Lot Produksi">
                 <div class="panel-head">
@@ -483,19 +477,18 @@
                     </button>
                 </div>
 
-                {{-- Tab Pilihan Mode Tutup Massal (Indikator Kotak .count-chip) --}}
-                <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50/70">
+                <div class="px-4 sm:px-5 pt-2.5 border-b border-slate-200 bg-slate-50/70">
                     <div class="ptabs" role="tablist" aria-label="Mode tutup massal">
                         <button type="button" role="tab"
                                 :aria-selected="bulkTab === 'ready'"
                                 @click="bulkTab = 'ready'; bulkError = ''">
-                            <span>1. Siap Tutup (WIP = 0)</span>
+                            <span>Siap Tutup (WIP = 0)</span>
                             <span class="count-chip" x-text="bulk.all_ready_count"></span>
                         </button>
                         <button type="button" role="tab"
                                 :aria-selected="bulkTab === 'overdue_wip'"
                                 @click="bulkTab = 'overdue_wip'; bulkError = ''">
-                            <span>2. Overdue Masih Ada WIP (&gt; <span x-text="bulk.overdue_days"></span> Hr)</span>
+                            <span>Overdue ber-WIP (&gt; <span x-text="bulk.overdue_days"></span> Hr)</span>
                             <span class="count-chip"
                                   :style="bulk.overdue_wip_lots.length > 0 ? 'background: var(--crit-bg); color: var(--crit);' : ''"
                                   x-text="bulk.overdue_wip_lots.length"></span>
@@ -512,14 +505,14 @@
                     @csrf
                     <input type="hidden" name="mode" value="ready">
 
-                    <div class="panel-body space-y-4 overflow-y-auto">
+                    <div class="panel-body space-y-3.5 overflow-y-auto">
                         <div x-show="bulkError" x-cloak class="alert alert-crit text-xs" role="alert">
                             <x-icon name="alert" />
                             <span x-text="bulkError"></span>
                         </div>
 
                         <div class="space-y-2.5">
-                            <div class="lbl">Pilih Cakupan Lot (Khusus WIP = 0)</div>
+                            <div class="lbl">Cakupan Lot (WIP = 0)</div>
 
                             <label class="flex items-start justify-between gap-3 p-3 rounded border cursor-pointer transition-colors"
                                    :class="bulkScope === 'overdue_ready' ? 'border-[#0B5CAD] bg-[#E4EEF8]/40' : 'border-slate-200 bg-white hover:bg-slate-50'">
@@ -527,10 +520,10 @@
                                     <input type="radio" name="scope" value="overdue_ready" x-model="bulkScope" class="mt-0.5">
                                     <div>
                                         <div class="text-xs font-bold text-slate-900">
-                                            Hanya Overdue (&gt; <span x-text="bulk.overdue_days"></span> Hari) · WIP = 0
+                                            Overdue (&gt; <span x-text="bulk.overdue_days"></span> Hari) · WIP = 0
                                         </div>
                                         <div class="text-[11px] text-slate-600 mt-0.5">
-                                            Menutup Lot lama yang seluruh target produksinya sudah 100% tercapai (WIP = 0).
+                                            Lot lama dengan target produksi tercapai 100%.
                                         </div>
                                     </div>
                                 </div>
@@ -545,10 +538,10 @@
                                     <input type="radio" name="scope" value="all_ready" x-model="bulkScope" class="mt-0.5">
                                     <div>
                                         <div class="text-xs font-bold text-slate-900">
-                                            Semua Lot ON PROGRESS · WIP = 0
+                                            Semua Lot Aktif · WIP = 0
                                         </div>
                                         <div class="text-[11px] text-slate-600 mt-0.5">
-                                            Menutup seluruh Lot aktif yang sudah tidak memiliki sisa WIP (termasuk yang berdurasi ≤ <span x-text="bulk.overdue_days"></span> hari).
+                                            Seluruh Lot ON PROGRESS tanpa sisa WIP.
                                         </div>
                                     </div>
                                 </div>
@@ -558,21 +551,18 @@
                             </label>
                         </div>
 
-                        <div class="alert alert-info text-xs leading-relaxed">
-                            <x-icon name="info" />
-                            <div>
-                                Seluruh Lot yang ditutup di tab ini memiliki <b>WIP = 0</b>, sehingga tidak ada sisa WIP yang hilang. Khusus material <b>Coil</b>, sisa berat fisik di mesin (jika ada) akan dicatat sebagai <b>Top/End Coil</b>.
-                            </div>
-                        </div>
+                        <p class="hint" style="margin: 0">
+                            Sisa berat material <b>Coil</b> (jika ada) otomatis dicatat sebagai <b>Top/End Coil</b>.
+                        </p>
 
                         <div x-show="bulk.overdue_wip_lots.length > 0 || bulk.overdue_unstarted_count > 0"
                              class="p-3 rounded bg-slate-50 border border-slate-200 text-xs space-y-1 text-slate-700">
-                            <div class="font-bold text-slate-900">Ringkasan Lot Overdue yang Tidak Ikut Ditutup di Tab Ini:</div>
+                            <div class="font-bold text-slate-900">Lot Overdue di Luar Tab Ini</div>
                             <div x-show="bulk.overdue_wip_lots.length > 0">
-                                • <b class="num text-amber-700" x-text="bulk.overdue_wip_lots.length"></b> Lot Overdue masih memiliki sisa WIP (&gt; 0% produksi) — dapat ditinjau dan dicentang di <b>Tab 2</b>.
+                                <b class="num text-amber-700" x-text="bulk.overdue_wip_lots.length"></b> Lot masih ber-WIP (&gt; 0%) — tinjau di tab <b>Overdue ber-WIP</b>.
                             </div>
                             <div x-show="bulk.overdue_unstarted_count > 0">
-                                • <b class="num text-rose-700" x-text="bulk.overdue_unstarted_count"></b> Lot Overdue belum memiliki hasil produksi (<b>0%</b>) — dikecualikan dari tutup massal dan wajib dicek fisik/ditutup manual.
+                                <b class="num text-rose-700" x-text="bulk.overdue_unstarted_count"></b> Lot belum produksi (<b>0%</b>) — dikecualikan untuk cek fisik manual.
                             </div>
                         </div>
                     </div>
@@ -582,12 +572,12 @@
                         <button type="submit"
                                 class="btn btn-primary"
                                 :disabled="isBulkSubmitting || readyTargetCount === 0">
-                            <span x-text="isBulkSubmitting ? 'Memproses...' : ('Tutup ' + readyTargetCount + ' Lot (WIP = 0)')"></span>
+                            <span x-text="isBulkSubmitting ? 'Memproses...' : ('Tutup ' + readyTargetCount + ' Lot')"></span>
                         </button>
                     </div>
                 </form>
 
-                {{-- TAB 2: CHECKLIST LOT OVERDUE MASIH ADA WIP (> 30 HARI, PRODUKSI > 0%) --}}
+                {{-- TAB 2: CHECKLIST LOT OVERDUE MASIH ADA WIP --}}
                 <form x-show="bulkTab === 'overdue_wip'" x-cloak
                       action="{{ route('lot_tracers.bulk_finish') }}"
                       method="POST"
@@ -602,26 +592,24 @@
                             <span x-text="bulkError"></span>
                         </div>
 
-                        <div class="alert alert-warn text-xs leading-relaxed">
+                        <div class="alert alert-warn text-xs">
                             <x-icon name="alert" />
-                            <div>
-                                Centang hanya Lot yang secara fisik sudah selesai diproduksi (mis. selisih toleransi stamping atau sisa ujung <b>Coil</b>). Menutup Lot terpilih akan mengenolkan sisa WIP &amp; mencatat sisa Coil sebagai <b>Top/End Coil</b>.
-                            </div>
+                            <div>Pilih hanya Lot yang secara fisik telah selesai. Sisa WIP akan dinolkan dan sisa Coil dicatat sebagai <b>Top/End Coil</b>.</div>
                         </div>
 
                         <div x-show="bulk.overdue_unstarted_count > 0" class="text-[11.5px] text-rose-700 font-medium px-1">
-                            Catatan: <b class="num" x-text="bulk.overdue_unstarted_count"></b> Lot Overdue dengan progres <b>0% (belum produksi)</b> sengaja tidak ditampilkan di sini agar dicek fisik &amp; ditutup manual satu per satu.
+                            <b class="num" x-text="bulk.overdue_unstarted_count"></b> Lot Overdue 0% produksi tidak ditampilkan dan wajib ditutup manual.
                         </div>
 
                         <template x-if="bulk.overdue_wip_lots.length === 0">
                             <div class="empty">
-                                Tidak ada Lot Overdue (&gt; <span x-text="bulk.overdue_days"></span> hari) yang masih memiliki sisa WIP (&gt; 0% produksi).
+                                Tidak ada Lot Overdue (&gt; <span x-text="bulk.overdue_days"></span> hari) dengan sisa WIP.
                             </div>
                         </template>
 
                         <template x-if="bulk.overdue_wip_lots.length > 0">
                             <div class="space-y-2">
-                                <div class="flex items-center justify-between gap-2 text-xs px-1">
+                                <div class="flex flex-wrap items-center justify-between gap-2 text-xs px-1">
                                     <label class="inline-flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
                                         <input type="checkbox"
                                                :checked="selectedOverdueLots.length > 0 && selectedOverdueLots.length === bulk.overdue_wip_lots.length"
@@ -646,13 +634,13 @@
                                                     <span class="num font-bold text-accent" x-text="lt.lot_number"></span>
                                                     <span class="pill pill-crit num" x-text="'Durasi ' + lt.age_days + ' Hr'"></span>
                                                     <span class="text-[11px] font-semibold text-slate-600" x-text="lt.process_name"></span>
-                                                    <span class="pill pill-warn" x-show="lt.is_coil">COIL → TOP/END</span>
+                                                    <span class="pill pill-warn" x-show="lt.is_coil">TOP/END COIL</span>
                                                     <span class="num text-[10.5px] text-slate-400" x-text="'· Dibuat ' + lt.created_fmt"></span>
                                                 </div>
                                                 <div class="text-[11px] text-slate-800 font-medium mt-1 break-words" x-text="lt.targets_summary"></div>
                                                 <div class="text-[10.5px] text-slate-500 mt-0.5 num">
                                                     Material: <b class="text-slate-700" x-text="lt.mat_name"></b>
-                                                    · Sisa di Mesin: <b class="text-accent" x-text="lt.material_saat_ini + ' ' + lt.mat_uom"></b>
+                                                    · Sisa Mesin: <b class="text-accent" x-text="lt.material_saat_ini + ' ' + lt.mat_uom"></b>
                                                 </div>
                                             </div>
                                             <div class="text-right whitespace-nowrap flex-none">

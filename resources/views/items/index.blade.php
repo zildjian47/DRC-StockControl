@@ -1,35 +1,22 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Master Item"
-                       subtitle="Daftar barang aktif beserta kalkulasi standar stok harian (PO/WD/Kanban & Resep BOM)">
+                       subtitle="Daftar barang aktif, parameter PO/Kanban, dan standar stok harian.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-items')"
                             title="Export Master Item sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Export Excel</span>
                     </button>
                     <a href="{{ route('items.po_import.index') }}" class="btn"
                        title="Import update Qty PO & Working Days (WD) bulanan via Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="17 8 12 3 7 8"/>
-                            <line x1="12" y1="3" x2="12" y2="15"/>
-                        </svg>
+                        <x-icon name="upload" />
                         <span>Import PO &amp; WD</span>
                     </a>
                     <button type="button" class="btn" @click="$dispatch('print-qr-smart')"
                             title="Cetak label QR item yang dicentang (atau seluruh item tampil jika belum ada yang dicentang)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <rect x="3" y="3" width="7" height="7" rx="1"/>
-                            <rect x="14" y="3" width="7" height="7" rx="1"/>
-                            <rect x="3" y="14" width="7" height="7" rx="1"/>
-                            <path d="M14 14h3v3h-3zM20 14h1v3M14 20h7"/>
-                        </svg>
+                        <x-icon name="qr" />
                         <span>Cetak QR</span>
                     </button>
                     <a href="{{ route('items.trashed') }}" class="btn">
@@ -84,19 +71,19 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>ITEM</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Part No / Part Name..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Item</option>
                     @foreach($types as $t)
                         <option value="{{ $t }}">{{ $t }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Perusahaan</option>
                     <option value="SUPPLIER">SUPPLIER</option>
                     <option value="INTERNAL">INTERNAL</option>
@@ -112,20 +99,15 @@
 
         {{-- BAR AKSI MASSAL CETAK QR (MUNCUL SAAT ADA ITEM DICENTANG) --}}
         <div x-show="selectedIds.length > 0" x-cloak
-             class="px-4 py-2.5 bg-blue-50/80 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div class="flex items-center gap-2 text-slate-700">
-                <span class="pill pill-info num" x-text="selectedIds.length + ' TERPILIH'"></span>
-                <span>Siap dicetak sebagai Label Rak maupun Label Barang (URL QR permanen).</span>
-            </div>
-            <div class="flex items-center gap-2">
-                <button type="button" class="btn btn-sm" @click="clearSelection()">Batal Pilih</button>
+             class="px-3 sm:px-4 py-2 bg-blue-50/80 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="pill pill-info num" x-text="selectedIds.length + ' TERPILIH'"></span>
+            <div class="flex items-center gap-1.5">
                 <button type="button" class="btn btn-sm btn-primary" @click="openQrPrint('selected')">
-                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M6 9V2h12v7"/>
-                        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-                        <rect x="6" y="14" width="12" height="8"/>
-                    </svg>
-                    <span>Cetak QR Terpilih (<span class="num" x-text="selectedIds.length"></span>)</span>
+                    <x-icon name="printer" />
+                    <span>Cetak QR (<span class="num" x-text="selectedIds.length"></span>)</span>
+                </button>
+                <button type="button" class="act-btn" @click="clearSelection()" title="Batalkan pilihan" aria-label="Batalkan pilihan">
+                    <x-icon name="x" />
                 </button>
             </div>
         </div>
@@ -259,14 +241,10 @@
                                     </button>
                                     <a href="{{ route('items.qr_print', ['item_id' => $item->id]) }}"
                                        target="_blank"
+                                       rel="noopener noreferrer"
                                        class="act-btn"
                                        title="Cetak Label QR">
-                                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                            <rect x="3" y="3" width="7" height="7" rx="1"/>
-                                            <rect x="14" y="3" width="7" height="7" rx="1"/>
-                                            <rect x="3" y="14" width="7" height="7" rx="1"/>
-                                            <path d="M14 14h3v3h-3zM20 14h1v3M14 20h7"/>
-                                        </svg>
+                                        <x-icon name="qr" />
                                     </a>
                                     <button type="button" class="act-btn" title="Edit Item"
                                             @click="openEdit({{ Js::from($editPayload) }})">
@@ -303,7 +281,6 @@
                     @csrf
                     <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
-                        {{-- Panel kiri: pratinjau hidup --}}
                         <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau Item</div>
                             <div class="sumc">
@@ -328,13 +305,12 @@
                                 </template>
                                 <template x-if="!allowsPo(addType)">
                                     <div class="sumc text-xs text-slate-600 leading-relaxed">
-                                        Dihitung otomatis dari akumulasi resep BOM, bukan dari parameter PO.
+                                        Mengikuti akumulasi resep BOM.
                                     </div>
                                 </template>
                             </div>
                         </aside>
 
-                        {{-- Panel kanan: field --}}
                         <div class="dlg-main">
                             <div x-show="addError" x-cloak class="alert alert-crit text-xs" role="alert">
                                 <x-icon name="alert" />
@@ -344,7 +320,7 @@
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label class="lbl" for="add_part_no">
-                                        Part No <span style="font-weight:400;color:var(--mut)" x-text="addType === 'RM' ? '(Opsional untuk RM)' : '(Wajib)'"></span>
+                                        Part No <span style="font-weight:400;color:var(--mut)" x-text="addType === 'RM' ? '(Opsional)' : '(Wajib)'"></span>
                                     </label>
                                     <input id="add_part_no" type="text" name="part_no" x-model="addPartNo"
                                            :required="addType !== 'RM'"
@@ -353,7 +329,7 @@
                                            class="num uppercase w-full h-9">
                                 </div>
                                 <div>
-                                    <label class="lbl" for="add_part_name">Part Name (Wajib)</label>
+                                    <label class="lbl" for="add_part_name">Part Name</label>
                                     <input id="add_part_name" type="text" name="part_name" x-model="addPartName" required
                                            placeholder="Contoh: BRACKET MUFFLER ASSY"
                                            oninput="this.value = this.value.toUpperCase()"
@@ -396,21 +372,20 @@
                                 </div>
                             </div>
 
-                            {{-- FOTO VISUAL PART (OPSIONAL) --}}
                             <div class="pt-1 border-t border-slate-100">
                                 <label class="lbl" for="add_image">
-                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional · untuk Label Rak &amp; Info Item)</span>
+                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
                                 </label>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input id="add_image" x-ref="addImageInput" type="file" name="image"
                                            accept="image/jpeg,image/png,image/webp"
                                            @change="onAddImageChange($event)"
                                            class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
-                                    <button type="button" x-show="addImagePreview" x-cloak @click="clearAddImage()" class="btn btn-sm">
-                                        Hapus Pilihan
+                                    <button type="button" x-show="addImagePreview" x-cloak @click="clearAddImage()" class="act-btn" title="Hapus pilihan foto" aria-label="Hapus pilihan foto">
+                                        <x-icon name="x" />
                                     </button>
                                 </div>
-                                <p class="hint">Format JPG, PNG, atau WebP (maks. 5 MB). Foto otomatis diperkecil agar ringan di server.</p>
+                                <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                             </div>
 
                             <div x-show="allowsPo(addType)" class="space-y-2 pt-1 border-t border-slate-100">
@@ -433,11 +408,9 @@
                                 </div>
                             </div>
 
-                            <div x-show="!allowsPo(addType)" x-cloak class="alert alert-info text-xs leading-relaxed">
+                            <div x-show="!allowsPo(addType)" x-cloak class="alert alert-info text-xs">
                                 <x-icon name="info" />
-                                <div>
-                                    Untuk tipe <b class="font-bold" x-text="addType"></b>, parameter PO, Working Days, dan Kanban dikunci <b class="num font-bold">0</b> karena kebutuhan stok hariannya (<b class="num font-bold">Std Day 1 / 2 / 3</b>) dihitung otomatis dari resep BOM.
-                                </div>
+                                <div>Std Day 1/2/3 untuk tipe <b class="font-bold" x-text="addType"></b> dihitung otomatis dari resep BOM.</div>
                             </div>
                         </div>
                     </div>
@@ -494,7 +467,7 @@
                                 </template>
                                 <template x-if="!allowsPo(editData.type)">
                                     <div class="sumc text-xs text-slate-600 leading-relaxed">
-                                        Dihitung otomatis dari akumulasi resep BOM, bukan dari parameter PO.
+                                        Mengikuti akumulasi resep BOM.
                                     </div>
                                 </template>
                             </div>
@@ -507,16 +480,16 @@
                             </div>
 
                             <template x-if="editData.has_history">
-                                <div class="alert alert-crit text-xs leading-relaxed">
+                                <div class="alert alert-crit text-xs">
                                     <x-icon name="alert" />
-                                    <div>Identitas utama terkunci karena item ini sudah memiliki riwayat transaksi / BOM. Anda tetap dapat memperbarui foto visual part, serta parameter PO, Working Days, dan Kanban (untuk tipe FG, FG/KOMPONEN, &amp; TRANSIT).</div>
+                                    <div>Identitas utama terkunci karena sudah berriwayat. Foto part dan parameter PO tetap dapat diperbarui.</div>
                                 </div>
                             </template>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                                 <div>
                                     <label class="lbl" for="edit_part_no">
-                                        Part No <span style="font-weight:400;color:var(--mut)" x-text="editData.type === 'RM' ? '(Opsional untuk RM)' : '(Wajib)'"></span>
+                                        Part No <span style="font-weight:400;color:var(--mut)" x-text="editData.type === 'RM' ? '(Opsional)' : '(Wajib)'"></span>
                                     </label>
                                     <input id="edit_part_no" type="text" name="part_no" x-model="editData.part_no"
                                            :disabled="editData.has_history"
@@ -567,18 +540,17 @@
                                 </div>
                             </div>
 
-                            {{-- FOTO VISUAL PART (SELALU BISA DIPERBARUI MESKI SUDAH ADA TRANSAKSI) --}}
                             <div class="pt-1 border-t border-slate-100">
                                 <label class="lbl" for="edit_image">
-                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional · selalu bisa ditambah/diganti)</span>
+                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
                                 </label>
                                 <div class="flex flex-wrap items-center gap-2">
                                     <input id="edit_image" x-ref="editImageInput" type="file" name="image"
                                            accept="image/jpeg,image/png,image/webp"
                                            @change="onEditImageChange($event)"
                                            class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
-                                    <button type="button" x-show="editNewFile" x-cloak @click="cancelNewEditImage()" class="btn btn-sm">
-                                        Batal Pilih
+                                    <button type="button" x-show="editNewFile" x-cloak @click="cancelNewEditImage()" class="act-btn" title="Batal pilih foto" aria-label="Batal pilih foto">
+                                        <x-icon name="x" />
                                     </button>
                                     <button type="button" x-show="editData.image_url && !editNewFile && !editRemoveImage" x-cloak
                                             @click="markRemoveEditImage()" class="btn btn-sm btn-danger">
@@ -586,10 +558,10 @@
                                     </button>
                                     <button type="button" x-show="editRemoveImage && !editNewFile" x-cloak
                                             @click="undoRemoveEditImage()" class="btn btn-sm">
-                                        Urungkan Hapus
+                                        Urungkan
                                     </button>
                                 </div>
-                                <p class="hint">Format JPG, PNG, atau WebP (maks. 5 MB). Kosongkan jika tidak ingin mengganti foto saat ini.</p>
+                                <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                             </div>
 
                             <div x-show="allowsPo(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
@@ -612,11 +584,9 @@
                                 </div>
                             </div>
 
-                            <div x-show="!allowsPo(editData.type)" x-cloak class="alert alert-info text-xs leading-relaxed">
+                            <div x-show="!allowsPo(editData.type)" x-cloak class="alert alert-info text-xs">
                                 <x-icon name="info" />
-                                <div>
-                                    Untuk tipe <b class="font-bold" x-text="editData.type"></b>, parameter PO, Working Days, dan Kanban dikunci <b class="num font-bold">0</b> karena kebutuhan stok hariannya (<b class="num font-bold">Std Day 1 / 2 / 3</b>) dihitung otomatis dari resep BOM.
-                                </div>
+                                <div>Std Day 1/2/3 untuk tipe <b class="font-bold" x-text="editData.type"></b> dihitung otomatis dari resep BOM.</div>
                             </div>
                         </div>
                     </div>
@@ -892,18 +862,18 @@
                 openQrPrint(mode = 'smart') {
                     if (mode === 'selected' || (mode === 'smart' && this.selectedIds.length > 0)) {
                         if (this.selectedIds.length === 0) return;
-                        window.open(`${this.qrPrintBase}?ids=${this.selectedIds.join(',')}`, '_blank');
+                        window.open(`${this.qrPrintBase}?ids=${this.selectedIds.join(',')}`, '_blank', 'noopener,noreferrer');
                         return;
                     }
 
                     const hasFilter = Boolean(this.q || this.fType || this.fCompType);
                     if (hasFilter) {
                         if (this.visibleIds.length === 0) return;
-                        window.open(`${this.qrPrintBase}?ids=${this.visibleIds.join(',')}`, '_blank');
+                        window.open(`${this.qrPrintBase}?ids=${this.visibleIds.join(',')}`, '_blank', 'noopener,noreferrer');
                         return;
                     }
 
-                    window.open(`${this.qrPrintBase}?all=1`, '_blank');
+                    window.open(`${this.qrPrintBase}?all=1`, '_blank', 'noopener,noreferrer');
                 },
 
                 tyClass(t) {
@@ -936,11 +906,11 @@
                 },
                 companyGuide(itemType) {
                     const guides = {
-                        'RM': 'Pilih Supplier pemasok bahan baku (RM) ini.',
-                        'KOMPONEN': 'Pilih SUPPLIER jika dibeli dari vendor luar, atau INTERNAL jika diproduksi sendiri.',
-                        'FG/KOMPONEN': 'Pilih perusahaan INTERNAL (hasil produksi internal yang dapat dikirim ke Customer maupun dipakai proses lanjut).',
-                        'TRANSIT': 'Pilih Supplier asal barang Transit (masuk dari Inbound lalu dikirim langsung lewat Delivery).',
-                        'FG': 'Pilih Customer tujuan pengiriman produk akhir (FG) ini.'
+                        'RM': 'Supplier pemasok bahan baku (RM).',
+                        'KOMPONEN': 'SUPPLIER (beli vendor) atau INTERNAL (produksi sendiri).',
+                        'FG/KOMPONEN': 'Perusahaan INTERNAL.',
+                        'TRANSIT': 'Supplier asal barang Transit.',
+                        'FG': 'Customer tujuan pengiriman FG.'
                     };
                     return guides[itemType] || '';
                 },
@@ -1036,7 +1006,7 @@
                     if (this.editData.has_history) {
                         if (!this.allowsPo(this.editData.type)) {
                             if (!this.editNewFile && !this.editRemoveImage) {
-                                this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis. Pilih atau hapus foto jika ingin memperbarui foto part.';
+                                this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah berriwayat mengikuti BOM. Pilih atau hapus foto jika ingin memperbarui foto part.';
                                 return;
                             }
                             formEl.submit();

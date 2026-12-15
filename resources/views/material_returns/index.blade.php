@@ -1,16 +1,12 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Material Return"
-                       subtitle="Riwayat pengembalian sisa material dari produksi ke gudang (Trigger & Komponen Pendamping) beserta koreksi aktual PPIC">
+                       subtitle="Riwayat pengembalian sisa material dari produksi ke gudang dan koreksi PPIC.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-material-returns')"
                             title="Export data Material Return sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Export Excel</span>
                     </button>
                     <a href="{{ route('material_returns.index', ['mode' => 'scanner']) }}" class="btn btn-primary">
@@ -40,29 +36,29 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Lot / Material / Output / Petugas..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
                            @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
                     <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Jam</span>
-                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                     <span class="text-slate-400">–</span>
-                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                 </div>
 
-                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe BOM</option>
                     <option value="SINGLE">SINGLE</option>
                     <option value="MULTI-INPUT">MULTI-INPUT</option>
@@ -70,7 +66,7 @@
                     <option value="KOMBINASI">KOMBINASI</option>
                 </select>
 
-                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Status</option>
                     <option value="TERCATAT">TERCATAT</option>
                     <option value="DIKOREKSI">DIKOREKSI</option>
@@ -132,7 +128,7 @@
                             ];
                         @endphp
                         <tr data-row
-                            data-search="{{ $grp['search_index'] }}"
+                            data-search="{{ trim($grp['search_index'] . ' ' . strtolower((string) ($first->return_batch ?? '') . ' ' . (string) ($grp['correction_notes'] ?? ''))) }}"
                             data-date="{{ $grp['date_only'] }}"
                             data-time="{{ $grp['time_only'] }}"
                             data-bomtype="{{ $bType }}"
@@ -326,11 +322,7 @@
                                        placeholder="Contoh: Revisi sisa fisik material yang dikembalikan ke gudang"
                                        maxlength="500"
                                        class="w-full h-9 text-xs">
-                            </div>
-
-                            <div class="alert alert-info text-xs leading-relaxed">
-                                <x-icon name="info" />
-                                <div>Koreksi ini otomatis menyesuaikan stok <b>Material Trigger</b>, stok <b>Komponen Pendamping</b> secara proporsional, serta <b>Qty Return, Target Estimasi, &amp; WIP</b> di Lot Tracer dan mencatat jejak audit koreksi.</div>
+                                <p class="hint">Koreksi otomatis menyesuaikan stok Trigger, komponen pendamping, serta Qty Return, Estimasi, dan WIP di Lot Tracer.</p>
                             </div>
                         </div>
                     </div>

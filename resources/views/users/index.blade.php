@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Manajemen User"
-                       subtitle="Verifikasi & ACC pendaftar akun baru, pengaturan role divisi (PPIC, Staff Material, Staff FG, Staff QC), penonaktifan akun, dan kirim tautan reset password">
+                       subtitle="Verifikasi pendaftar, pengaturan role divisi, status akun, dan reset password.">
             <x-slot name="actions">
                 <div class="flex flex-wrap items-center gap-1.5">
                     <span class="pill pill-warn">{{ $pendingCount }} MENUNGGU ACC</span>
@@ -25,19 +25,19 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>AKUN</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Nama, Username, Email..."
-                       class="h-8 text-xs px-2.5 w-52">
+                       class="h-8 text-xs px-2.5 w-full sm:w-52">
 
-                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Status</option>
                     <option value="PENDING">MENUNGGU ACC ({{ $pendingCount }})</option>
                     <option value="ACTIVE">AKTIF ({{ $activeCount }})</option>
                     <option value="INACTIVE">NONAKTIF ({{ $inactiveCount }})</option>
                 </select>
 
-                <select x-model="fRole" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fRole" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Role</option>
                     <option value="PPIC">PPIC</option>
                     <option value="STAFF_MATERIAL">Staff Material</option>
@@ -62,8 +62,8 @@
                         <th class="w-[20%]">Email</th>
                         <th class="w-[14%] text-center">Role / Divisi</th>
                         <th class="w-[12%] text-center">Status</th>
-                        <th class="w-[16%]">Info Pendaftaran &amp; ACC</th>
-                        <th class="w-[14%] text-center">Aksi</th>
+                        <th class="w-[18%]">Info Pendaftaran &amp; ACC</th>
+                        <th class="w-[12%] text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -154,7 +154,7 @@
                                 @endif
                             </td>
                             <td class="text-center">
-                                <div class="inline-flex items-center justify-center gap-1.5 flex-wrap">
+                                <div class="inline-flex items-center justify-center gap-1">
                                     @if($status === 'PENDING')
                                         <button type="button"
                                                 class="btn btn-sm btn-primary whitespace-nowrap"
@@ -167,12 +167,12 @@
                                               @submit.prevent="$dispatch('open-confirm', { form: $el, title: 'Tolak Pendaftaran Akun', message: {{ Js::from('Tolak dan hapus pendaftaran atas nama ' . $usr->name . ' (' . $usr->email . ')?') }} })">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="act-btn danger" title="Tolak & Hapus Pendaftar">
+                                            <button type="submit" class="act-btn danger" title="Tolak & Hapus Pendaftar" aria-label="Tolak & Hapus Pendaftar">
                                                 <x-icon name="trash" />
                                             </button>
                                         </form>
                                     @else
-                                        <button type="button" class="act-btn" title="Edit Data, Role, atau Status Akun"
+                                        <button type="button" class="act-btn" title="Edit Data, Role, atau Status Akun" aria-label="Edit Akun"
                                                 @click="openEdit({{ Js::from($modalPayload) }})">
                                             <x-icon name="edit" />
                                         </button>
@@ -181,8 +181,8 @@
                                             <form action="{{ route('users.send_reset_link', $usr->id) }}" method="POST" class="inline"
                                                   @submit.prevent="$dispatch('open-confirm', { form: $el, title: 'Kirim Tautan Reset Password', message: {{ Js::from('Kirim email tautan reset password ke ' . $usr->email . ' atas nama ' . $usr->name . '?') }} })">
                                                 @csrf
-                                                <button type="submit" class="btn btn-sm whitespace-nowrap" title="Kirim tautan reset password ke Gmail pengguna">
-                                                    <span>Reset PW</span>
+                                                <button type="submit" class="act-btn" title="Kirim Tautan Reset Password" aria-label="Kirim Tautan Reset Password">
+                                                    <x-icon name="mail" />
                                                 </button>
                                             </form>
                                         @endif
@@ -197,7 +197,7 @@
             </table>
         </div>
 
-        {{-- POP-UP MODAL ACC PENDAFTAR BARU (Tanpa Kolom Password) --}}
+        {{-- POP-UP MODAL ACC PENDAFTAR BARU --}}
         <div x-show="approveOpen" x-cloak class="modal-backdrop" @click.self="approveOpen = false" @keydown.escape.window="approveOpen = false">
             <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Verifikasi & ACC Pendaftar Baru">
                 <div class="panel-head">
@@ -244,7 +244,7 @@
                                     <input id="acc_username" type="text" name="username" x-model="approveData.username" required class="w-full h-9 text-xs lowercase num">
                                 </div>
                                 <div>
-                                    <label class="lbl" for="acc_email">Email (Gmail Aktif)</label>
+                                    <label class="lbl" for="acc_email">Email Aktif</label>
                                     <input id="acc_email" type="email" name="email" x-model="approveData.email" required class="w-full h-9 text-xs">
                                 </div>
                             </div>
@@ -269,11 +269,7 @@
                                         <span>PPIC</span>
                                     </label>
                                 </div>
-                            </div>
-
-                            <div class="alert alert-info text-xs leading-relaxed">
-                                <x-icon name="info" />
-                                <div>Password dibuat sendiri oleh pendaftar dan terenkripsi privat. Setelah klik <b>ACC &amp; Aktifkan</b>, pengguna dapat langsung masuk menggunakan Username/Email dan passwordnya.</div>
+                                <p class="hint">Setelah di-ACC, pengguna dapat langsung masuk dengan password yang didaftarkan.</p>
                             </div>
                         </div>
                     </div>
@@ -286,7 +282,7 @@
             </div>
         </div>
 
-        {{-- POP-UP MODAL EDIT DATA, ROLE, & STATUS AKUN (Tanpa Kolom Password) --}}
+        {{-- POP-UP MODAL EDIT DATA, ROLE, & STATUS AKUN --}}
         <div x-show="editOpen" x-cloak class="modal-backdrop" @click.self="editOpen = false" @keydown.escape.window="editOpen = false">
             <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Edit Data & Hak Akses Akun">
                 <div class="panel-head">
@@ -325,7 +321,7 @@
 
                             <div x-show="editData.is_self" x-cloak class="alert alert-info text-xs">
                                 <x-icon name="info" />
-                                <span>Ini adalah akun PPIC yang sedang Anda gunakan. Role dan status aktif akun sendiri dikunci untuk mencegah terkunci dari sistem.</span>
+                                <span>Role dan status aktif akun PPIC Anda sendiri dikunci.</span>
                             </div>
 
                             <div>
@@ -339,7 +335,7 @@
                                     <input id="ed_username" type="text" name="username" x-model="editData.username" required class="w-full h-9 text-xs lowercase num">
                                 </div>
                                 <div>
-                                    <label class="lbl" for="ed_email">Email (Gmail Aktif)</label>
+                                    <label class="lbl" for="ed_email">Email Aktif</label>
                                     <input id="ed_email" type="email" name="email" x-model="editData.email" required class="w-full h-9 text-xs">
                                 </div>
                             </div>
@@ -381,14 +377,10 @@
                                     </label>
                                     <label>
                                         <input type="radio" name="status" value="INACTIVE" x-model="editData.status" :disabled="editData.is_self" required>
-                                        <span>NONAKTIF (Resign / Blokir)</span>
+                                        <span>NONAKTIF</span>
                                     </label>
                                 </div>
-                            </div>
-
-                            <div class="alert alert-info text-xs leading-relaxed">
-                                <x-icon name="info" />
-                                <div>Menonaktifkan akun akan langsung mengeluarkan sesi login perangkat karyawan tersebut tanpa menghapus nama petugas dari histori transaksi lama.</div>
+                                <p class="hint" x-show="!editData.is_self">Menonaktifkan akun langsung mengeluarkan sesi login tanpa menghapus jejak histori transaksi.</p>
                             </div>
                         </div>
                     </div>

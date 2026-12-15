@@ -1,11 +1,11 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="BOM Nonaktif (Arsip)"
-                       subtitle="Daftar resep BOM yang dinonaktifkan agar histori transaksi & Lot lama tetap akurat serta dapat diaktifkan kembali">
+                       subtitle="Arsip kelompok BOM nonaktif untuk menjaga histori dan Lot lama.">
             <x-slot name="actions">
                 <a href="{{ route('boms.index') }}" class="btn">
                     <x-icon name="chevron-left" />
-                    <span>Kembali ke Daftar BOM</span>
+                    <span>Daftar BOM</span>
                 </a>
             </x-slot>
         </x-page-header>
@@ -25,19 +25,19 @@
                 <span class="count-chip count-chip-sub"><span x-text="visibleRows">{{ $boms->count() }}</span><span>BARIS</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Input / Output / BOM ID..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Proses</option>
                     @foreach($processes as $proc)
                         <option value="{{ $proc->id }}">{{ $proc->process_name }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe BOM</option>
                     <option value="SINGLE">SINGLE</option>
                     <option value="MULTI-INPUT">MULTI-INPUT</option>

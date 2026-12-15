@@ -1,32 +1,23 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Inventory Stock"
-                       subtitle="Monitoring saldo stok fisik real-time, standar buffer harian (Std 1/2/3), Ratio Stock (Hari), dan status ketersediaan">
+                       subtitle="Saldo stok fisik real-time, standar buffer harian, dan status ketersediaan.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-inv-stock', 'xlsx')"
                             title="Export data sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Excel</span>
                     </button>
                     <button type="button" class="btn" @click="$dispatch('export-inv-stock', 'pdf')"
                             title="Export data sesuai filter aktif ke PDF">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="16" y1="13" x2="8" y2="13"/>
-                            <line x1="16" y1="17" x2="8" y2="17"/>
-                        </svg>
+                        <x-icon name="file-text" />
                         <span>PDF</span>
                     </button>
                     <a href="{{ route('item_cards.scanner') }}" class="btn btn-primary"
-                       title="Scan stiker QR rak untuk cek informasi stok, WIP, BOM, & riwayat mutasi">
+                       title="Scan QR rak untuk cek informasi stok, WIP, BOM, dan riwayat mutasi">
                         <x-icon name="scan" />
-                        <span>Scan QR Info Stok</span>
+                        <span>Cek Info Stok</span>
                     </a>
                 </span>
             </x-slot>
@@ -47,26 +38,26 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>ITEM</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Part No / Part Name..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Item</option>
                     @foreach($types as $t)
                         <option value="{{ $t }}">{{ $t }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Perusahaan</option>
                     @foreach($companyTypes as $ct)
                         <option value="{{ $ct }}">{{ $ct }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Status Stock</option>
                     @foreach($statuses as $st)
                         <option value="{{ $st }}">{{ $st }}</option>

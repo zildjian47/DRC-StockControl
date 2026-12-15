@@ -1,11 +1,11 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Item Nonaktif (Arsip)"
-                       subtitle="Daftar Master Item yang dinonaktifkan karena sudah memiliki riwayat transaksi dan dapat diaktifkan kembali">
+                       subtitle="Arsip Master Item nonaktif yang memiliki riwayat transaksi.">
             <x-slot name="actions">
                 <a href="{{ route('items.index') }}" class="btn">
                     <x-icon name="chevron-left" />
-                    <span>Kembali ke Master Item</span>
+                    <span>Master Item</span>
                 </a>
             </x-slot>
         </x-page-header>
@@ -24,12 +24,12 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Part No / Part Name..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Item</option>
                     @foreach($types as $t)
                         <option value="{{ $t }}">{{ $t }}</option>
@@ -77,7 +77,7 @@
                             <td>
                                 <span class="font-bold text-xs text-accent">{{ $compCode }}</span>
                             </td>
-                            <td class="num col-time text-left text-xs text-slate-500">
+                            <td class="num col-time text-left text-xs text-slate-500 whitespace-nowrap">
                                 {{ $item->deleted_at ? $item->deleted_at->format('d M Y, H:i') : '-' }}
                             </td>
                             <td class="text-center">

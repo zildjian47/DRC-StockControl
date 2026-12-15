@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Master Companies"
-                       subtitle="Daftar perusahaan pemasok (Supplier), lini internal, dan pelanggan (Customer)">
+                       subtitle="Master perusahaan Supplier, Internal, dan Customer.">
             <x-slot name="actions">
                 <button type="button" class="btn btn-primary" @click="$dispatch('open-add-company')">
                     <x-icon name="plus" />
@@ -40,12 +40,12 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>PERUSAHAAN</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Kode / Nama Perusahaan..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe</option>
                     <option value="SUPPLIER">SUPPLIER</option>
                     <option value="INTERNAL">INTERNAL</option>
@@ -128,7 +128,7 @@
                     @csrf
                     <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
-                        <aside class="dlg-side">
+                        <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau</div>
                             <div class="mono-tile num uppercase" x-text="(addCode || '?').slice(0, 3)"></div>
                             <div>
@@ -147,7 +147,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="add_co_code">Kode Perusahaan (Otomatis Kapital)</label>
+                                <label class="lbl" for="add_co_code">Kode Perusahaan</label>
                                 <input id="add_co_code" type="text" name="company_code" x-model="addCode" required
                                        placeholder="Contoh: DPM"
                                        oninput="this.value = this.value.toUpperCase()"
@@ -199,7 +199,7 @@
                     @csrf
                     @method('PUT')
                     <div class="dlg-split">
-                        <aside class="dlg-side">
+                        <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Pratinjau</div>
                             <div class="mono-tile num uppercase" x-text="(editCode || '?').slice(0, 3)"></div>
                             <div>

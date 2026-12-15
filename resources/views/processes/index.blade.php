@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Manufacture Process"
-                       subtitle="Daftar master tahapan proses produksi beserta kode 1 huruf untuk Nomor Lot (Stamping, Shearing, Spot Welding, Assy Welding, dll.)">
+                       subtitle="Master tahapan proses manufaktur dan kode huruf Nomor Lot.">
             <x-slot name="actions">
                 <button type="button" class="btn btn-primary" @click="$dispatch('open-add-process')">
                     <x-icon name="plus" />
@@ -15,9 +15,10 @@
 
     @php
         $processesJs = $processes->map(fn ($p) => [
-            'id'   => $p->id,
-            'name' => strtoupper(trim((string) $p->process_name)),
-            'code' => strtoupper(trim((string) ($p->process_code ?? ''))),
+            'id'        => $p->id,
+            'name'      => strtoupper(trim((string) $p->process_name)),
+            'code'      => strtoupper(trim((string) ($p->process_code ?? ''))),
+            'lot_count' => (int) ($p->lot_tracers_count ?? 0),
         ])->values();
 
         $reopenAdd  = ($errors->any() || session('error')) && old('_modal') === 'add';
@@ -37,10 +38,10 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>PROSES</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Nama / Kode Proses..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
                 <button type="button" x-show="q" x-cloak
                         @click="q=''; recalc()" class="btn btn-sm">
@@ -76,7 +77,7 @@
                             <td class="text-center">
                                 <div class="inline-flex items-center justify-center gap-1">
                                     <button type="button" class="act-btn" title="Edit Proses"
-                                            @click="openEditModal({{ $proc->id }}, {{ Js::from($proc->process_name) }}, {{ Js::from($proc->process_code ?? '') }})">
+                                            @click="openEditModal({{ $proc->id }}, {{ Js::from($proc->process_name) }}, {{ Js::from($proc->process_code ?? '') }}, {{ (int) ($proc->lot_tracers_count ?? 0) }})">
                                         <x-icon name="edit" />
                                     </button>
                                     <form action="{{ route('processes.destroy', $proc->id) }}" method="POST" class="inline"
@@ -113,7 +114,7 @@
                     @csrf
                     <input type="hidden" name="_modal" value="add">
                     <div class="dlg-split">
-                        <aside class="dlg-side">
+                        <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Proses terdaftar ({{ $processes->count() }})</div>
                             <div class="plist">
                                 @foreach($processes as $p)
@@ -121,7 +122,7 @@
                                 @endforeach
                                 <span class="new" x-show="addName || addCode" x-cloak x-text="(addCode || '?') + ' · ' + (addName || '...')"></span>
                             </div>
-                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus berbeda dari daftar di atas.</p>
+                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus unik.</p>
                         </aside>
 
                         <div class="dlg-main">
@@ -131,7 +132,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="add_proc_name">Nama Proses (Otomatis Huruf Kapital)</label>
+                                <label class="lbl" for="add_proc_name">Nama Proses</label>
                                 <input id="add_proc_name" type="text" name="process_name" x-model="addName" required
                                        placeholder="Contoh: STAMPING"
                                        oninput="this.value = this.value.toUpperCase()"
@@ -139,12 +140,12 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="add_proc_code">Kode Proses untuk Nomor Lot (1 Huruf A–Z)</label>
+                                <label class="lbl" for="add_proc_code">Kode Lot (1 Huruf A–Z)</label>
                                 <input id="add_proc_code" type="text" name="process_code" x-model="addCode" required
                                        maxlength="1" placeholder="Contoh: S"
                                        @input="addCode = addCode.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1)"
                                        class="num uppercase w-24 h-9 text-center font-bold tracking-wider">
-                                <p class="hint">Dipakai pada karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="addCode || 'S'"></span>0001</b>).</p>
+                                <p class="hint">Karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="addCode || 'S'"></span>0001</b>).</p>
                             </div>
                         </div>
                     </div>
@@ -172,8 +173,12 @@
                       class="flex flex-col min-h-0 flex-1">
                     @csrf
                     @method('PUT')
+                    <template x-if="editHasLot">
+                        <input type="hidden" name="process_code" :value="editCode">
+                    </template>
+
                     <div class="dlg-split">
-                        <aside class="dlg-side">
+                        <aside class="dlg-side hide-sm">
                             <div class="dlg-k">Proses terdaftar ({{ $processes->count() }})</div>
                             <div class="plist">
                                 @foreach($processes as $p)
@@ -181,7 +186,7 @@
                                 @endforeach
                                 <span class="new" x-show="editName || editCode" x-cloak x-text="(editCode || '?') + ' · ' + (editName || '...')"></span>
                             </div>
-                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus berbeda dari daftar di atas.</p>
+                            <p class="hint" style="margin: 0">Nama proses dan kode 1 huruf harus unik.</p>
                         </aside>
 
                         <div class="dlg-main">
@@ -198,12 +203,14 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="edit_proc_code">Kode Proses untuk Nomor Lot (1 Huruf A–Z)</label>
+                                <label class="lbl" for="edit_proc_code">Kode Lot (1 Huruf A–Z)</label>
                                 <input id="edit_proc_code" type="text" name="process_code" x-model="editCode" required
+                                       :disabled="editHasLot"
                                        maxlength="1" placeholder="Contoh: S"
                                        @input="editCode = editCode.replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 1)"
                                        class="num uppercase w-24 h-9 text-center font-bold tracking-wider">
-                                <p class="hint">Dipakai pada karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="editCode || 'S'"></span>0001</b>).</p>
+                                <p class="hint" x-show="!editHasLot">Karakter ke-4 Nomor Lot (contoh: <b>26A<span class="text-accent" x-text="editCode || 'S'"></span>0001</b>).</p>
+                                <p class="hint text-amber-700" x-show="editHasLot" x-cloak>Kode proses terkunci karena sudah digunakan pada riwayat Lot Tracer.</p>
                             </div>
                         </div>
                     </div>
@@ -230,12 +237,14 @@
                 editId: null,
                 editName: '',
                 editCode: '',
+                editHasLot: false,
                 editError: '',
                 visibleCount: initialCount,
-                openEditModal(id, name, code) {
+                openEditModal(id, name, code, lotCount = 0) {
                     this.editId = id;
                     this.editName = name;
                     this.editCode = (code || '').toUpperCase();
+                    this.editHasLot = Number(lotCount || 0) > 0;
                     this.editError = '';
                     this.editOpen = true;
                 },

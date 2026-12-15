@@ -1,26 +1,17 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Form NG (Quality Control)"
-                       subtitle="Pencatatan temuan barang cacat (Reject QC) per Nomor Lot aktif beserta koreksi PPIC & pemotongan otomatis Act FG">
+                       subtitle="Pencatatan temuan reject QC per Nomor Lot aktif dan koreksi PPIC.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-prod-ng', 'xlsx')"
                             title="Export data Form NG sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Excel</span>
                     </button>
                     <button type="button" class="btn" @click="$dispatch('export-prod-ng', 'pdf')"
                             title="Export laporan Form NG sesuai filter aktif ke PDF">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="16" y1="13" x2="8" y2="13"/>
-                            <line x1="16" y1="17" x2="8" y2="17"/>
-                        </svg>
+                        <x-icon name="file-text" />
                         <span>PDF</span>
                     </button>
                     <a href="{{ route('production_ngs.index', ['mode' => 'scanner']) }}" class="btn">
@@ -74,36 +65,36 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Lot / Part / Petugas QC..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
                            @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
                     <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Jam</span>
-                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                     <span class="text-slate-400">–</span>
-                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                 </div>
 
-                <select x-model="fReason" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fReason" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Problem Reason</option>
                     @foreach($reasons as $r)
                         <option value="{{ $r }}">{{ $r }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fStatus" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Status</option>
                     <option value="TERCATAT">TERCATAT</option>
                     <option value="DIKOREKSI">DIKOREKSI</option>
@@ -172,7 +163,7 @@
                             ];
                         @endphp
                         <tr data-row
-                            data-search="{{ strtolower($ng->lot_number . ' ' . $partNo . ' ' . $partName . ' ' . $uName . ' ' . $ng->problem_reason) }}"
+                            data-search="{{ strtolower($ng->lot_number . ' ' . $partNo . ' ' . $partName . ' ' . $uName . ' ' . $ng->problem_reason . ' ' . ($ng->correction_notes ?? '')) }}"
                             data-date="{{ $dt->format('Y-m-d') }}"
                             data-time="{{ $dt->format('H:i') }}"
                             data-reason="{{ $ng->problem_reason }}"
@@ -252,7 +243,7 @@
                                 </div>
                             </template>
                             <template x-if="!selectedLot">
-                                <p class="hint">Pilih Nomor Lot yang sedang berjalan untuk melihat batas maksimal input NG (Act FG).</p>
+                                <p class="hint">Pilih Nomor Lot aktif untuk melihat batas maksimal input NG (Act FG).</p>
                             </template>
 
                             <div class="dlg-list" x-show="selectedLot">
@@ -269,7 +260,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="ng_lot">Pilih Nomor Lot &amp; Target Item (ON PROGRESS)</label>
+                                <label class="lbl" for="ng_lot">Nomor Lot &amp; Target Item (ON PROGRESS)</label>
                                 <select id="ng_lot" name="lot_tracer_id" x-model="selectedLotId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Nomor Lot --</option>
                                     @foreach($activeLots as $lt)
@@ -281,7 +272,7 @@
                             </div>
 
                             <div>
-                                <span class="lbl">Problem Reason (Kategori Penyebab NG)</span>
+                                <span class="lbl">Problem Reason</span>
                                 <div class="opt-chips">
                                     @foreach($reasons as $r)
                                         <label>
@@ -293,7 +284,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="ng_qty">Qty NG (Maksimal sebesar Act FG)</label>
+                                <label class="lbl" for="ng_qty">Qty NG (Maks. Act FG)</label>
                                 <div class="inp-calc">
                                     <input id="ng_qty" type="text"
                                            name="qty_ng" x-model="qtyNg" required
@@ -429,11 +420,7 @@
                                        placeholder="Contoh: Salah hitung jumlah reject saat inspeksi"
                                        maxlength="500"
                                        class="w-full h-9 text-xs">
-                            </div>
-
-                            <div class="alert alert-info text-xs leading-relaxed">
-                                <x-icon name="info" />
-                                <div>Menyimpan koreksi akan otomatis menyesuaikan <b>Qty NG</b>, <b>Act FG</b> pada Lot Tracer, dan <b>Current Stock</b> di gudang serta mencatat jejak audit koreksi.</div>
+                                <p class="hint">Koreksi otomatis menyesuaikan Qty NG, Act FG pada Lot Tracer, dan stok gudang.</p>
                             </div>
                         </div>
                     </div>

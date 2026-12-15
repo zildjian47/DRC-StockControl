@@ -1,16 +1,12 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Bill of Materials (BOM)"
-                       subtitle="Struktur resep kebutuhan material & komponen per proses produksi (Single, Multi-Input, Multi-Output, & Kombinasi)">
+                       subtitle="Struktur resep material dan komponen per proses produksi.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-boms')"
                             title="Export struktur BOM sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Export Excel</span>
                     </button>
                     <a href="{{ route('boms.trashed') }}" class="btn">
@@ -47,11 +43,75 @@
             'type'  => $i->type,
         ])->values();
 
-        $reopenAdd = ($errors->any() || session('error')) && old('_modal') === 'add';
+        $reopenAdd     = ($errors->any() || session('error')) && old('_modal') === 'add';
+        $oldAddPayload = null;
+
+        if ($reopenAdd) {
+            $oldInputsRaw  = is_array(old('inputs')) ? old('inputs') : [];
+            $oldOutputsRaw = is_array(old('outputs')) ? old('outputs') : [];
+            $reqTrigKey    = (string) old('trigger_index', '0');
+
+            $uidSeq          = 0;
+            $inKeyToUid      = [];
+            $restoredInputs  = [];
+            $restoredTrigIdx = 0;
+
+            foreach ($oldInputsRaw as $origKey => $inRow) {
+                $uid                    = ++$uidSeq;
+                $inKeyToUid[(string) $origKey] = $uid;
+                if ((string) $origKey === $reqTrigKey) {
+                    $restoredTrigIdx = count($restoredInputs);
+                }
+                $restoredInputs[] = [
+                    '_uid'    => $uid,
+                    'item_id' => (string) ($inRow['item_id'] ?? ''),
+                ];
+            }
+
+            if (empty($restoredInputs)) {
+                $uidSeq          = 1;
+                $inKeyToUid['0'] = 1;
+                $restoredInputs  = [['_uid' => 1, 'item_id' => '']];
+            }
+
+            $restoredOutputs = [];
+            foreach ($oldOutputsRaw as $outRow) {
+                $uid       = ++$uidSeq;
+                $usagesMap = [];
+                $rawUsages = is_array($outRow['usages'] ?? null) ? $outRow['usages'] : [];
+                foreach ($inKeyToUid as $origKey => $inUid) {
+                    $usagesMap[$inUid] = array_key_exists($origKey, $rawUsages)
+                        ? (string) $rawUsages[$origKey]
+                        : '1';
+                }
+                $restoredOutputs[] = [
+                    '_uid'    => $uid,
+                    'item_id' => (string) ($outRow['item_id'] ?? ''),
+                    'usages'  => $usagesMap,
+                ];
+            }
+
+            if (empty($restoredOutputs)) {
+                $uid       = ++$uidSeq;
+                $usagesMap = [];
+                foreach ($restoredInputs as $ri) {
+                    $usagesMap[$ri['_uid']] = '1';
+                }
+                $restoredOutputs = [['_uid' => $uid, 'item_id' => '', 'usages' => $usagesMap]];
+            }
+
+            $oldAddPayload = [
+                'process_id'    => (string) old('process_id', ''),
+                'trigger_index' => $restoredTrigIdx,
+                'uid_seq'       => $uidSeq,
+                'inputs'        => $restoredInputs,
+                'outputs'       => $restoredOutputs,
+            ];
+        }
     @endphp
 
     <div class="panel"
-         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from(route('exports.boms')) }})"
+         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.boms')) }})"
          @open-add-bom.window="addOpen = true; addError = ''"
          @export-boms.window="exportData()"
          x-init="recalc()"
@@ -64,19 +124,19 @@
                 <span class="count-chip count-chip-sub"><span x-text="visibleRows">{{ $boms->count() }}</span><span>BARIS</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Input / Output / BOM ID..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fProcess" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Proses</option>
                     @foreach($processes as $proc)
                         <option value="{{ $proc->id }}">{{ $proc->process_name }}</option>
                     @endforeach
                 </select>
 
-                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fBomType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe BOM</option>
                     <option value="SINGLE">SINGLE</option>
                     <option value="MULTI-INPUT">MULTI-INPUT</option>
@@ -225,11 +285,11 @@
         <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="addOpen = false" @keydown.escape.window="addOpen = false">
             <div class="panel dlg w-full max-w-5xl" role="dialog" aria-label="Input Resep BOM Baru">
                 <div class="panel-head">
-                    <div class="flex items-center gap-2.5">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
                         <h3 class="panel-title">Input Resep BOM Baru</h3>
-                        <span class="pill pill-info" x-text="'DETEKSI OTOMATIS: ' + detectedType"></span>
+                        <span class="pill pill-info" x-text="detectedType"></span>
                     </div>
-                    <button type="button" class="act-btn" @click="addOpen = false" aria-label="Tutup">
+                    <button type="button" class="act-btn flex-none" @click="addOpen = false" aria-label="Tutup">
                         <x-icon name="x" />
                     </button>
                 </div>
@@ -253,7 +313,7 @@
                              @resize.window="drawLinks()">
                             <svg class="flow3-links" x-ref="links" aria-hidden="true"></svg>
 
-                            {{-- KIRI: MATERIAL PEMBENTUK (INPUT) — MURNI PILIH ITEM & PENANDA TRIGGER/PENDAMPING --}}
+                            {{-- KIRI: MATERIAL PEMBENTUK (INPUT) --}}
                             <div class="fcol">
                                 <div class="fh3">
                                     <span>Material Pembentuk (Input)</span>
@@ -301,7 +361,7 @@
                                 </div>
                             </div>
 
-                            {{-- KANAN: TARGET OUTPUT — RASIO PEMAKAIAN SELALU DIISI DI SINI UNTUK SEMUA 4 TIPE BOM --}}
+                            {{-- KANAN: TARGET OUTPUT --}}
                             <div class="fcol">
                                 <div class="fh3">
                                     <span>Target Output</span>
@@ -330,8 +390,8 @@
                                         <div class="grid gap-2 pt-1 border-t border-slate-100">
                                             <div class="hasil"
                                                  x-text="formOutputs.length === 1
-                                                    ? ('Rasio pemakaian material per 1 ' + (getItemUom(out.item_id, false) || 'Output') + ':')
-                                                    : 'Rasio pemakaian material untuk output ini (isi 0 bila pendamping tidak dipakai):'"></div>
+                                                    ? ('Rasio pemakaian per 1 ' + (getItemUom(out.item_id, false) || 'Output') + ':')
+                                                    : 'Rasio pemakaian output ini (isi 0 bila pendamping tidak dipakai):'"></div>
 
                                             <template x-for="(inp, iIdx) in formInputs" :key="'u-' + out._uid + '-' + inp._uid">
                                                 <div>
@@ -416,7 +476,7 @@
                         <div class="dlg-main">
                             <p style="margin: 0; color: var(--ink2); line-height: 1.5">
                                 <template x-if="delData.has_history">
-                                    <span x-text="'Kelompok BOM ' + delData.group_key + ' sudah pernah digunakan pada riwayat transaksi / Lot sehingga akan dinonaktifkan dan dipindahkan ke arsip BOM Nonaktif.'"></span>
+                                    <span x-text="'Kelompok BOM ' + delData.group_key + ' sudah pernah digunakan pada riwayat transaksi / Lot sehingga akan dipindahkan ke arsip BOM Nonaktif.'"></span>
                                 </template>
                                 <template x-if="!delData.has_history">
                                     <span x-text="'Kelompok BOM ' + delData.group_key + ' belum pernah digunakan pada transaksi apa pun dan akan dihapus permanen.'"></span>
@@ -431,13 +491,13 @@
                             <div class="dlg-k">Akibatnya</div>
 
                             <ul class="cons" x-show="delData.has_history">
-                                <li class="k"><i></i><span>Histori mutasi, Lot lama, dan Lot ON PROGRESS tetap berjalan normal menggunakan rasio lama</span></li>
-                                <li class="k"><i></i><span>Anda dapat langsung membuat resep BOM baru yang lebih efisien untuk item yang sama</span></li>
-                                <li class="k"><i></i><span>Bisa diaktifkan kembali kapan saja dari daftar BOM Nonaktif</span></li>
-                                <li class="x"><i></i><span>Tidak muncul lagi di pilihan Material Out baru maupun perhitungan Std Day 1 aktif</span></li>
+                                <li class="k"><i></i><span>Histori mutasi, Lot lama, dan Lot ON PROGRESS tetap memakai rasio lama</span></li>
+                                <li class="k"><i></i><span>Dapat membuat resep BOM baru untuk item yang sama</span></li>
+                                <li class="k"><i></i><span>Bisa diaktifkan kembali dari daftar BOM Nonaktif</span></li>
+                                <li class="x"><i></i><span>Tidak muncul di pilihan Material Out baru maupun perhitungan Std Day 1 aktif</span></li>
                             </ul>
                             <ul class="cons" x-show="!delData.has_history" x-cloak>
-                                <li class="x"><i></i><span>Seluruh baris resep pada kelompok BOM ini dihapus dan tidak bisa dikembalikan</span></li>
+                                <li class="x"><i></i><span>Seluruh baris resep pada kelompok BOM ini dihapus permanen</span></li>
                                 <li class="k"><i></i><span>Tidak ada riwayat transaksi yang terpengaruh</span></li>
                             </ul>
                         </div>
@@ -455,24 +515,25 @@
     </div>
 
     <script>
-        function bomPage(initialGroups, initialRows, inputItemsList, outputItemsList, openInitially, exportBase) {
+        function bomPage(initialGroups, initialRows, inputItemsList, outputItemsList, openInitially, oldAdd, exportBase) {
             const MAX_QTY = 99999999.99;
+            const hasOld = Boolean(oldAdd && Array.isArray(oldAdd.inputs) && Array.isArray(oldAdd.outputs));
             return {
                 q: '',
                 fProcess: '',
                 fBomType: '',
                 exportBase: exportBase,
                 addOpen: openInitially,
-                addProcessId: '',
+                addProcessId: hasOld ? String(oldAdd.process_id || '') : '',
                 addError: '',
                 visibleGroups: initialGroups,
                 visibleRows: initialRows,
                 inputItemsList: inputItemsList,
                 outputItemsList: outputItemsList,
-                triggerIndex: 0,
-                _uidSeq: 2,
-                formInputs: [{ _uid: 1, item_id: '' }],
-                formOutputs: [{ _uid: 2, item_id: '', usages: { 1: '1' } }],
+                triggerIndex: hasOld ? Number(oldAdd.trigger_index || 0) : 0,
+                _uidSeq: hasOld ? Number(oldAdd.uid_seq || 2) : 2,
+                formInputs: hasOld ? oldAdd.inputs : [{ _uid: 1, item_id: '' }],
+                formOutputs: hasOld ? oldAdd.outputs : [{ _uid: 2, item_id: '', usages: { 1: '1' } }],
 
                 delOpen: false,
                 delData: {
@@ -507,6 +568,9 @@
                     this.$watch('addError', () => this.$nextTick(() => this.drawLinks()));
                     this.$watch('formInputs', () => this.$nextTick(() => this.drawLinks()));
                     this.$watch('formOutputs', () => this.$nextTick(() => this.drawLinks()));
+                    if (this.addOpen) {
+                        this.$nextTick(() => this.drawLinks());
+                    }
                     if (window.ResizeObserver && this.$refs.flow3) {
                         new ResizeObserver(() => this.drawLinks()).observe(this.$refs.flow3);
                     }

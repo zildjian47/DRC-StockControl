@@ -1,26 +1,17 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Delay Delivery"
-                       subtitle="Pencatatan kendala pengiriman beserta Tanggal Kejadian, Perusahaan/Customer terdampak, dan Problem Reason">
+                       subtitle="Pencatatan kendala pengiriman per tanggal kejadian, perusahaan, dan penyebab.">
             <x-slot name="actions">
                 <span class="btn-group">
                     <button type="button" class="btn" @click="$dispatch('export-delays', 'xlsx')"
                             title="Export data Delay Delivery sesuai filter aktif ke Excel (.xlsx)">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                            <polyline points="7 10 12 15 17 10"/>
-                            <line x1="12" y1="15" x2="12" y2="3"/>
-                        </svg>
+                        <x-icon name="download" />
                         <span>Excel</span>
                     </button>
                     <button type="button" class="btn" @click="$dispatch('export-delays', 'pdf')"
                             title="Export laporan Delay Delivery sesuai filter aktif ke PDF">
-                        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                            <polyline points="14 2 14 8 20 8"/>
-                            <line x1="16" y1="13" x2="8" y2="13"/>
-                            <line x1="16" y1="17" x2="8" y2="17"/>
-                        </svg>
+                        <x-icon name="file-text" />
                         <span>PDF</span>
                     </button>
                     <button type="button" class="btn btn-primary" @click="$dispatch('open-add-delay')">
@@ -75,29 +66,29 @@
                 <span class="count-chip"><span x-text="visibleCount"></span><span>DATA</span></span>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Perusahaan / Part / Petugas..."
-                       class="h-8 text-xs px-2.5 w-48">
+                       class="h-8 text-xs px-2.5 w-full sm:w-48">
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl Kejadian</span>
                     <input type="date" x-model="startDate"
                            @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
                     <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
-                           class="h-8 text-xs px-2 w-32">
+                           class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
-                <div class="inline-flex items-center gap-1.5">
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Jam Catat</span>
-                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                     <span class="text-slate-400">–</span>
-                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 w-24">
+                    <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                 </div>
 
-                <select x-model="fReason" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7">
+                <select x-model="fReason" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Problem Reason</option>
                     @foreach($reasons as $r)
                         <option value="{{ $r }}">{{ $r }}</option>
@@ -262,8 +253,8 @@
                                     <input id="delay_inc_date" type="date" name="incident_date" x-model="incidentDate" required class="w-full h-9 text-xs num">
                                 </div>
                                 <div>
-                                    <label class="lbl" for="delay_comp">Pilih Perusahaan / Customer</label>
-                                    <select id="delay_comp" name="company_id" x-model="selectedCompanyId" @change="selectedItemId = ''" required class="w-full h-9 text-xs">
+                                    <label class="lbl" for="delay_comp">Perusahaan / Customer</label>
+                                    <select id="delay_comp" name="company_id" x-model="selectedCompanyId" @change="onAddCompanyChange()" required class="w-full h-9 text-xs">
                                         <option value="">-- Pilih Perusahaan --</option>
                                         @foreach($companies as $c)
                                             <option value="{{ $c->id }}">{{ $c->company_code }} — {{ $c->company_name }} ({{ $c->type_company }})</option>
@@ -273,7 +264,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="delay_item">Pilih Item Terdampak</label>
+                                <label class="lbl" for="delay_item">Item Terdampak</label>
                                 <select id="delay_item" x-ref="addItemSelect" name="item_id" x-model="selectedItemId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     <template x-for="it in availableItems" :key="it.id">
@@ -283,7 +274,7 @@
                             </div>
 
                             <div>
-                                <span class="lbl">Problem Reason (Kategori Kendala)</span>
+                                <span class="lbl">Problem Reason</span>
                                 <div class="opt-chips">
                                     @foreach($reasons as $r)
                                         <label>
@@ -351,8 +342,8 @@
                                     <input id="edit_delay_inc_date" type="date" name="incident_date" x-model="editIncidentDate" required class="w-full h-9 text-xs num">
                                 </div>
                                 <div>
-                                    <label class="lbl" for="edit_delay_comp">Pilih Perusahaan / Customer</label>
-                                    <select id="edit_delay_comp" name="company_id" x-model="editCompanyId" @change="editItemId = ''" required class="w-full h-9 text-xs">
+                                    <label class="lbl" for="edit_delay_comp">Perusahaan / Customer</label>
+                                    <select id="edit_delay_comp" name="company_id" x-model="editCompanyId" @change="onEditCompanyChange()" required class="w-full h-9 text-xs">
                                         <option value="">-- Pilih Perusahaan --</option>
                                         @foreach($companies as $c)
                                             <option value="{{ $c->id }}">{{ $c->company_code }} — {{ $c->company_name }} ({{ $c->type_company }})</option>
@@ -362,7 +353,7 @@
                             </div>
 
                             <div>
-                                <label class="lbl" for="edit_delay_item">Pilih Item Terdampak</label>
+                                <label class="lbl" for="edit_delay_item">Item Terdampak</label>
                                 <select id="edit_delay_item" x-ref="editItemSelect" name="item_id" x-model="editItemId" required class="w-full h-9 text-xs">
                                     <option value="">-- Pilih Item --</option>
                                     <template x-for="it in editAvailableItems" :key="'ed-' + it.id">
@@ -372,7 +363,7 @@
                             </div>
 
                             <div>
-                                <span class="lbl">Problem Reason (Kategori Kendala)</span>
+                                <span class="lbl">Problem Reason</span>
                                 <div class="opt-chips">
                                     @foreach($reasons as $r)
                                         <label>
@@ -429,6 +420,18 @@
                             if (this.$refs.addItemSelect) this.$refs.addItemSelect.value = this.selectedItemId;
                         });
                     }
+                },
+                onAddCompanyChange() {
+                    this.selectedItemId = '';
+                    this.$nextTick(() => {
+                        if (this.$refs.addItemSelect) this.$refs.addItemSelect.value = '';
+                    });
+                },
+                onEditCompanyChange() {
+                    this.editItemId = '';
+                    this.$nextTick(() => {
+                        if (this.$refs.editItemSelect) this.$refs.editItemSelect.value = '';
+                    });
                 },
                 exportData(format) {
                     const params = new URLSearchParams();
