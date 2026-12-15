@@ -6,6 +6,7 @@ use App\Models\Bom;
 use App\Models\Company;
 use App\Models\Delivery;
 use App\Models\Inbound;
+use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
 use App\Models\MaterialOut;
@@ -1237,11 +1238,6 @@ class ExportController extends Controller
             ? ['DRC_Dashboard-DelayDelivery', 'Dashboard — Grafik Delay Delivery', 'Laporan Analitik Delay Delivery (Dashboard)']
             : ['DRC_DelayDelivery', 'Delay Delivery', 'Laporan Delay Delivery (Keterlambatan Pengiriman)'];
 
-        $records = ProblemDelay::with(['company', 'item', 'user'])
-            ->orderByDesc('incident_date')
-            ->orderByDesc('date_time')
-            ->get();
-
         $startDate = trim((string) $request->query('start_date', ''));
         $endDate   = trim((string) $request->query('end_date', ''));
         $startTime = trim((string) $request->query('start_time', ''));
@@ -1260,6 +1256,38 @@ class ExportController extends Controller
         $companyId = trim((string) $request->query('company_id', ''));
         $reason    = trim((string) $request->query('problem_reason', ''));
         $q         = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
+
+        // Dorong filter utama ke SQL terlebih dahulu agar tidak memuat seluruh tabel saat data membesar
+        $query = ProblemDelay::with(['company', 'item', 'user'])
+            ->orderByDesc('incident_date')
+            ->orderByDesc('date_time');
+
+        if ($companyId !== '' && is_numeric($companyId)) {
+            $query->where('company_id', (int) $companyId);
+        }
+        if ($reason !== '') {
+            $query->where('problem_reason', $reason);
+        }
+        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $query->where(function ($sub) use ($startDate) {
+                $sub->where('incident_date', '>=', $startDate)
+                    ->orWhere(function ($fallback) use ($startDate) {
+                        $fallback->whereNull('incident_date')
+                            ->where('date_time', '>=', $startDate . ' 00:00:00');
+                    });
+            });
+        }
+        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $query->where(function ($sub) use ($endDate) {
+                $sub->where('incident_date', '<=', $endDate . ' 23:59:59')
+                    ->orWhere(function ($fallback) use ($endDate) {
+                        $fallback->whereNull('incident_date')
+                            ->where('date_time', '<=', $endDate . ' 23:59:59');
+                    });
+            });
+        }
+
+        $records = $query->get();
 
         $records = $records->filter(function ($d) use (
             $startDate,
@@ -1459,13 +1487,15 @@ class ExportController extends Controller
     }
 
     /**
-     * 12. Export Master Item Aktif — .xlsx
+     * 12. Export Master Item Aktif — .xlsx (Std Day 1 in-memory bebas N+1 BOM multi-level)
      */
     public function items(Request $request)
     {
-        $items = Item::with(['company', 'inventoryStock', 'bomsAsInput.outputItem'])
+        $items = Item::with(['company', 'inventoryStock'])
             ->orderByDesc('id')
             ->get();
+
+        $stdMap = Item::computeStdDay1Map($items);
 
         $q        = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         $type     = trim((string) $request->query('type', ''));
@@ -1522,7 +1552,13 @@ class ExportController extends Controller
 
         $rows = [];
         foreach ($items as $idx => $it) {
-            $st = $it->inventoryStock;
+            $st        = $it->inventoryStock;
+            $currStock = $st ? (float) $st->current_stock : 0.0;
+            $std1      = (float) ($stdMap[$it->id] ?? 0.0);
+            $std2      = round($std1 * 2, 2);
+            $std3      = round($std1 * 3, 2);
+            $status    = InventoryStock::classifyStatus($currStock, $std1);
+
             $rows[] = [
                 $idx + 1,
                 $it->id,
@@ -1535,11 +1571,11 @@ class ExportController extends Controller
                 (float) $it->qty_po,
                 (int) $it->working_days,
                 (float) $it->qty_kanban,
-                (float) $it->calculated_std_day_1,
-                (float) $it->std_day_2,
-                (float) $it->std_day_3,
-                $st ? (float) $st->current_stock : 0.0,
-                $st ? $st->calculateDynamicStatus() : 'EMPTY STOCK',
+                $std1,
+                $std2,
+                $std3,
+                $currStock,
+                $status,
             ];
         }
 
@@ -1813,10 +1849,10 @@ class ExportController extends Controller
         $endDate   = trim((string) $request->query('end_date', ''));
 
         if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $query->whereDate($column, '>=', $startDate);
+            $query->where($column, '>=', $startDate . ' 00:00:00');
         }
         if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $query->whereDate($column, '<=', $endDate);
+            $query->where($column, '<=', $endDate . ' 23:59:59');
         }
     }
 
@@ -1936,6 +1972,12 @@ class ExportController extends Controller
         }
         if ($request->filled('type')) {
             $parts[] = 'Tipe Item: ' . $request->query('type');
+        }
+        if ($request->filled('company_id') && is_numeric($request->query('company_id'))) {
+            $comp = Company::find((int) $request->query('company_id'));
+            if ($comp) {
+                $parts[] = 'Perusahaan: ' . $comp->company_code . ' — ' . $comp->company_name;
+            }
         }
         if ($request->filled('qty_check')) {
             $parts[] = 'Status Check: ' . $request->query('qty_check');

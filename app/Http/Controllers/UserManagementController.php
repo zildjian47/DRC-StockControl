@@ -36,10 +36,6 @@ class UserManagementController extends Controller
 
     public function approve(Request $request, User $user): RedirectResponse
     {
-        if (!$user->isPending()) {
-            return back()->with('error', "Akun {$user->name} tidak sedang berstatus Menunggu ACC.");
-        }
-
         $request->merge([
             'name'     => trim((string) $request->input('name')),
             'username' => Str::lower(trim((string) $request->input('username'))),
@@ -58,16 +54,30 @@ class UserManagementController extends Controller
             'email.unique'    => 'Email sudah dipakai akun lain.',
         ]);
 
-        $user->update([
-            'name'              => $validated['name'],
-            'username'          => $validated['username'],
-            'email'             => $validated['email'],
-            'role'              => $validated['role'],
-            'status'            => User::STATUS_ACTIVE,
-            'approved_by'       => Auth::id(),
-            'approved_at'       => now(),
-            'email_verified_at' => $user->email_verified_at ?? now(),
-        ]);
+        try {
+            DB::transaction(function () use ($user, $validated) {
+                $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+                if (!$lockedUser->isPending()) {
+                    throw new \RuntimeException("Akun {$lockedUser->name} tidak sedang berstatus Menunggu ACC.");
+                }
+
+                $lockedUser->update([
+                    'name'              => $validated['name'],
+                    'username'          => $validated['username'],
+                    'email'             => $validated['email'],
+                    'role'              => $validated['role'],
+                    'status'            => User::STATUS_ACTIVE,
+                    'approved_by'       => Auth::id(),
+                    'approved_at'       => now(),
+                    'email_verified_at' => $lockedUser->email_verified_at ?? now(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
+
+        $user->refresh();
 
         return redirect()->route('users.index')
             ->with('success', "Akun {$user->name} ({$user->role_label}) berhasil di-ACC dan diaktifkan.");
@@ -164,12 +174,22 @@ class UserManagementController extends Controller
 
     public function destroy(User $user): RedirectResponse
     {
-        if (!$user->isPending()) {
-            return back()->with('error', 'Akun yang sudah aktif atau pernah disetujui tidak boleh dihapus permanen demi menjaga jejak audit transaksi. Gunakan status Nonaktif (INACTIVE).');
-        }
-
         $name = $user->name;
-        $user->delete();
+
+        try {
+            DB::transaction(function () use ($user, &$name) {
+                $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+                if (!$lockedUser->isPending()) {
+                    throw new \RuntimeException('Akun yang sudah aktif atau pernah disetujui tidak boleh dihapus permanen demi menjaga jejak audit transaksi. Gunakan status Nonaktif (INACTIVE).');
+                }
+
+                $name = $lockedUser->name;
+                $lockedUser->delete();
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        }
 
         return redirect()->route('users.index')
             ->with('success', "Pendaftaran akun {$name} telah ditolak dan dihapus.");

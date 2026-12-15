@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Bom;
 use App\Models\Delivery;
 use App\Models\Inbound;
+use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
 use App\Models\MaterialOut;
@@ -69,12 +70,14 @@ class StockSnapshotService
         $allActiveItems = Item::with([
             'company',
             'inventoryStock',
-            'bomsAsInput.outputItem',
             'bomsAsOutput.inputItem.inventoryStock',
         ])->orderBy('part_name')->get();
 
-        // BOM aktif: dipakai untuk Potensi Max, Shared RM, & filter Detail Stock
-        $activeBomsFlat = Bom::with(['inputItem.inventoryStock', 'outputItem'])->get();
+        // BOM aktif dengan Input & Output aktif (mencegah kebocoran item ter-SoftDelete pada SHARED & has_bom_inputs)
+        $activeBomsFlat = Bom::with(['inputItem.inventoryStock', 'outputItem'])
+            ->get()
+            ->filter(fn (Bom $b) => $b->inputItem && !$b->inputItem->trashed() && $b->outputItem && !$b->outputItem->trashed())
+            ->values();
 
         // BOM aktif + arsip (withTrashed): dipakai khusus untuk Lot WIP berjalan & mutasi pendamping pasca 07:00
         $allBomsWithTrashed = Bom::withTrashed()
@@ -165,17 +168,28 @@ class StockSnapshotService
             }
         }
 
-        // Hitung mutasi setelah pukul 07:00 hari ini (termasuk pendamping MO & Multi-Return MR)
+        // Hitung mutasi setelah pukul 07:00 hari ini (agregasi SQL untuk 6 mutasi sederhana + pendamping MO & MR)
         $netAfter07 = [];
         if ($isPast07) {
-            foreach (Inbound::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) + (float) $r->qty;
-            }
+            $addAgg = function (iterable $rows, int $sign = 1) use (&$netAfter07): void {
+                foreach ($rows as $row) {
+                    $id              = (int) $row->item_id;
+                    $netAfter07[$id] = round(($netAfter07[$id] ?? 0.0) + ($sign * (float) $row->total_qty), 2);
+                }
+            };
+
+            $addAgg(
+                Inbound::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                1
+            );
 
             foreach (MaterialOut::where('date_time', '>=', $cutoff07)->get()->groupBy('lot_number') as $lotRows) {
                 $f = $lotRows->first();
                 if ($f) {
-                    $netAfter07[$f->material_item_id] = ($netAfter07[$f->material_item_id] ?? 0) - (float) $f->qty;
+                    $netAfter07[$f->material_item_id] = round(($netAfter07[$f->material_item_id] ?? 0.0) - (float) $f->qty, 2);
                 }
 
                 foreach ($lotRows as $mo) {
@@ -195,8 +209,8 @@ class StockSnapshotService
                     foreach ($ctx['companions'] as $cb) {
                         $deducted = round($estOut * (float) $cb->qty_usage, 2);
                         if ($deducted > 0) {
-                            $cId = (int) $cb->input_item_id;
-                            $netAfter07[$cId] = round(($netAfter07[$cId] ?? 0) - $deducted, 2);
+                            $cId              = (int) $cb->input_item_id;
+                            $netAfter07[$cId] = round(($netAfter07[$cId] ?? 0.0) - $deducted, 2);
                         }
                     }
                 }
@@ -209,7 +223,7 @@ class StockSnapshotService
             ) {
                 $f = $batchRows->first();
                 if ($f) {
-                    $netAfter07[$f->material_item_id] = ($netAfter07[$f->material_item_id] ?? 0) + (float) $f->qty;
+                    $netAfter07[$f->material_item_id] = round(($netAfter07[$f->material_item_id] ?? 0.0) + (float) $f->qty, 2);
                 }
 
                 foreach ($batchRows as $mr) {
@@ -229,28 +243,48 @@ class StockSnapshotService
                     foreach ($ctx['companions'] as $cb) {
                         $restored = round($estRet * (float) $cb->qty_usage, 2);
                         if ($restored > 0) {
-                            $cId = (int) $cb->input_item_id;
-                            $netAfter07[$cId] = round(($netAfter07[$cId] ?? 0) + $restored, 2);
+                            $cId              = (int) $cb->input_item_id;
+                            $netAfter07[$cId] = round(($netAfter07[$cId] ?? 0.0) + $restored, 2);
                         }
                     }
                 }
             }
 
-            foreach (Production::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) + (float) $r->qty;
-            }
-            foreach (ProductionNg::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) - (float) $r->qty_ng;
-            }
-            foreach (Delivery::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) - (float) $r->qty;
-            }
-            foreach (ReturnToSupplier::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) - (float) $r->qty;
-            }
-            foreach (StockAdjustment::where('date_time', '>=', $cutoff07)->get() as $r) {
-                $netAfter07[$r->item_id] = ($netAfter07[$r->item_id] ?? 0) + (float) $r->qty_diff;
-            }
+            $addAgg(
+                Production::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                1
+            );
+            $addAgg(
+                ProductionNg::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty_ng) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                -1
+            );
+            $addAgg(
+                Delivery::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                -1
+            );
+            $addAgg(
+                ReturnToSupplier::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                -1
+            );
+            $addAgg(
+                StockAdjustment::where('date_time', '>=', $cutoff07)
+                    ->selectRaw('item_id, SUM(qty_diff) as total_qty')
+                    ->groupBy('item_id')
+                    ->get(),
+                1
+            );
         }
 
         // Daftar material pembentuk aktif untuk filter Detail Stock di Dashboard
@@ -268,10 +302,12 @@ class StockSnapshotService
             ];
         }
 
-        // Precompute Std Day 1/2/3 seluruh item aktif agar rincian material bebas N+1 query
+        // Precompute Std Day 1/2/3 seluruh item aktif secara in-memory (0 N+1 untuk BOM bertingkat)
+        $std1Map     = Item::computeStdDay1Map($allActiveItems, $activeBomsFlat);
         $stdByItemId = [];
         foreach ($allActiveItems as $activeItm) {
-            $s1 = (float) $activeItm->calculated_std_day_1;
+            $s1 = (float) ($std1Map[$activeItm->id] ?? 0.0);
+            $activeItm->setCachedStdDay1($s1);
             $stdByItemId[$activeItm->id] = [
                 'std_day_1' => $s1,
                 'std_day_2' => round($s1 * 2, 2),
@@ -289,15 +325,15 @@ class StockSnapshotService
         ) {
             $st        = $itm->inventoryStock;
             $currStock = $st ? (float) $st->current_stock : 0.0;
-            $std1      = (float) ($stdByItemId[$itm->id]['std_day_1'] ?? $itm->calculated_std_day_1);
-            $std2      = (float) ($stdByItemId[$itm->id]['std_day_2'] ?? $itm->std_day_2);
-            $std3      = (float) ($stdByItemId[$itm->id]['std_day_3'] ?? $itm->std_day_3);
+            $std1      = (float) ($stdByItemId[$itm->id]['std_day_1'] ?? 0.0);
+            $std2      = (float) ($stdByItemId[$itm->id]['std_day_2'] ?? 0.0);
+            $std3      = (float) ($stdByItemId[$itm->id]['std_day_3'] ?? 0.0);
             $ratioFg   = $std1 > 0 ? round($currStock / $std1, 2) : 0.0;
-            $statusNow = $this->classifyStockStatus($currStock, $std1, $std2, $std3);
+            $statusNow = InventoryStock::classifyStatus($currStock, $std1);
 
             $deltaAfter07 = (float) ($netAfter07[$itm->id] ?? 0.0);
             $stock07      = round(max(0, $currStock - $deltaAfter07), 2);
-            $status07     = $this->classifyStockStatus($stock07, $std1, $std2, $std3);
+            $status07     = InventoryStock::classifyStatus($stock07, $std1);
             $ratio07      = $std1 > 0 ? round($stock07 / $std1, 2) : 0.0;
 
             $wipTarget = (float) ($wipByTargetItem[$itm->id] ?? 0);
@@ -307,7 +343,9 @@ class StockSnapshotService
             $usedOutputCount  = (int) ($outputCountByInputId[$itm->id] ?? 0);
             $isSharedMaterial = $usedOutputCount > 1;
 
-            $outBoms             = $itm->bomsAsOutput;
+            $outBoms = $itm->bomsAsOutput
+                ->filter(fn (Bom $b) => $b->inputItem && !$b->inputItem->trashed())
+                ->values();
             $hasBomInputs        = $outBoms->isNotEmpty();
             $potMax              = 0.0;
             $potMax07            = 0.0;
@@ -336,8 +374,8 @@ class StockSnapshotService
                         $inStock   = $inItm->inventoryStock ? (float) $inItm->inventoryStock->current_stock : 0.0;
                         $inDelta07 = (float) ($netAfter07[$inItm->id] ?? 0.0);
                         $inStock07 = round(max(0, $inStock - $inDelta07), 2);
-                        $inStd1    = (float) ($stdByItemId[$inItm->id]['std_day_1'] ?? $inItm->calculated_std_day_1);
-                        $inStd2    = (float) ($stdByItemId[$inItm->id]['std_day_2'] ?? $inItm->std_day_2);
+                        $inStd1    = (float) ($stdByItemId[$inItm->id]['std_day_1'] ?? 0.0);
+                        $inStd2    = (float) ($stdByItemId[$inItm->id]['std_day_2'] ?? 0.0);
                         $usedCount = (int) ($outputCountByInputId[$inItm->id] ?? 1);
                         if ($usedCount > 1) {
                             $hasSharedInput = true;
@@ -610,27 +648,6 @@ class StockSnapshotService
         }
 
         return $filtered;
-    }
-
-    private function classifyStockStatus(float $stock, float $std1, float $std2, float $std3): string
-    {
-        if ($stock <= 0) {
-            return 'EMPTY STOCK';
-        }
-        if ($std1 <= 0) {
-            return 'NORMAL STOCK';
-        }
-        if ($stock < $std1) {
-            return 'VERY LOW';
-        }
-        if ($stock < $std2) {
-            return 'LOW STOCK';
-        }
-        if ($stock <= $std3) {
-            return 'NORMAL STOCK';
-        }
-
-        return 'OVERSTOCK';
     }
 
     private function resolveBomContext(

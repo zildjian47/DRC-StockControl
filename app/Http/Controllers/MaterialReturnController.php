@@ -17,76 +17,6 @@ use Illuminate\Validation\Rule;
 
 class MaterialReturnController extends Controller
 {
-    private function resolveBomMeta(int $materialItemId, int $targetItemId, $allBoms, ?string $bomGroup = null): array
-    {
-        $triggerBom = null;
-
-        if (!empty($bomGroup)) {
-            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
-                return (string) $b->bom_group === $bomGroup
-                    && (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId
-                    && (bool) $b->is_trigger === true;
-            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
-                return (string) $b->bom_group === $bomGroup
-                    && (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId;
-            });
-        }
-
-        if (!$triggerBom) {
-            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
-                return (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId
-                    && (bool) $b->is_trigger === true;
-            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
-                return (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId;
-            });
-        }
-
-        if (!$triggerBom) {
-            return [
-                'bom_type'   => 'SINGLE',
-                'bom_group'  => $bomGroup,
-                'qty_usage'  => 1,
-                'companions' => collect(),
-            ];
-        }
-
-        $groupKey = $bomGroup ?: $triggerBom->bom_group;
-        if (!empty($groupKey)) {
-            $groupRows = $allBoms->where('bom_group', $groupKey);
-        } else {
-            $groupRows = $allBoms->where('process_id', $triggerBom->process_id)
-                ->where('output_item_id', $triggerBom->output_item_id);
-        }
-
-        $uIn  = $groupRows->pluck('input_item_id')->unique()->count();
-        $uOut = $groupRows->pluck('output_item_id')->unique()->count();
-
-        if (($groupKey && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
-            $bomType = 'KOMBINASI';
-        } elseif (($groupKey && str_starts_with($groupKey, 'MO-')) || ($uIn === 1 && $uOut > 1)) {
-            $bomType = 'MULTI-OUTPUT';
-        } elseif (($groupKey && str_starts_with($groupKey, 'MI-')) || ($uIn > 1 && $uOut === 1)) {
-            $bomType = 'MULTI-INPUT';
-        } else {
-            $bomType = 'SINGLE';
-        }
-
-        $companions = $groupRows->where('output_item_id', $targetItemId)
-            ->where('is_trigger', false)
-            ->values();
-
-        return [
-            'bom_type'   => $bomType,
-            'bom_group'  => $groupKey,
-            'qty_usage'  => (float) $triggerBom->qty_usage,
-            'companions' => $companions,
-        ];
-    }
-
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -151,7 +81,7 @@ class MaterialReturnController extends Controller
                         $first   = $lotRows->first();
                         $maxUsed = 0.0;
                         foreach ($lotRows as $lr) {
-                            $meta  = $this->resolveBomMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                            $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
                             $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                             $used  = (float) $lr->actual_qty_prod * $usage;
                             if ($used > $maxUsed) {
@@ -207,7 +137,7 @@ class MaterialReturnController extends Controller
             ->get();
 
         foreach ($materialReturns as $row) {
-            $meta          = $this->resolveBomMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
+            $meta          = Bom::resolveMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
             $row->bom_type = $meta['bom_type'];
             $rawEst        = $meta['qty_usage'] > 0 ? ((float) $row->qty / $meta['qty_usage']) : 0;
             $estRet        = abs($rawEst - round($rawEst)) < 0.001 ? round($rawEst) : round($rawEst, 2);
@@ -239,7 +169,7 @@ class MaterialReturnController extends Controller
         foreach ($lotRowsByKey as $k => $lRows) {
             $minRem = null;
             foreach ($lRows as $lt) {
-                $meta       = $this->resolveBomMeta((int) $lt->material_item_id, (int) $lt->target_item_id, $allBoms, $lt->bom_group);
+                $meta       = Bom::resolveMeta((int) $lt->material_item_id, (int) $lt->target_item_id, $allBoms, $lt->bom_group);
                 $usage      = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                 $usedByProd = (float) $lt->actual_qty_prod * $usage;
                 $rem        = max(0, round((float) $lt->qty_material_out - (float) $lt->qty_material_return - $usedByProd, 2));
@@ -386,7 +316,7 @@ class MaterialReturnController extends Controller
                 $first   = $lotRows->first();
                 $maxUsed = 0.0;
                 foreach ($lotRows as $lr) {
-                    $meta  = $this->resolveBomMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                    $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
                     $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                     $used  = (float) $lr->actual_qty_prod * $usage;
                     if ($used > $maxUsed) {
@@ -500,7 +430,7 @@ class MaterialReturnController extends Controller
             $first   = $lotRows->first();
             $maxUsed = 0.0;
             foreach ($lotRows as $lr) {
-                $meta  = $this->resolveBomMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
                 $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                 $used  = (float) $lr->actual_qty_prod * $usage;
                 if ($used > $maxUsed) {
@@ -610,10 +540,10 @@ class MaterialReturnController extends Controller
                 $lotMetas           = [];
 
                 foreach ($lotRows as $lot) {
-                    $meta              = $this->resolveBomMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $allBoms, $lot->bom_group);
+                    $meta               = Bom::resolveMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $allBoms, $lot->bom_group);
                     $lotMetas[$lot->id] = $meta;
-                    $rawEstRet         = $meta['qty_usage'] > 0 ? ($qtyReturn / $meta['qty_usage']) : 0;
-                    $estReturnedTarget = abs($rawEstRet - round($rawEstRet)) < 0.001 ? round($rawEstRet) : round($rawEstRet, 2);
+                    $rawEstRet          = $meta['qty_usage'] > 0 ? ($qtyReturn / $meta['qty_usage']) : 0;
+                    $estReturnedTarget  = abs($rawEstRet - round($rawEstRet)) < 0.001 ? round($rawEstRet) : round($rawEstRet, 2);
 
                     foreach ($meta['companions'] as $compBom) {
                         $cAdd = round($estReturnedTarget * (float) $compBom->qty_usage, 2);
@@ -708,9 +638,10 @@ class MaterialReturnController extends Controller
     public function verifyBatch(Request $request)
     {
         $items = $request->input('items', []);
-        if (empty($items)) {
+        if (!is_array($items) || empty($items)) {
             return back()->with('error', 'Tidak ada koreksi yang disimpan.');
         }
+        ksort($items, SORT_NUMERIC);
 
         // Gunakan withTrashed() agar koreksi pada Lot berjalan yang BOM-nya telah diarsipkan tetap konsisten
         $allBoms = Bom::withTrashed()
@@ -752,7 +683,7 @@ class MaterialReturnController extends Controller
                     $diffTrigger = round($newQty - $oldQty, 2);
 
                     foreach ($lotRows as $lt) {
-                        $meta         = $this->resolveBomMeta((int) $lt->material_item_id, (int) $lt->target_item_id, $allBoms, $lt->bom_group);
+                        $meta         = Bom::resolveMeta((int) $lt->material_item_id, (int) $lt->target_item_id, $allBoms, $lt->bom_group);
                         $usedByProd   = (float) $lt->actual_qty_prod * $meta['qty_usage'];
                         $otherReturns = max(0, (float) $lt->qty_material_return - $oldQty);
                         $maxAllowed   = max(0, round((float) $lt->qty_material_out - $usedByProd - $otherReturns, 2));
@@ -775,7 +706,7 @@ class MaterialReturnController extends Controller
                         $siblingMetas   = [];
 
                         foreach ($siblingRets as $sib) {
-                            $meta                   = $this->resolveBomMeta((int) $sib->material_item_id, (int) $sib->target_item_id, $allBoms, $sib->bom_group);
+                            $meta                   = Bom::resolveMeta((int) $sib->material_item_id, (int) $sib->target_item_id, $allBoms, $sib->bom_group);
                             $siblingMetas[$sib->id] = $meta;
 
                             $rawOldEst = $meta['qty_usage'] > 0 ? ($oldQty / $meta['qty_usage']) : 0;

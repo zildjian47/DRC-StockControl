@@ -102,7 +102,7 @@ class ExcelExportService
 
         $spreadsheet->setActiveSheetIndex(0);
 
-        $safeName = str_ends_with(strtolower($filename), '.xlsx') ? $filename : ($filename . '.xlsx');
+        $safeName = $this->sanitizeDownloadFilename($filename, 'xlsx');
 
         return response()->streamDownload(function () use ($spreadsheet) {
             $writer = new Xlsx($spreadsheet);
@@ -113,6 +113,18 @@ class ExcelExportService
             'Cache-Control' => 'max-age=0, no-cache, no-store, must-revalidate',
             'Pragma'        => 'public',
         ]);
+    }
+
+    private function sanitizeDownloadFilename(string $filename, string $ext): string
+    {
+        $clean = preg_replace('/["\\\\\/\r\n\x00-\x1F]+/', '_', trim($filename)) ?: 'laporan';
+        $clean = trim($clean, ' .');
+        if ($clean === '') {
+            $clean = 'laporan';
+        }
+        $suffix = '.' . ltrim(strtolower($ext), '.');
+
+        return str_ends_with(strtolower($clean), $suffix) ? $clean : ($clean . $suffix);
     }
 
     /**

@@ -280,10 +280,7 @@ class BomController extends Controller
 
         DB::transaction(function () use ($rowsToInsert) {
             Bom::insert($rowsToInsert);
-            InventoryStock::with('item')
-                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                ->get()
-                ->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::refreshAllActiveStatuses();
         });
 
         return redirect()->route('boms.index')->with('success', "Resep BOM ({$bomGroup}) berhasil disimpan.");
@@ -338,10 +335,7 @@ class BomController extends Controller
                         ->where('output_item_id', $bom->output_item_id)
                         ->delete();
                 }
-                InventoryStock::with('item')
-                    ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                    ->get()
-                    ->each(fn ($s) => $s->updateDynamicStatus());
+                InventoryStock::refreshAllActiveStatuses();
             });
 
             return redirect()->route('boms.index')
@@ -356,10 +350,7 @@ class BomController extends Controller
                     ->where('output_item_id', $bom->output_item_id)
                     ->forceDelete();
             }
-            InventoryStock::with('item')
-                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                ->get()
-                ->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::refreshAllActiveStatuses();
         });
 
         return redirect()->route('boms.index')
@@ -422,10 +413,7 @@ class BomController extends Controller
                     ->where('output_item_id', $bom->output_item_id)
                     ->restore();
             }
-            InventoryStock::with('item')
-                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                ->get()
-                ->each(fn ($s) => $s->updateDynamicStatus());
+            InventoryStock::refreshAllActiveStatuses();
         });
 
         return redirect()->route('boms.trashed')
@@ -444,6 +432,12 @@ class BomController extends Controller
         $legacyLotPairs        = [];
         $legacyMoPairs         = [];
         $legacyMrPairs         = [];
+
+        $groupedRaw = $boms->groupBy(function ($b) {
+            return !empty($b->bom_group)
+                ? $b->bom_group
+                : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id);
+        });
 
         if ($includeUsageStats && $boms->isNotEmpty()) {
             $bomGroups = $boms->pluck('bom_group')->filter()->unique()->values()->all();
@@ -467,24 +461,64 @@ class BomController extends Controller
                     ->all();
             }
 
-            // Fallback untuk kelompok BOM lama / transaksi yang belum menyimpan bom_group
-            foreach (LotTracer::select('process_id', 'material_item_id', 'target_item_id', 'lot_number', 'status_lot')->get() as $lt) {
-                $k = $lt->process_id . '|' . $lt->material_item_id . '|' . $lt->target_item_id;
-                $legacyLotPairs[$k][$lt->lot_number] = $lt->status_lot;
+            // Jalankan fallback legacy hanya untuk pasangan item dari kelompok BOM yang belum terdeteksi lewat bom_group
+            $unresolvedMatIds = [];
+            $unresolvedTgtIds = [];
+
+            foreach ($groupedRaw as $rows) {
+                $first = $rows->first();
+                $rawBg = (string) ($first->bom_group ?? '');
+                $foundByGroup = $rawBg !== '' && (
+                    ((int) ($lotCountByGroup[$rawBg] ?? 0)) > 0
+                    || ((int) ($moCountByGroup[$rawBg] ?? 0)) > 0
+                    || ((int) ($mrCountByGroup[$rawBg] ?? 0)) > 0
+                );
+
+                if (!$foundByGroup) {
+                    foreach ($rows->where('is_trigger', true) as $row) {
+                        $unresolvedMatIds[(int) $row->input_item_id]  = true;
+                        $unresolvedTgtIds[(int) $row->output_item_id] = true;
+                    }
+                }
             }
-            foreach (MaterialOut::select('material_item_id', 'target_item_id')->distinct()->get() as $mo) {
-                $legacyMoPairs[$mo->material_item_id . '|' . $mo->target_item_id] = true;
-            }
-            foreach (MaterialReturn::select('material_item_id', 'target_item_id')->distinct()->get() as $mr) {
-                $legacyMrPairs[$mr->material_item_id . '|' . $mr->target_item_id] = true;
+
+            if (!empty($unresolvedMatIds) && !empty($unresolvedTgtIds)) {
+                $matIds = array_keys($unresolvedMatIds);
+                $tgtIds = array_keys($unresolvedTgtIds);
+
+                foreach (
+                    LotTracer::whereIn('material_item_id', $matIds)
+                        ->whereIn('target_item_id', $tgtIds)
+                        ->select('process_id', 'material_item_id', 'target_item_id', 'lot_number', 'status_lot')
+                        ->get() as $lt
+                ) {
+                    $k = $lt->process_id . '|' . $lt->material_item_id . '|' . $lt->target_item_id;
+                    $legacyLotPairs[$k][$lt->lot_number] = $lt->status_lot;
+                }
+
+                foreach (
+                    MaterialOut::whereIn('material_item_id', $matIds)
+                        ->whereIn('target_item_id', $tgtIds)
+                        ->select('material_item_id', 'target_item_id')
+                        ->distinct()
+                        ->get() as $mo
+                ) {
+                    $legacyMoPairs[$mo->material_item_id . '|' . $mo->target_item_id] = true;
+                }
+
+                foreach (
+                    MaterialReturn::whereIn('material_item_id', $matIds)
+                        ->whereIn('target_item_id', $tgtIds)
+                        ->select('material_item_id', 'target_item_id')
+                        ->distinct()
+                        ->get() as $mr
+                ) {
+                    $legacyMrPairs[$mr->material_item_id . '|' . $mr->target_item_id] = true;
+                }
             }
         }
 
-        return $boms->groupBy(function ($b) {
-            return !empty($b->bom_group)
-                ? $b->bom_group
-                : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id);
-        })->map(function ($rows, $groupKey) use (
+        return $groupedRaw->map(function ($rows, $groupKey) use (
             $includeUsageStats,
             $lotCountByGroup,
             $activeLotCountByGroup,

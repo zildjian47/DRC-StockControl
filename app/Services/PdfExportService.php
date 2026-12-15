@@ -34,7 +34,7 @@ class PdfExportService
         $dompdf->setPaper($paper, $orientation);
         $dompdf->render();
 
-        $safeName    = str_ends_with(strtolower($filename), '.pdf') ? $filename : ($filename . '.pdf');
+        $safeName    = $this->sanitizeDownloadFilename($filename, 'pdf');
         $disposition = $inline ? 'inline' : 'attachment';
 
         return response($dompdf->output(), 200, [
@@ -42,5 +42,17 @@ class PdfExportService
             'Content-Disposition' => "{$disposition}; filename=\"{$safeName}\"",
             'Cache-Control'       => 'max-age=0, no-cache, no-store, must-revalidate',
         ]);
+    }
+
+    private function sanitizeDownloadFilename(string $filename, string $ext): string
+    {
+        $clean = preg_replace('/["\\\\\/\r\n\x00-\x1F]+/', '_', trim($filename)) ?: 'laporan';
+        $clean = trim($clean, ' .');
+        if ($clean === '') {
+            $clean = 'laporan';
+        }
+        $suffix = '.' . ltrim(strtolower($ext), '.');
+
+        return str_ends_with(strtolower($clean), $suffix) ? $clean : ($clean . $suffix);
     }
 }

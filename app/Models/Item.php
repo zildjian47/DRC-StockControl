@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class Item extends Model
 {
@@ -45,6 +46,123 @@ class Item extends Model
         static::saved(function (self $item) {
             $item->cachedStdDay1 = null;
         });
+    }
+
+    public function setCachedStdDay1(float $value): self
+    {
+        $this->cachedStdDay1 = round($value, 2);
+
+        return $this;
+    }
+
+    /**
+     * Hitung peta Std Day 1 seluruh item aktif secara in-memory (0 N+1 untuk BOM bertingkat berapa pun levelnya).
+     *
+     * @param  Collection<int, Item>|null  $activeItems
+     * @param  Collection<int, Bom>|null   $activeBoms
+     * @return array<int, float>
+     */
+    public static function computeStdDay1Map(?Collection $activeItems = null, ?Collection $activeBoms = null): array
+    {
+        $items = $activeItems ?? self::query()
+            ->select(['id', 'type', 'qty_po', 'working_days', 'qty_kanban'])
+            ->get();
+
+        if ($items->isEmpty()) {
+            return [];
+        }
+
+        $boms = $activeBoms ?? Bom::query()
+            ->select(['id', 'bom_group', 'output_item_id', 'input_item_id', 'qty_usage', 'is_trigger'])
+            ->get();
+
+        $itemsById     = $items->keyBy('id');
+        $bomsByInputId = $boms->groupBy('input_item_id');
+        $memo          = [];
+
+        $resolve = function (int $itemId, array $visited) use (&$resolve, &$memo, $itemsById, $bomsByInputId): array {
+            if (isset($memo[$itemId])) {
+                return [$memo[$itemId], false];
+            }
+            if (in_array($itemId, $visited, true)) {
+                return [0.0, true];
+            }
+
+            $item = $itemsById->get($itemId);
+            if (!$item) {
+                return [0.0, false];
+            }
+
+            $visited[] = $itemId;
+
+            $poStd1 = 0.0;
+            if (in_array($item->type, ['FG', 'TRANSIT', 'FG/KOMPONEN'], true)) {
+                $calc   = self::calculatePoKanbanStd((float) $item->qty_po, (int) $item->working_days, (float) $item->qty_kanban);
+                $poStd1 = $calc['std_day_1'];
+            }
+
+            if (in_array($item->type, ['FG', 'TRANSIT'], true)) {
+                $val           = round($poStd1, 2);
+                $memo[$itemId] = $val;
+                return [$val, false];
+            }
+
+            $bomRows = $bomsByInputId->get($itemId);
+            if (!$bomRows || $bomRows->isEmpty()) {
+                $val           = round($poStd1, 2);
+                $memo[$itemId] = $val;
+                return [$val, false];
+            }
+
+            $bomStd1   = 0.0;
+            $sharedMax = [];
+            $hitCycle  = false;
+
+            foreach ($bomRows as $bom) {
+                $outId = (int) $bom->output_item_id;
+                if (!$itemsById->has($outId)) {
+                    continue;
+                }
+
+                [$outStd1, $childCycle] = $resolve($outId, $visited);
+                if ($childCycle) {
+                    $hitCycle = true;
+                }
+
+                $req = $outStd1 * (float) $bom->qty_usage;
+                $grp = (string) $bom->bom_group;
+
+                if ($bom->is_trigger && ($grp !== '' && (str_starts_with($grp, 'MO-') || str_starts_with($grp, 'CB-')))) {
+                    if (!isset($sharedMax[$grp]) || $req > $sharedMax[$grp]) {
+                        $sharedMax[$grp] = $req;
+                    }
+                } else {
+                    $bomStd1 += $req;
+                }
+            }
+
+            foreach ($sharedMax as $maxVal) {
+                $bomStd1 += $maxVal;
+            }
+
+            $val = $item->type === 'FG/KOMPONEN'
+                ? round($poStd1 + $bomStd1, 2)
+                : round($bomStd1, 2);
+
+            if (!$hitCycle) {
+                $memo[$itemId] = $val;
+            }
+
+            return [$val, $hitCycle];
+        };
+
+        $result = [];
+        foreach ($items as $it) {
+            [$val]            = $resolve((int) $it->id, []);
+            $result[$it->id]  = $val;
+        }
+
+        return $result;
     }
 
     /**
@@ -359,16 +477,22 @@ class Item extends Model
      * Hitung sisa material RM yang sedang berada di mesin (Lot ON PROGRESS),
      * baik sebagai Material Trigger maupun Komponen Pendamping, selaras dengan StockSnapshotService.
      */
-    public function computeRmMaterialInMachine(): float
+    public function computeRmMaterialInMachine(?Collection $allBoms = null): float
     {
         $total = 0.0;
+
+        $bomsPool = $allBoms ?? Bom::withTrashed()
+            ->with('inputItem')
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
 
         $triggerLots = LotTracer::where('status_lot', 'ON PROGRESS')
             ->where('material_item_id', $this->id)
             ->get();
 
         if ($triggerLots->isNotEmpty()) {
-            LotTracer::preloadForCollection($triggerLots);
+            LotTracer::preloadForCollection($triggerLots, $bomsPool);
             foreach ($triggerLots->groupBy('lot_number') as $rows) {
                 $first = $rows->first();
                 if ($first) {
@@ -377,9 +501,8 @@ class Item extends Model
             }
         }
 
-        $companionOutputIds = Bom::withTrashed()
-            ->where('input_item_id', $this->id)
-            ->where('is_trigger', false)
+        $companionOutputIds = $bomsPool
+            ->filter(fn ($b) => (int) $b->input_item_id === (int) $this->id && !(bool) $b->is_trigger)
             ->pluck('output_item_id')
             ->unique()
             ->values()
@@ -391,7 +514,7 @@ class Item extends Model
                 ->get();
 
             if ($compLots->isNotEmpty()) {
-                LotTracer::preloadForCollection($compLots);
+                LotTracer::preloadForCollection($compLots, $bomsPool);
                 foreach ($compLots->groupBy('lot_number') as $rows) {
                     $first = $rows->first();
                     if (!$first) {
@@ -457,7 +580,7 @@ class Item extends Model
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
                 'type_label'   => 'Material Out (Trigger)',
-                'reference'    => 'Lot: ' . $lotNo . ' → ' . $targets,
+                'reference'    => 'Lot: ' . $lotNo . ' — ' . $targets,
                 'user_name'    => $first->user->name ?? 'Operator',
                 'qty_change'   => -(float) $first->qty,
                 'uom'          => $this->uom,
@@ -487,7 +610,7 @@ class Item extends Model
                 'time'         => $dt->format('H:i'),
                 'datetime_fmt' => $dt->format('d M Y, H:i'),
                 'type_label'   => 'Material Return (Trigger)',
-                'reference'    => 'Lot: ' . $lotNo . ' → ' . $targets,
+                'reference'    => 'Lot: ' . $lotNo . ' — ' . $targets,
                 'user_name'    => $first->user->name ?? 'Operator',
                 'qty_change'   => +(float) $first->qty,
                 'uom'          => $this->uom,
@@ -690,12 +813,12 @@ class Item extends Model
             }
 
             foreach ($compMoByLot as $lotKey => $ev) {
-                $ev['reference'] = 'Lot: ' . $lotKey . ' → ' . implode(', ', $ev['targets']);
+                $ev['reference'] = 'Lot: ' . $lotKey . ' — ' . implode(', ', $ev['targets']);
                 unset($ev['targets']);
                 $events[] = $ev;
             }
             foreach ($compMrByBatch as $ev) {
-                $ev['reference'] = 'Lot: ' . $ev['lot_number'] . ' → ' . implode(', ', $ev['targets']);
+                $ev['reference'] = 'Lot: ' . $ev['lot_number'] . ' — ' . implode(', ', $ev['targets']);
                 unset($ev['targets'], $ev['lot_number']);
                 $events[] = $ev;
             }
@@ -800,7 +923,7 @@ class Item extends Model
             ];
         }
 
-        // Urutkan terbaru → terlama (dengan tie-breaker urutan alur & ID bila terjadi pada detik yang sama)
+        // Urutkan terbaru -> terlama (dengan tie-breaker urutan alur & ID bila terjadi pada detik yang sama)
         usort($events, function (array $a, array $b): int {
             if ($b['timestamp'] !== $a['timestamp']) {
                 return $b['timestamp'] <=> $a['timestamp'];
@@ -825,70 +948,76 @@ class Item extends Model
         return array_values($events);
     }
 
-    public function getMaterialInfoPayloadAttribute(): array
+    public function buildMaterialInfoPayload(?Collection $allBoms = null): array
     {
+        $stdMap       = self::computeStdDay1Map();
         $stock        = $this->inventoryStock;
         $currentStock = $stock ? (float) $stock->current_stock : 0.0;
-        $std1         = $this->calculated_std_day_1;
+        $std1         = (float) ($stdMap[$this->id] ?? $this->calculated_std_day_1);
+        $this->setCachedStdDay1($std1);
         $ratio        = $std1 > 0 ? round($currentStock / $std1, 2) : 0.0;
-        $status       = $stock ? $stock->calculateDynamicStatus() : 'EMPTY STOCK';
+        $status       = InventoryStock::classifyStatus($currentStock, $std1);
         $wipQty       = $this->type === 'RM'
-            ? $this->computeRmMaterialInMachine()
+            ? $this->computeRmMaterialInMachine($allBoms)
             : round((float) $this->lotTracersAsTarget()->where('status_lot', 'ON PROGRESS')->sum('qty_wip'), 2);
 
         $bomsOut = $this->relationLoaded('bomsAsOutput')
             ? $this->bomsAsOutput
             : $this->bomsAsOutput()->with(['inputItem.inventoryStock', 'process'])->get();
 
-        $inputs = $bomsOut->map(function ($b) {
-            $inItem  = $b->inputItem;
-            $inStock = $inItem && $inItem->inventoryStock ? (float) $inItem->inventoryStock->current_stock : 0.0;
-            $inStd1  = $inItem ? $inItem->calculated_std_day_1 : 0.0;
-            $inRatio = $inStd1 > 0 ? round($inStock / $inStd1, 2) : 0.0;
-            $inStat  = $inItem && $inItem->inventoryStock ? $inItem->inventoryStock->calculateDynamicStatus() : 'EMPTY STOCK';
+        $inputs = $bomsOut
+            ->filter(fn ($b) => $b->inputItem && !$b->inputItem->trashed())
+            ->map(function ($b) use ($stdMap) {
+                $inItem  = $b->inputItem;
+                $inStock = $inItem->inventoryStock ? (float) $inItem->inventoryStock->current_stock : 0.0;
+                $inStd1  = (float) ($stdMap[$inItem->id] ?? 0.0);
+                $inRatio = $inStd1 > 0 ? round($inStock / $inStd1, 2) : 0.0;
+                $inStat  = InventoryStock::classifyStatus($inStock, $inStd1);
 
-            return [
-                'bom_group'     => $b->bom_group ?: ('SG-' . $b->id),
-                'group_type'    => $b->group_type,
-                'process'       => $b->process->process_name ?? '-',
-                'part_no'       => $inItem?->part_no ?: '-',
-                'part_name'     => $inItem?->part_name ?? '-',
-                'type'          => $inItem?->type ?? '-',
-                'uom'           => $inItem?->uom ?? '',
-                'qty_usage'     => $b->formatted_qty_usage,
-                'is_trigger'    => (bool) $b->is_trigger,
-                'current_stock' => $inStock,
-                'ratio_stock'   => $inRatio,
-                'status_stock'  => $inStat,
-            ];
-        })->values()->all();
+                return [
+                    'bom_group'     => $b->bom_group ?: ('SG-' . $b->id),
+                    'group_type'    => $b->group_type,
+                    'process'       => $b->process->process_name ?? '-',
+                    'part_no'       => $inItem->part_no ?: '-',
+                    'part_name'     => $inItem->part_name,
+                    'type'          => $inItem->type,
+                    'uom'           => $inItem->uom,
+                    'qty_usage'     => $b->formatted_qty_usage,
+                    'is_trigger'    => (bool) $b->is_trigger,
+                    'current_stock' => $inStock,
+                    'ratio_stock'   => $inRatio,
+                    'status_stock'  => $inStat,
+                ];
+            })->values()->all();
 
         $bomsIn = $this->relationLoaded('bomsAsInput')
             ? $this->bomsAsInput
             : $this->bomsAsInput()->with(['outputItem.inventoryStock', 'process'])->get();
 
-        $outputs = $bomsIn->map(function ($b) {
-            $outItem  = $b->outputItem;
-            $outStock = $outItem && $outItem->inventoryStock ? (float) $outItem->inventoryStock->current_stock : 0.0;
-            $outStd1  = $outItem ? $outItem->calculated_std_day_1 : 0.0;
-            $outRatio = $outStd1 > 0 ? round($outStock / $outStd1, 2) : 0.0;
-            $outStat  = $outItem && $outItem->inventoryStock ? $outItem->inventoryStock->calculateDynamicStatus() : 'EMPTY STOCK';
+        $outputs = $bomsIn
+            ->filter(fn ($b) => $b->outputItem && !$b->outputItem->trashed())
+            ->map(function ($b) use ($stdMap) {
+                $outItem  = $b->outputItem;
+                $outStock = $outItem->inventoryStock ? (float) $outItem->inventoryStock->current_stock : 0.0;
+                $outStd1  = (float) ($stdMap[$outItem->id] ?? 0.0);
+                $outRatio = $outStd1 > 0 ? round($outStock / $outStd1, 2) : 0.0;
+                $outStat  = InventoryStock::classifyStatus($outStock, $outStd1);
 
-            return [
-                'bom_group'     => $b->bom_group ?: ('SG-' . $b->id),
-                'group_type'    => $b->group_type,
-                'process'       => $b->process->process_name ?? '-',
-                'part_no'       => $outItem?->part_no ?: '-',
-                'part_name'     => $outItem?->part_name ?? '-',
-                'type'          => $outItem?->type ?? '-',
-                'uom'           => $outItem?->uom ?? '',
-                'qty_usage'     => $b->formatted_qty_usage,
-                'is_trigger'    => (bool) $b->is_trigger,
-                'current_stock' => $outStock,
-                'ratio_stock'   => $outRatio,
-                'status_stock'  => $outStat,
-            ];
-        })->values()->all();
+                return [
+                    'bom_group'     => $b->bom_group ?: ('SG-' . $b->id),
+                    'group_type'    => $b->group_type,
+                    'process'       => $b->process->process_name ?? '-',
+                    'part_no'       => $outItem->part_no ?: '-',
+                    'part_name'     => $outItem->part_name,
+                    'type'          => $outItem->type,
+                    'uom'           => $outItem->uom,
+                    'qty_usage'     => $b->formatted_qty_usage,
+                    'is_trigger'    => (bool) $b->is_trigger,
+                    'current_stock' => $outStock,
+                    'ratio_stock'   => $outRatio,
+                    'status_stock'  => $outStat,
+                ];
+            })->values()->all();
 
         return [
             'id'            => $this->id,
@@ -902,13 +1031,18 @@ class Item extends Model
             'current_stock' => $currentStock,
             'wip_qty'       => $wipQty,
             'std_day_1'     => $std1,
-            'std_day_2'     => $this->std_day_2,
-            'std_day_3'     => $this->std_day_3,
+            'std_day_2'     => round($std1 * 2, 2),
+            'std_day_3'     => round($std1 * 3, 2),
             'ratio_stock'   => $ratio,
             'status_stock'  => $status,
             'inputs'        => $inputs,
             'outputs'       => $outputs,
             'history'       => $this->getStockMutationHistory(),
         ];
+    }
+
+    public function getMaterialInfoPayloadAttribute(): array
+    {
+        return $this->buildMaterialInfoPayload();
     }
 }

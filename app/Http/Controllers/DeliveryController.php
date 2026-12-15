@@ -235,7 +235,12 @@ class DeliveryController extends Controller
 
     public function verifyBatch(Request $request)
     {
-        $items     = $request->input('items', []);
+        $items = $request->input('items', []);
+        if (is_array($items)) {
+            ksort($items, SORT_NUMERIC);
+        } else {
+            $items = [];
+        }
         $processed = 0;
 
         try {

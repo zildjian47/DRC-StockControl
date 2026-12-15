@@ -192,12 +192,14 @@ class StockAdjustmentController extends Controller
             $query->where('adjustment_type', $request->adjustment_type);
         }
 
-        if ($request->filled('start_date')) {
-            $query->whereDate('date_time', '>=', $request->start_date);
+        $startDate = trim((string) $request->input('start_date', ''));
+        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $query->where('date_time', '>=', $startDate . ' 00:00:00');
         }
 
-        if ($request->filled('end_date')) {
-            $query->whereDate('date_time', '<=', $request->end_date);
+        $endDate = trim((string) $request->input('end_date', ''));
+        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $query->where('date_time', '<=', $endDate . ' 23:59:59');
         }
 
         if ($request->filled('start_time')) {
@@ -269,8 +271,10 @@ class StockAdjustmentController extends Controller
         ]);
 
         $item         = Item::findOrFail($request->item_id);
-        $parsedActual = $request->filled('qty_actual') ? self::parseSignedCalculatorValue($request->qty_actual) : null;
-        $parsedDiff   = $request->filled('qty_diff') ? self::parseSignedCalculatorValue($request->qty_diff) : null;
+        $hasActual    = $request->filled('qty_actual');
+        $hasDiff      = $request->filled('qty_diff');
+        $parsedActual = $hasActual ? self::parseSignedCalculatorValue($request->qty_actual) : null;
+        $parsedDiff   = $hasDiff ? self::parseSignedCalculatorValue($request->qty_diff) : null;
         $expectedSys  = $request->filled('expected_qty_system') ? round((float) $request->input('expected_qty_system'), 2) : null;
         $inputMode    = $request->input('input_mode', 'actual');
         $type         = $request->adjustment_type;
@@ -278,6 +282,23 @@ class StockAdjustmentController extends Controller
         $accuracyPct  = null;
 
         try {
+            // Validasi tegas sesuai mode input agar ekspresi invalid tidak jatuh diam-diam ke kolom lain
+            if ($inputMode === 'diff') {
+                if ($hasDiff && $parsedDiff === null) {
+                    throw new \RuntimeException('Format perhitungan Qty Diff tidak valid.');
+                }
+                if (!$hasDiff && $hasActual && $parsedActual === null) {
+                    throw new \RuntimeException('Format perhitungan Qty Actual tidak valid.');
+                }
+            } else {
+                if ($hasActual && $parsedActual === null) {
+                    throw new \RuntimeException('Format perhitungan Qty Actual tidak valid.');
+                }
+                if (!$hasActual && $hasDiff && $parsedDiff === null) {
+                    throw new \RuntimeException('Format perhitungan Qty Diff tidak valid.');
+                }
+            }
+
             DB::transaction(function () use ($item, $parsedActual, $parsedDiff, $expectedSys, $inputMode, $type, $request, &$qtyDiff, &$accuracyPct) {
                 InventoryStock::firstOrCreate(
                     ['item_id' => $item->id],

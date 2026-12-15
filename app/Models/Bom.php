@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Collection;
 
 class Bom extends Model
 {
@@ -38,6 +39,87 @@ class Bom extends Model
     public function inputItem()
     {
         return $this->belongsTo(Item::class, 'input_item_id')->withTrashed();
+    }
+
+    /**
+     * Sumber tunggal resolusi metadata kelompok BOM (trigger, group, bom_type, qty_usage, & komponen pendamping)
+     * untuk MaterialOutController dan MaterialReturnController.
+     *
+     * @param  Collection<int, Bom>  $allBoms
+     * @return array{bom_type: string, bom_group: ?string, qty_usage: float, companions: Collection<int, Bom>}
+     */
+    public static function resolveMeta(
+        int $materialItemId,
+        int $targetItemId,
+        Collection $allBoms,
+        ?string $bomGroup = null
+    ): array {
+        $triggerBom = null;
+
+        if (!empty($bomGroup)) {
+            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
+                return (string) $b->bom_group === $bomGroup
+                    && (int) $b->input_item_id === $materialItemId
+                    && (int) $b->output_item_id === $targetItemId
+                    && (bool) $b->is_trigger === true;
+            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
+                return (string) $b->bom_group === $bomGroup
+                    && (int) $b->input_item_id === $materialItemId
+                    && (int) $b->output_item_id === $targetItemId;
+            });
+        }
+
+        if (!$triggerBom) {
+            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
+                return (int) $b->input_item_id === $materialItemId
+                    && (int) $b->output_item_id === $targetItemId
+                    && (bool) $b->is_trigger === true;
+            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
+                return (int) $b->input_item_id === $materialItemId
+                    && (int) $b->output_item_id === $targetItemId;
+            });
+        }
+
+        if (!$triggerBom) {
+            return [
+                'bom_type'   => 'SINGLE',
+                'bom_group'  => $bomGroup,
+                'qty_usage'  => 1.0,
+                'companions' => collect(),
+            ];
+        }
+
+        $groupKey = $bomGroup ?: $triggerBom->bom_group;
+        if (!empty($groupKey)) {
+            $groupRows = $allBoms->where('bom_group', $groupKey);
+        } else {
+            $groupRows = $allBoms->where('process_id', $triggerBom->process_id)
+                ->where('output_item_id', $triggerBom->output_item_id);
+        }
+
+        $uIn  = $groupRows->pluck('input_item_id')->unique()->count();
+        $uOut = $groupRows->pluck('output_item_id')->unique()->count();
+
+        if (($groupKey && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
+            $bomType = 'KOMBINASI';
+        } elseif (($groupKey && str_starts_with($groupKey, 'MO-')) || ($uIn === 1 && $uOut > 1)) {
+            $bomType = 'MULTI-OUTPUT';
+        } elseif (($groupKey && str_starts_with($groupKey, 'MI-')) || ($uIn > 1 && $uOut === 1)) {
+            $bomType = 'MULTI-INPUT';
+        } else {
+            $bomType = 'SINGLE';
+        }
+
+        $companions = $groupRows->where('output_item_id', $targetItemId)
+            ->where('is_trigger', false)
+            ->values();
+
+        return [
+            'bom_type'   => $bomType,
+            'bom_group'  => $groupKey,
+            'qty_usage'  => (float) $triggerBom->qty_usage,
+            'companions' => $companions,
+        ];
     }
 
     public static function parseCalculatorValue($raw): ?float

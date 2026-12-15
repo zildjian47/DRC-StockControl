@@ -24,13 +24,23 @@ class InventoryStockController extends Controller
         }
 
         // Eksplisit whereNull('deleted_at') karena relasi InventoryStock::item() memakai withTrashed()
-        $allStocks = InventoryStock::with([
-            'item.company',
-            'item.bomsAsInput.outputItem',
-        ])->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))->get();
+        $allStocks = InventoryStock::with(['item.company'])
+            ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
+            ->get();
+
+        // Hitung Std Day 1 seluruh item aktif in-memory (0 N+1 untuk BOM multi-level)
+        $stdMap = Item::computeStdDay1Map();
 
         foreach ($allStocks as $st) {
-            $newStatus = $st->calculateDynamicStatus();
+            $itm = $st->item;
+            if (!$itm || $itm->trashed()) {
+                continue;
+            }
+
+            $std1 = (float) ($stdMap[$itm->id] ?? 0.0);
+            $itm->setCachedStdDay1($std1);
+
+            $newStatus = InventoryStock::classifyStatus((float) $st->current_stock, $std1);
             if ($st->status_stock !== $newStatus) {
                 $st->status_stock = $newStatus;
                 $st->save();

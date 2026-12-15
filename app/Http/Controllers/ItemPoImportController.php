@@ -7,7 +7,9 @@ use App\Models\Item;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
@@ -204,6 +206,12 @@ class ItemPoImportController extends Controller
         try {
             $spreadsheet = IOFactory::load($uploaded->getRealPath());
         } catch (Throwable $e) {
+            Log::warning('Gagal membaca file Excel Import PO & WD.', [
+                'user_id'  => Auth::id(),
+                'filename' => $uploaded->getClientOriginalName(),
+                'error'    => $e->getMessage(),
+            ]);
+
             return back()->with('error', 'File Excel tidak dapat dibaca. Pastikan file .xlsx valid dan tidak terproteksi password.');
         }
 
@@ -683,10 +691,14 @@ class ItemPoImportController extends Controller
                 ->with('error', 'Masih terdapat baris error pada file Excel. Perbaiki file atau centang opsi lewati baris error untuk melanjutkan.');
         }
 
+        // Urutkan item_id menaik sebelum lockForUpdate() untuk mencegah deadlock lintas transaksi
+        $orderedChanges = array_values($changes);
+        usort($orderedChanges, fn (array $a, array $b): int => ((int) ($a['item_id'] ?? 0)) <=> ((int) ($b['item_id'] ?? 0)));
+
         $updatedCount = 0;
 
-        DB::transaction(function () use ($changes, &$updatedCount) {
-            foreach ($changes as $row) {
+        DB::transaction(function () use ($orderedChanges, &$updatedCount) {
+            foreach ($orderedChanges as $row) {
                 $item = Item::lockForUpdate()->find((int) $row['item_id']);
                 if (!$item || !in_array($item->type, self::ALLOWED_TYPES, true)) {
                     continue;
@@ -713,11 +725,7 @@ class ItemPoImportController extends Controller
                 $updatedCount++;
             }
 
-            // Segarkan status_stock seluruh item aktif (termasuk RM & KOMPONEN yang ikut berubah via BOM)
-            InventoryStock::with('item')
-                ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
-                ->get()
-                ->each(fn ($st) => $st->updateDynamicStatus());
+            InventoryStock::refreshAllActiveStatuses();
         });
 
         $request->session()->forget(self::SESSION_KEY);

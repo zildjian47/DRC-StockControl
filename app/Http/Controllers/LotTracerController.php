@@ -27,6 +27,9 @@ class LotTracerController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
+        // Preload sibling Lot & daftar BOM sekali saja untuk sumber tunggal perhitungan material & pendamping
+        LotTracer::preloadForCollection($lotTracers, $allBoms);
+
         $groupedLots = $lotTracers->groupBy('lot_number')->map(function ($rows, $lotNo) use ($allBoms) {
             $first    = $rows->first();
             $groupKey = $first->bom_group;
@@ -34,17 +37,8 @@ class LotTracerController extends Controller
             if (!empty($groupKey)) {
                 $groupBoms = $allBoms->where('bom_group', $groupKey);
             } else {
-                $triggerBom = $allBoms->first(function ($b) use ($first) {
-                    return (int) $b->process_id === (int) $first->process_id
-                        && (int) $b->input_item_id === (int) $first->material_item_id
-                        && (int) $b->output_item_id === (int) $first->target_item_id
-                        && (bool) $b->is_trigger === true;
-                }) ?? $allBoms->first(function ($b) use ($first) {
-                    return (int) $b->input_item_id === (int) $first->material_item_id
-                        && (int) $b->output_item_id === (int) $first->target_item_id;
-                });
-
-                $groupKey = $triggerBom->bom_group ?? null;
+                $triggerBom = $first->resolveTriggerBom($allBoms);
+                $groupKey   = $triggerBom->bom_group ?? null;
                 if (!empty($groupKey)) {
                     $groupBoms = $allBoms->where('bom_group', $groupKey);
                 } elseif ($triggerBom) {
@@ -70,87 +64,13 @@ class LotTracerController extends Controller
 
             $meta            = LotTracer::classifyGroup($rows);
             $lotStatus       = $meta['status_lot'];
-            $companionsMap   = [];
-            $maxUsedMaterial = 0.0;
-
-            foreach ($rows as $r) {
-                $tBom = $groupBoms->first(function ($b) use ($r) {
-                    return (int) $b->output_item_id === (int) $r->target_item_id
-                        && (int) $b->input_item_id === (int) $r->material_item_id
-                        && (bool) $b->is_trigger === true;
-                }) ?? $allBoms->first(function ($b) use ($r) {
-                    return (int) $b->process_id === (int) $r->process_id
-                        && (int) $b->output_item_id === (int) $r->target_item_id
-                        && (int) $b->input_item_id === (int) $r->material_item_id
-                        && (bool) $b->is_trigger === true;
-                }) ?? $allBoms->first(function ($b) use ($r) {
-                    return (int) $b->output_item_id === (int) $r->target_item_id
-                        && (int) $b->input_item_id === (int) $r->material_item_id
-                        && (bool) $b->is_trigger === true;
-                });
-
-                $triggerUsage = ($tBom && (float) $tBom->qty_usage > 0) ? (float) $tBom->qty_usage : 1.0;
-
-                $usedMat = (float) $r->actual_qty_prod * $triggerUsage;
-                if ($usedMat > $maxUsedMaterial) {
-                    $maxUsedMaterial = $usedMat;
-                }
-
-                $estInitial = (float) $r->qty_material_out / $triggerUsage;
-                if (abs($estInitial - round($estInitial)) < 0.001) {
-                    $estInitial = round($estInitial);
-                } else {
-                    $estInitial = round($estInitial, 2);
-                }
-
-                $estReturn = (float) $r->qty_material_return / $triggerUsage;
-                if (abs($estReturn - round($estReturn)) < 0.001) {
-                    $estReturn = round($estReturn);
-                } else {
-                    $estReturn = round($estReturn, 2);
-                }
-
-                $actProd = (float) $r->actual_qty_prod;
-
-                $compRows = $groupBoms->where('output_item_id', $r->target_item_id)->where('is_trigger', false);
-                foreach ($compRows as $cBom) {
-                    if (!$cBom->inputItem) {
-                        continue;
-                    }
-                    $cId   = $cBom->input_item_id;
-                    $u     = (float) $cBom->qty_usage;
-                    $cOut  = round($estInitial * $u, 2);
-                    $cRet  = round($estReturn * $u, 2);
-                    $cUsed = round($actProd * $u, 2);
-                    $cCurr = $r->status_lot === 'FINISH' ? 0.0 : max(0, round($cOut - $cRet - $cUsed, 2));
-
-                    if (!isset($companionsMap[$cId])) {
-                        $companionsMap[$cId] = [
-                            'part_no'      => $cBom->inputItem?->part_no ?: '-',
-                            'part_name'    => $cBom->inputItem->part_name,
-                            'type'         => $cBom->inputItem->type ?? 'RM',
-                            'uom'          => $cBom->inputItem->uom,
-                            'qty_out'      => $cOut,
-                            'qty_return'   => $cRet,
-                            'qty_saat_ini' => $cCurr,
-                        ];
-                    } else {
-                        $companionsMap[$cId]['qty_out']      = round($companionsMap[$cId]['qty_out'] + $cOut, 2);
-                        $companionsMap[$cId]['qty_return']   = round($companionsMap[$cId]['qty_return'] + $cRet, 2);
-                        $companionsMap[$cId]['qty_saat_ini'] = round($companionsMap[$cId]['qty_saat_ini'] + $cCurr, 2);
-                    }
-                }
-            }
-
-            $rawRemaining = round(
-                max(0, (float) $first->qty_material_out - (float) $first->qty_material_return - $maxUsedMaterial),
-                2
-            );
+            $rawRemaining    = $first->computeRawRemainingMaterial();
             $materialSaatIni = $lotStatus === 'FINISH' ? 0.0 : $rawRemaining;
             $topEndCoil      = ($first->is_coil && $lotStatus === 'FINISH') ? $rawRemaining : null;
+            $companionsList  = $first->companion_items;
 
             $first->bom_type          = $bomType;
-            $first->companion_details = array_values($companionsMap);
+            $first->companion_details = $companionsList;
 
             $searchStr = strtolower(
                 $lotNo . ' ' .
@@ -158,7 +78,7 @@ class LotTracerController extends Controller
                 ($first->process?->process_name ?? '') . ' ' .
                 ($first->materialItem?->part_no ?? '') . ' ' .
                 ($first->materialItem?->part_name ?? '') . ' ' .
-                collect($companionsMap)->pluck('part_name')->implode(' ') . ' ' .
+                collect($companionsList)->pluck('part_name')->implode(' ') . ' ' .
                 $rows->map(fn ($r) => ($r->targetItem?->part_no ?? '') . ' ' . ($r->targetItem?->part_name ?? ''))->implode(' ') . ' ' .
                 ($meta['finished_by_name'] !== '-' ? $meta['finished_by_name'] : '')
             );

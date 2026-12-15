@@ -46,8 +46,8 @@ class InboundController extends Controller
                     ->orderBy('part_name', 'asc')
                     ->get()
                     ->map(function (Item $it) {
-                        $stock = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
-                        $comp  = $it->company?->company_code ?? '-';
+                        $stock  = $it->inventoryStock ? floatval($it->inventoryStock->current_stock) : 0;
+                        $comp   = $it->company?->company_code ?? '-';
                         $prefix = $it->part_no ? ($it->part_no . ' — ') : '';
                         return [
                             'code'  => 'ITEM:' . $it->id,
@@ -187,7 +187,12 @@ class InboundController extends Controller
 
     public function verifyBatch(Request $request)
     {
-        $items     = $request->input('items', []);
+        $items = $request->input('items', []);
+        if (is_array($items)) {
+            ksort($items, SORT_NUMERIC);
+        } else {
+            $items = [];
+        }
         $processed = 0;
 
         try {

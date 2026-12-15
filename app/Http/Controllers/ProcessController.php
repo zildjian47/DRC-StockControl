@@ -11,7 +11,7 @@ class ProcessController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Process::query();
+        $query = Process::withCount('lotTracers');
 
         if ($request->filled('search')) {
             $s = trim($request->search);
@@ -68,6 +68,12 @@ class ProcessController extends Controller
             'process_code.regex'    => 'Kode proses wajib berupa 1 huruf kapital (A–Z).',
             'process_code.unique'   => 'Kode proses tersebut sudah digunakan oleh proses lain.',
         ]);
+
+        // Kunci kode huruf Lot jika proses sudah memiliki riwayat Lot Tracer agar konsisten
+        $oldCode = strtoupper(trim((string) $process->process_code));
+        if ($request->process_code !== $oldCode && LotTracer::where('process_id', $process->id)->exists()) {
+            return back()->withInput()->with('error', 'Kode proses tidak dapat diubah karena sudah digunakan pada riwayat Lot Tracer.');
+        }
 
         $process->update([
             'process_name' => $request->process_name,

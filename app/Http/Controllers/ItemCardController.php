@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Bom;
 use App\Models\Item;
 use App\Models\LotTracer;
 use App\Services\StockSnapshotService;
@@ -77,7 +78,14 @@ class ItemCardController extends Controller
             'bomsAsInput.process',
         ]);
 
-        $info = $item->material_info_payload;
+        // Muat daftar BOM (aktif + arsip) sekali saja untuk dipakai di payload info dan preload Lot aktif
+        $allBoms = Bom::withTrashed()
+            ->with('inputItem')
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc')
+            ->get();
+
+        $info = $item->buildMaterialInfoPayload($allBoms);
         // Pertahankan urutan deterministik dari getStockMutationHistory() agar selaras dengan running_balance
         $history = collect($info['history'] ?? [])->values();
 
@@ -87,17 +95,39 @@ class ItemCardController extends Controller
         $stock07      = $snap07['stock_07'];
         $cutoffLabel  = $snap07['cutoff_label'];
 
-        // Daftar Lot WIP yang sedang ON PROGRESS terkait item ini (preloaded anti-N+1)
+        // Sertakan juga Lot ON PROGRESS di mana item ini berperan sebagai Komponen Pendamping (is_trigger = false)
+        $companionOutputIds = $allBoms
+            ->filter(fn (Bom $b) => (int) $b->input_item_id === (int) $item->id && !(bool) $b->is_trigger)
+            ->pluck('output_item_id')
+            ->unique()
+            ->values()
+            ->all();
+
         $activeLotModels = LotTracer::with(['materialItem', 'targetItem', 'process'])
             ->where('status_lot', 'ON PROGRESS')
-            ->where(function ($q) use ($item) {
+            ->where(function ($q) use ($item, $companionOutputIds) {
                 $q->where('target_item_id', $item->id)
                   ->orWhere('material_item_id', $item->id);
+                if (!empty($companionOutputIds)) {
+                    $q->orWhereIn('target_item_id', $companionOutputIds);
+                }
             })
             ->orderByDesc('id')
             ->get();
 
-        LotTracer::preloadForCollection($activeLotModels);
+        LotTracer::preloadForCollection($activeLotModels, $allBoms);
+
+        $activeLotModels = $activeLotModels->filter(function (LotTracer $lt) use ($item) {
+            if ((int) $lt->target_item_id === (int) $item->id || (int) $lt->material_item_id === (int) $item->id) {
+                return true;
+            }
+            foreach ($lt->companion_items as $ci) {
+                if ((int) ($ci['input_item_id'] ?? 0) === (int) $item->id) {
+                    return true;
+                }
+            }
+            return false;
+        })->values();
 
         $activeLots = $activeLotModels
             ->map(function ($lt) use ($item) {

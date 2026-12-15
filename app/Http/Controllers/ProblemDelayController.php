@@ -44,24 +44,24 @@ class ProblemDelayController extends Controller
             $query->where('problem_reason', $request->problem_reason);
         }
 
-        if ($request->filled('start_date')) {
-            $startDate = $request->start_date;
+        $startDate = trim((string) $request->input('start_date', ''));
+        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
             $query->where(function ($q) use ($startDate) {
-                $q->whereDate('incident_date', '>=', $startDate)
+                $q->where('incident_date', '>=', $startDate)
                   ->orWhere(function ($sub) use ($startDate) {
                       $sub->whereNull('incident_date')
-                          ->whereDate('date_time', '>=', $startDate);
+                          ->where('date_time', '>=', $startDate . ' 00:00:00');
                   });
             });
         }
 
-        if ($request->filled('end_date')) {
-            $endDate = $request->end_date;
+        $endDate = trim((string) $request->input('end_date', ''));
+        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
             $query->where(function ($q) use ($endDate) {
-                $q->whereDate('incident_date', '<=', $endDate)
+                $q->where('incident_date', '<=', $endDate . ' 23:59:59')
                   ->orWhere(function ($sub) use ($endDate) {
                       $sub->whereNull('incident_date')
-                          ->whereDate('date_time', '<=', $endDate);
+                          ->where('date_time', '<=', $endDate . ' 23:59:59');
                   });
             });
         }

@@ -20,21 +20,23 @@ class DashboardController extends Controller
 
     public function index()
     {
-        $today = Carbon::today();
+        $today      = Carbon::today();
+        $todayStart = $today->copy()->startOfDay();
+        $todayEnd   = $today->copy()->endOfDay();
 
-        $outputToday  = Production::whereDate('date_time', $today)->sum('qty');
-        $inboundToday = Inbound::whereDate('date_time', $today)->count();
+        $outputToday  = Production::whereBetween('date_time', [$todayStart, $todayEnd])->sum('qty');
+        $inboundToday = Inbound::whereBetween('date_time', [$todayStart, $todayEnd])->count();
 
         $totalProdAll = Production::sum('qty');
         $totalNgAll   = ProductionNg::sum('qty_ng');
         $ngRate       = $totalProdAll > 0 ? round(($totalNgAll / $totalProdAll) * 100, 2) : 0;
 
-        // Diselaraskan dengan incident_date (fallback date_time bila data lama null)
-        $delayCount = ProblemDelay::where(function ($q) use ($today) {
+        // Diselaraskan dengan incident_date (fallback rentang date_time hari ini bila data lama null)
+        $delayCount = ProblemDelay::where(function ($q) use ($today, $todayStart, $todayEnd) {
             $q->whereDate('incident_date', $today)
-                ->orWhere(function ($sub) use ($today) {
+                ->orWhere(function ($sub) use ($todayStart, $todayEnd) {
                     $sub->whereNull('incident_date')
-                        ->whereDate('date_time', $today);
+                        ->whereBetween('date_time', [$todayStart, $todayEnd]);
                 });
         })->count();
 
@@ -45,7 +47,7 @@ class DashboardController extends Controller
             ->get();
 
         $outByDay = Production::selectRaw('DATE(date_time) as d, SUM(qty) as q')
-            ->whereDate('date_time', '>=', $today->copy()->subDays(6))
+            ->where('date_time', '>=', $today->copy()->subDays(6)->startOfDay())
             ->groupBy('d')
             ->pluck('q', 'd');
 
