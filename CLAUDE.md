@@ -15,10 +15,25 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 ### Komponen Baku (`resources/css/app.css` — jangan ditulis ulang dengan utility)
 `panel`, `panel-head`, `panel-title`, `panel-body`, `panel-foot`, `btn`, `btn-primary`, `btn-danger`, `btn-crit`, `btn-sm`, `btn-lg`, `btn-group`, `link-act`, `act-btn`, `lbl`, `hint`, `seg`, `tbl-wrap`, `tbl`, `num`, `empty`, `pill` (`pill-good/warn/crit/info/neu/empty`), `ty` (`ty-RM/FG/KOMPONEN/TRANSIT/FGK`), `count-chip`, `count-chip-sub`, `dlg`, `dlg-split`, `dlg-split-wide`, `dlg-side`, `dlg-main`, `dlg-k`, `dlg-list`, `opt-chips`, `sbar`, `rel`, `flow`, `fbar`, `tl-*`, `alert` (`alert-good/warn/crit/info`), `kpis`/`kpi`, `track`, `sumc`, `cons`, `plist`, `mono-tile`, `flow3`, `flow3-links`, `fcol`, `fh3`, `fmid`, `nodec`, `pnode`, `rr`, `trg`, `hasil`, `inp-calc`, `inp-calc-ic`, `calc-preview`, `calc-err`, `bom-grp-box`, `ptabs`, `ptab-n`, `bdg` (`bdg-neu/info/good/warn/crit`, `bdg-sm`), `dsw` (`dsw-mat/short/crit/wip/fg/tgt`), `dvl`, `dbk`, `dtg`.
 
-### Aturan Tampilan & Simetri
+### Aturan Tampilan, Simetri, & Standar Bahasa Profesional Industri
 - **Header aksi & `.btn-group`:** Dua atau lebih aksi bersebelahan di header halaman dibungkus `<span class="btn-group">`: aksi biasa di kiri, satu `btn-primary` di kanan. `.page-head` dan `page-header.blade.php` selalu `align-items: center`.
 - **Simetri tombol, badge, & notifikasi:** Jangan menimpa `height`, `line-height`, atau `padding` vertikal pada `.btn`, `.count-chip`, `.pill`, `.ty`, `.bdg`, atau `.alert` menggunakan utility Tailwind di template. Badge `.ty`, `.bdg`, `.pill`, dan `.count-chip` memakai `padding: 0 7px` (`0 6px` untuk `.bdg-sm`) dengan `line-height: 1` agar teks tepat di tengah vertikal. Komponen `.alert` mengunci `line-height: 1.5` di `resources/css/app.css`.
-- **Penamaan tombol:** Portal scanner memakai teks `Scan` dengan ikon `scan`; tombol tambah form memakai awalan `Input ...` (`Input Item`, `Input BOM`, `Input Perusahaan`, `Input Proses`, `Input Adjustment`, `Input NG`, `Input Delay`).
+- **Responsivitas Mobile / POV HP (`360px–430px`):**
+  - Dilarang terjadi *horizontal overflow* di level halaman pada seluruh tampilan (Scanner HP, Portal, Kartu Item, Auth, maupun halaman Desktop saat dibuka di ponsel). Tabel lebar wajib *scroll* terisolasi di dalam `.tbl-wrap`.
+  - `.page-head`, `.panel-head`, `.btn-group`, dan bar filter wajib turun baris (*wrap*) rapi pada layar sempit tanpa memotong tombol, input tanggal, atau dropdown.
+  - Modal (`dlg` / `dlg-split`) di layar HP wajib tampil proporsional (1 kolom penuh, isi dapat di-*scroll* vertikal, tombol footer tidak terpotong).
+  - Elemen interaktif di mode scanner (tombol kamera, input kalkulator, pilihan Lot, kartu riwayat, dan tombol aksi bawah) wajib nyaman ditekan satu tangan tanpa teks/badge bertumpuk.
+  - Pita `.kpis`, tab `.ptabs`, dan grafik *Detail Stock* di layar kecil wajib tetap terbaca bersih tanpa label bertabrakan.
+- **Bahasa profesional industri & anti-teks berlebih:**
+  - Tampilan data dan form harus ringkas, tegas, dan langsung dipahami tanpa paragraf pengantar panjang bergaya penjelasan AI.
+  - Gunakan istilah standar operasional industri/manufaktur (mis. *Terapkan Perubahan*, *Arsip*, *Posisi Stok 07:00*, *Pratinjau*, *Selisih*), bukan jargon teknis programmer (*commit*, *token*, *soft-deleted*, *snapshot*, *override*) pada teks layar pengguna.
+  - Hindari penulisan tanda kurung berulang seperti `80 (2 Hr)` dalam satu baris; gunakan 2 baris lurus (baris atas Qty, baris bawah Hari).
+  - Penjelasan tambahan hanya ditampilkan maksimal 1 baris singkat bila benar-benar krusial (mis. syarat format upload), selebihnya taruh di `title`/tooltip.
+- **Kontrol berbasis ikon (anti-tombol teks bertele-tele):**
+  - Jangan memakai tombol teks panjang untuk aksi buka/tutup atau navigasi sekunder seperti `Tutup Penjelasan`, `Tutup Informasi`, atau `Sembunyikan Daftar`.
+  - Ganti dengan tombol ikon rapi (`act-btn` / `btn-sm`) memakai ikon `x`, `chevron-down`/`chevron-up`, `archive`, atau ikon aksi standar lainnya, dilengkapi atribut `title` dan `aria-label` yang jelas.
+  - Perapian teks, responsivitas mobile, & tombol berbasis ikon **dilarang mengubah fungsi, route, nama field, maupun standar layout Navy Console**.
+- **Penamaan tombol utama:** Portal scanner memakai teks `Scan` dengan ikon `scan`; tombol tambah form memakai awalan `Input ...` (`Input Item`, `Input BOM`, `Input Perusahaan`, `Input Proses`, `Input Adjustment`, `Input NG`, `Input Delay`).
 - **Modal dua panel abu:** Form tambah/edit/input utama memakai `<div class="panel dlg w-full max-w-3xl">` berisi `dlg-split` dengan `dlg-side` (abu, pratinjau hidup) dan `dlg-main` (field), bebas scrollbar horizontal (`overflow-x: hidden`).
 - **Modal Input BOM (`flow3`):** Material Input (`nodec inp` abu) ke Proses (`pnode`) ke Target Output (`nodec out`), dengan garis SVG yang digambar ulang melalui `drawLinks()`.
 - **Dialog Nonaktifkan / Hapus Permanen:** Master Item dan Kelompok BOM memakai dialog dua panel abu (punya riwayat memakai `btn-primary` Nonaktifkan; belum punya riwayat memakai `btn-crit` Hapus Permanen; kiri `sumc` + `dlg-list`, kanan pesan + `cons`). Hapus lain (Perusahaan, Proses, Log Delay), Aktifkan Kembali, dan Tutup Lot memakai konfirmasi global `open-confirm`.
@@ -26,7 +41,6 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 - **Input kalkulator:** Field yang mendukung ekspresi `+`, `-`, `*`, `/` dibungkus `.inp-calc` dengan `<span class="inp-calc-ic"><x-icon name="calc" /></span>`, `.calc-preview`, dan `.calc-err`.
 - **Indikator & Tipografi:** `.count-chip`, `.pill`, `.ty`, dan `.bdg` selalu huruf kapital (`uppercase`). Font utama dan angka memakai `Inter` dengan `tabular-nums`. Indikator jumlah pada tombol header memakai `.count-chip` (kotak tumpul), bukan lingkaran.
 - **Badge persegi (panel Detail Stock):** Penanda perusahaan, `SHARED RM`, `SHARED`, dan status `KURANG n`/`CUKUP` memakai `.bdg` (persegi, `border-radius: var(--pill)`, tinggi dan tipografi seragam dengan `.ty`), bukan `.pill`. Jangan menimpa `height`/`padding` `.bdg` dengan utility Tailwind.
-- **Teks seminimal mungkin:** Tampilan data tidak diisi kalimat penjelasan atau subjudul pengantar yang tidak perlu. Hindari penulisan tanda kurung berulang seperti `80 (2 Hr)` dalam satu baris; gunakan 2 baris lurus (baris atas Qty, baris bawah Hari). Penjelasan tambahan cukup lewat `title`/tooltip.
 - **Tanpa simbol karakter dekoratif:** Dilarang memakai `→ ← › » • · ✓ ✗ ▲ ▼` sebagai ornamen di `dashboard.blade.php`, teks Alpine, atau tooltip. Gunakan ikon SVG, garis pemisah, atau jarak. Pengecualian: `—` di dalam teks `<option>`. Dijaga tes di `StabilizationRegressionTest`.
 - **Grafik Detail Stock (Vertikal bersih — Real Stock per Material & Kesiapan Produk):**
   - **Mode Produk (`Per Material`):** Batang material menampilkan murni **real stock lapangan tanpa konversi BOM** (satu batang 28px per komponen; abu `#CBD5E1` bila cukup atau merah muda `#FECDD3` + border `#E11D48` bila di bawah Target 2 Hari material tersebut), diikuti `WIP` (kuning `#F59E0B`) dan `Stock FG` (biru `#0B5CAD`). Garis target `.dtg` dipasang pada setiap batang material (sesuai `std_day_2` material) dan batang `Stock FG` (sesuai `std_day_2` produk). Angka `.dvl` diangkat otomatis bila berdekatan dengan garis target agar tidak menabrak. Tanpa label kode pendek di bawah batang; di bawah `Part No` & `Part Name` tampil badge status (`KURANG n` / `CUKUP`) serta badge `SHARED` bila memakai bahan baku *shared*.
@@ -36,10 +50,16 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
   - **Legenda & estetika kanvas:** Tanpa kotak legenda abu; garis target legenda `.dsw-tgt` selebar `28px` agar terbaca jelas sebagai garis putus-putus. Garis bantu solid tipis (`border-slate-100`). Header panel (filter sampai Excel/PDF) tetap sinkron dengan `ExportController`.
 - **Dashboard & Grafik:** Bagian besar dibagi tab `.ptabs` memakai `x-show` (bukan `x-if`) dengan hash URL. KPI selalu satu pita `.kpis` di luar tab. Grafik batang bulanan memakai satu ramp warna biru (`monthColor`), angka di atas batang memakai `text-slate-700`, dan pengelompokan bulan lintas tahun wajib memakai kunci `YYYY-MM` (`month_key`).
 - **Lot Tracer:** Istilah umur lot diseragamkan menjadi **Durasi** (`Durasi: n Hr`, filter `Semua Durasi`, kolom Excel `Durasi (Hr)`). Penutupan lot (satuan maupun `Tutup Massal` 2 tab) wajib mencatat `finished_at` dan `finished_by` (`Ditutup Oleh`); lot `0%` belum produksi diblokir dari tutup massal.
+- **Stock Adjustment & Akurasi STO:** Rumus akurasi terpusat di `StockAdjustment::calculateAccuracyPct()` (khusus kategori `STOCK OPNAME`, selisih `0` diizinkan tersimpan sebagai akurasi `100%`, non-STO bernilai `-`). Kolom akurasi tampil sebagai angka polos tanpa badge; chip `RATA STO`, filter `Akurasi < (%)`, dan pengurutan (`Terbaru`, `Akurasi Terendah`, `Akurasi Tertinggi`) wajib sinkron ke Export Excel & PDF. Form input wajib membawa `expected_qty_system` untuk mencegah bentrok saldo antar-transaksi bersamaan.
+- **Foto Visual Part & Cetak Label QR (`qr-print.blade.php`):**
+  - Foto part dikompres otomatis maksimal sisi 600px (JPEG 75%) di `storage/app/public/items/` dan wajib dibersihkan saat ganti foto atau hapus permanen item.
+  - Bingkai foto pada Label Rak (`STORE ...` 98×50 mm) wajib dikunci tinggi & lebarnya (`object-fit: contain`) agar tidak merusak posisi `QTY / BOX`.
+  - Tabel cetak Product Label (98×60 mm) & Material Label (98×80 mm) wajib memakai `border-collapse: separate; border-spacing: 0` dengan ketebalan `1pt` dan latar sel header transparan agar kebal bug hilangnya garis cetak Skia Chromium. Grup cetak 6 cm vs 8 cm otomatis dipisah halaman saat print A4 Portrait.
+  - QR dirender memakai `<img :src="data:image/svg+xml,...">` ter-cache (1 node DOM per QR, ringan saat Print Preview) mengarah ke URL permanen `/item-card/{id}`.
 
 ---
 
-## 2. Aturan Wajib Minimalisir Bug (Engineering Guardrails)
+## 2. Aturan Wajib Minimalisir Bug & Standar Produksi (Engineering Guardrails)
 
 ### A. Single Source of Truth (Anti Copy-Paste Logika)
 - **Kalkulator Frontend:** Wajib menggunakan `window.DRCCalc.eval(raw, 2)` atau `window.DRCCalc.evalNonNegative(raw, 8)` di `resources/js/app.js`. Dilarang menulis parser lokal dengan `Function()` atau `eval()` (rawan bug bilangan oktal pada angka berawalan nol seperti `010`).
@@ -57,14 +77,31 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 3. **Kunci `:key` unik pada daftar dinamis:** Daftar form yang bisa ditambah/dihapus di tengah (seperti baris Input/Output BOM) wajib memakai ID unik (`_uid`), bukan indeks array (`idx`).
 4. **Reopen modal saat validasi gagal:** Variabel `$reopenAdd` pada modal input wajib memeriksa `($errors->any() || session('error')) && old('_modal') === 'add'` dan memulihkan isian `old(...)` ke state Alpine.
 
-### C. Validasi Lintas Modul Harus Simetris & Sadar `SoftDeletes`
+### C. Validasi Lintas Modul, RBAC 4 Role, & Sadar `SoftDeletes`
+- **Matriks RBAC 4 Role:**
+  - `PPIC`: Akses penuh desktop, koreksi (`verifyBatch`), Master Data, Manajemen User, Stock Adjustment, Delay Delivery, Cetak QR, Import PO & WD, Export Excel/PDF, dan seluruh modul Portal Scanner.
+  - `STAFF_MATERIAL`: Khusus mode scanner (`?mode=scanner`) untuk `Cek Info Stok`, `Inbound`, `Material Out`, `Material Return`, dan `Return to Supplier`.
+  - `STAFF_FG`: Khusus mode scanner (`?mode=scanner`) untuk `Cek Info Stok`, `Production`, dan `Delivery`.
+  - `STAFF_QC`: Khusus mode scanner (`?mode=scanner`) untuk `Cek Info Stok` dan `Form NG`.
+  - Privasi data: Parameter `Qty PO` dan tombol cetak QR wajib tersembunyi dari seluruh role non-PPIC.
 - Setiap aturan master (tipe item, tipe perusahaan, stok minimum, status Lot) wajib diverifikasi simetris sepanjang rantai: **Master (`index`/`store`/`update`) -> `lookup()` -> `store()` -> `verifyBatch()` -> `Export`**.
 - **Aturan `SoftDeletes` (`Item` & `Bom`):**
   - Transaksi baru (`store`, `lookup`, dropdown aktif, refresh `InventoryStock`): wajib hanya menerima item & BOM aktif (`whereNull('deleted_at')`), termasuk memeriksa seluruh saudara output (`MO-`/`CB-`) dan komponen pendamping.
   - Histori, Lot lama/berjalan, koreksi, dan Export histori: wajib memakai `withTrashed()` dengan urutan prioritas `orderByRaw('deleted_at IS NULL DESC')->orderBy('id', 'asc')` agar BOM aktif selalu diutamakan di atas BOM arsip.
 - **Anti-Deadlock & Anti-N+1:** Kunci beberapa stok dengan `lockForUpdate()` wajib diurutkan `sort($ids, SORT_NUMERIC)` lebih dulu; koleksi `LotTracer` pada loop wajib menggunakan `LotTracer::preloadForCollection()`.
 
-### D. Regression Test & Guardrail Wajib Setiap Perbaikan
+### D. Keamanan, Rate Limiting, Storage, & Logging Produksi
+- **Keamanan Input & Output:** Validasi ketat semua input (termasuk MIME & ukuran upload Excel/foto), hindari `{!! !!}` pada data mentah user, pastikan proteksi CSRF aktif di semua form mutasi, dan auto-logout instan berlaku untuk akun berstatus `INACTIVE`.
+- **Rate Limiting:** Endpoint auth (`login`, `register`, lupa password, kirim tautan reset), AJAX `lookup` scanner, upload preview Excel, dan export laporan berat wajib memiliki batas *throttle* yang wajar agar tahan *brute-force* dan spam klik tanpa mengganggu kecepatan kerja operator.
+- **Kebersihan Storage:** Setiap kegagalan transaksi setelah unggah file wajib menghapus file yang terlanjur disimpan (anti file yatim di `storage/app/public/items` dan file sementara upload).
+- **Error Tracking & Logging:** Blok `catch (\Throwable)` pada operasi kritis wajib mencatat `Log::error` dengan konteks terstruktur (`user_id`, `error`) tanpa membocorkan *stack trace* mentah ke layar; produksi menggunakan channel log `daily` dan halaman error kustom (`403`, `404`, `419`, `500`, `503`).
+
+### E. Checklist Pra-Go-Live & Pemulihan Data (Backup/Recovery)
+- **Lingkungan Produksi:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` domain permanen pabrik dengan HTTPS/SSL aktif (wajib untuk izin kamera scanner HP), jalankan `php artisan storage:link` dan `php artisan optimize`.
+- **Migrasi Aman:** Gunakan `php artisan migrate` untuk setiap pembaruan skema; **dilarang** menjalankan `migrate:fresh` pada database produksi.
+- **Backup & Recovery:** Buat **Snapshot Master Bersih** (`.sql` berisi `users`, `companies`, `processes`, `items`, `boms`) tepat sebelum mulai transaksi lapangan agar ID permanen stiker QR terjaga. Jadwalkan backup harian `.sql` database bersama folder `storage/app/public/items/`.
+
+### F. Regression Test & Guardrail Wajib Setiap Perbaikan
 - Setiap bug yang ditemukan saat audit atau uji lapangan wajib dikunci dengan tes baru di `tests/Feature/StabilizationRegressionTest.php` agar tidak pernah kambuh.
 - Perubahan kode belum dianggap selesai sebelum seluruh checklist berikut lulus:
   1. `php artisan optimize:clear`
@@ -83,3 +120,35 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
    - Penambahan class CSS atau utility Tailwind baru di Blade -> wajib tutup dengan `npm run build`.
 4. **Konfirmasi Desain & Aturan Bisnis yang Ambigu:** Jika ada perubahan logika hitung (mis. BOM, konversi satuan, status stok, hak akses) atau perubahan layout besar, diskusikan dan kunci pilihannya dulu sebelum menulis kode.
 5. **Kirim File Utuh, Terstruktur per Batch, Tanpa Merusak Fitur Lain:** Saat menulis ulang file, pertahankan fungsi, route, dan endpoint lain yang tidak termasuk cakupan revisi agar tetap utuh; bagi pengiriman ke beberapa batch jika perubahan menyentuh banyak file besar supaya tidak terpotong.
+
+---
+
+## 4. Prompt Standar Audit Menyeluruh (Full-Stack Production & UX Audit)
+
+Gunakan protokol berikut setiap kali melakukan audit menyeluruh per gelombang batch pada DRC Stock Control (mengacu pada seluruh aturan di Bagian 1–3). Jangan menebak isi file yang belum dibaca dan jangan langsung mengubah kode sebelum daftar temuan disepakati.
+
+### Prinsip Audit
+1. **Berbasis Bukti Kode Aktual:** Setiap temuan wajib mencantumkan nama file, baris/method terkait, dan dampak nyatanya pada operasional pabrik.
+2. **Rapikan Tanpa Ubah Fungsi:** Perbaikan tampilan, responsivitas mobile, simetri, bahasa, dan tombol ikon tidak boleh mengubah fungsi, route, nama field input, kontrak Export, maupun karakter desain Navy Console yang sudah ada.
+3. **Standar Profesional Industri:** Sesuaikan bahasa layar dengan standar operasional manufaktur yang ringkas dan jelas; pangkas penjelasan bertele-tele bergaya AI dan ganti tombol teks buka/tutup dengan ikon rapi ber-tooltip.
+4. **Skala Realistis:** Fokus pada keandalan aplikasi internal pabrik (Laravel + MySQL + 1 server/VPS + HP scanner).
+
+### 9 Dimensi Pemeriksaan Wajib
+1. **APIs & Logika Bisnis (Backend):** Transaksi atomik (`DB::transaction`, `lockForUpdate` urut ID), anti stok minus, konsistensi rumus BOM/kalkulator/akumulasi/akurasi STO, aturan `SoftDeletes`, dan sinkronisasi filter layar vs `ExportController`.
+2. **Auth, RBAC (4 Role), & Keamanan:** Isolasi akses `PPIC`, `STAFF_MATERIAL`, `STAFF_FG`, `STAFF_QC` di semua route/AJAX/export/print; privasi `Qty PO`; validasi input & file upload (MIME/ukuran/ekstensi); anti XSS (`{!! !!}`), SQLi, CSRF, mass-assignment, dan IDOR.
+3. **Rate Limiting:** Kecukupan throttle pada login, register, lupa password, kirim link reset, AJAX `lookup` scanner, upload preview Excel, dan export berat.
+4. **Database, Storage, & Performa:** Deteksi query N+1, query berulang dalam 1 request, kelengkapan indeks DB, anti file yatim di `storage`, efisiensi render Alpine/DOM (anti-lag), serta ketergantungan aset eksternal (font/CDN).
+5. **Error Tracking & Logs:** Blok `try/catch` yang aman (tidak membocorkan error mentah ke user), pencatatan `Log::error` terstruktur, konfigurasi rotasi log `daily`, serta konsistensi halaman error kustom (`403`/`404`/`419`/`500`/`503`).
+6. **Frontend Desktop & Simetri Navy Console:** Kepatuhan terhadap class baku `resources/css/app.css`, simetri filter bar/tombol/badge/tabel, bebas simbol dekoratif terlarang, dan bebas scrollbar horizontal di modal.
+7. **Responsivitas Mobile / POV HP (`360px–430px`):** Periksa tampilan pada layar ponsel untuk seluruh halaman (Desktop yang diakses lewat HP, Dashboard, Modal, Auth, Portal Scanner, Kartu Item, dan seluruh halaman Scanner transaksi) — pastikan bebas *overflow* horizontal, tombol & filter tidak terpotong/bertumpuk, tabel *scroll* bersih di `.tbl-wrap`, modal muat vertikal, dan kontrol nyaman disentuh di lapangan.
+8. **Copywriting & Ergonomi Kontrol:** Identifikasi halaman/modal yang terlalu ramai teks, penjelasan panjang, istilah programmer, atau tombol teks buka/tutup (seperti `Tutup Penjelasan` / `Sembunyikan Daftar`) yang lebih profesional bila diganti ikon dengan `title`/`aria-label`. Sertakan perbandingan ringkas `Sebelum -> Sesudah`.
+9. **Kesiapan Deployment & Recovery:** Evaluasi `.env.example`, `config/*`, `session`, `filesystems`, `database`, `logging`, dan cakupan automated test (`tests/Feature/*`).
+
+### Format Output Audit Wajib
+Kelompokkan temuan ke dalam 4 prioritas:
+- **[KRITIS — Wajib Perbaiki]:** Bug logika/stok, celah keamanan/RBAC, potensi data korup, atau error fatal.
+- **[PENTING — Stabilitas & Performa]:** Query N+1, missing rate limit, potensi lag, file yatim, atau error handling kurang rapi.
+- **[UI, MOBILE POV, & COPYWRITING — Rapikan Tanpa Ubah Fungsi]:** Tampilan HP berantakan/overflow, teks bertele-tele/bergaya AI, tombol teks yang lebih pas jadi ikon, atau tata letak kurang simetris (wajib sertakan `Sebelum -> Sesudah`).
+- **[PRA-GO-LIVE CHECKLIST]:** Item konfigurasi server/`.env`/backup yang cukup diterapkan saat deployment.
+
+Akhiri setiap gelombang audit dengan ringkasan file yang telah diperiksa dan daftar usulan perubahan, lalu tunggu persetujuan sebelum menulis batch perbaikan.

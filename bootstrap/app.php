@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\EnsureStaffUsesScannerMode;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\EnsureUserIsActive;
@@ -16,6 +17,10 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Percayai reverse proxy lokal (Cloudflare Tunnel / Laragon) agar IP klien & HTTPS terbaca akurat
         $middleware->trustProxies(at: ['127.0.0.1', '::1']);
+
+        $middleware->web(append: [
+            AddSecurityHeaders::class,
+        ]);
 
         $middleware->alias([
             'active'        => EnsureUserIsActive::class,
