@@ -14,7 +14,7 @@
 
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
+    <x-local-fonts />
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
