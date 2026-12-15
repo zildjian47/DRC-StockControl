@@ -1,9 +1,7 @@
 @php
-    $navUser = Auth::user();
-    $navRole = $navUser?->role ?? '';
-    $pendingUserBadge = ($navUser && $navUser->isPpic())
-        ? \App\Models\User::where('status', \App\Models\User::STATUS_PENDING)->count()
-        : 0;
+    $navUser          = Auth::user();
+    $navRole          = $navUser?->role ?? '';
+    $pendingUserBadge = (int) ($pendingUserBadge ?? 0);
 @endphp
 
 @foreach (config('plantline_menu') as $group)

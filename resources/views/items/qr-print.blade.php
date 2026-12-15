@@ -7,10 +7,7 @@
 
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="{{ asset('vendor/qrcode/qrcode.min.js') }}"></script>
@@ -41,6 +38,11 @@
             margin: 18px auto 40px;
             padding: 0 16px;
         }
+        .preview-scroll {
+            overflow-x: auto;
+            padding-bottom: 6px;
+            -webkit-overflow-scrolling: touch;
+        }
 
         /* =========================================================
            GRID CETAK A4 PORTRAIT & TERMAL
@@ -49,6 +51,7 @@
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 8px;
             margin: 14px 0 8px;
             padding: 0 2px;
             font-size: 12px;
@@ -686,6 +689,16 @@
             box-shadow: 0 8px 24px rgba(15, 30, 51, 0.14);
         }
 
+        @media (max-width: 639px) {
+            .print-toolbar {
+                padding: 10px 12px;
+            }
+            .sheet-wrap {
+                margin: 12px auto 28px;
+                padding: 0 12px;
+            }
+        }
+
         @page {
             size: A4 portrait;
             margin: 6mm 5mm;
@@ -701,6 +714,10 @@
             .sheet-wrap {
                 max-width: none !important;
                 margin: 0 !important;
+                padding: 0 !important;
+            }
+            .preview-scroll {
+                overflow: visible !important;
                 padding: 0 !important;
             }
             .lbl-wrap {
@@ -749,44 +766,44 @@
 
     {{-- TOOLBAR NON-PRINT --}}
     <header class="print-toolbar no-print">
-        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
+        <div class="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <div class="flex items-center gap-2.5 min-w-0">
                 <a href="{{ route('items.index') }}"
-                   class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 text-white hover:bg-white/20">
+                   class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 text-white hover:bg-white/20 flex-none">
                     <x-icon name="chevron-left" />
                     <span>Master Item</span>
                 </a>
-                <div class="leading-tight">
+                <div class="leading-tight min-w-0">
                     <div class="text-sm font-bold text-white">Cetak Label QR</div>
-                    <div class="text-[11px] text-slate-300">
+                    <div class="text-[11px] text-slate-300 truncate">
                         <b class="num text-white" x-text="queue.length">{{ $labels->count() }}</b> item ·
                         <b class="num text-white" x-text="totalStickers">{{ $labels->count() }}</b> label ·
-                        Domain QR: <b class="num text-white">{{ $currentUrl }}</b>
+                        <span class="hidden sm:inline">Domain: <b class="num text-white">{{ $currentUrl }}</b></span>
                     </div>
                 </div>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
                 {{-- SWITCH MODE TEMPLATE --}}
-                <div class="inline-flex rounded bg-white/10 p-0.5 text-xs" role="group" aria-label="Mode template cetak">
+                <div class="inline-flex flex-wrap rounded bg-white/10 p-0.5 text-xs" role="group" aria-label="Mode template cetak">
                     <button type="button" @click="template = 'rack'"
                             class="px-2.5 py-1 rounded font-semibold transition"
                             :class="template === 'rack' ? 'bg-white text-slate-900' : 'text-slate-200 hover:text-white'">
-                        Label Rak (10×5 cm)
+                        Label Rak (10×5)
                     </button>
                     <button type="button" @click="template = 'label'"
                             class="px-2.5 py-1 rounded font-semibold transition"
                             :class="template === 'label' ? 'bg-white text-slate-900' : 'text-slate-200 hover:text-white'">
-                        Label Barang per Tipe
+                        Label Barang
                     </button>
                 </div>
 
                 {{-- SWITCH UKURAN / KOLOM --}}
-                <div class="inline-flex rounded bg-white/10 p-0.5 text-xs" role="group" aria-label="Ukuran cetak">
+                <div class="inline-flex flex-wrap rounded bg-white/10 p-0.5 text-xs" role="group" aria-label="Ukuran cetak">
                     <button type="button" @click="layout = 'a4_2'"
                             class="px-2.5 py-1 rounded font-semibold transition"
                             :class="layout === 'a4_2' ? 'bg-white text-slate-900' : 'text-slate-200 hover:text-white'">
-                        Ukuran Asli (2 Kolom)
+                        2 Kolom
                     </button>
                     <button type="button" @click="layout = 'a4_3'"
                             class="px-2.5 py-1 rounded font-semibold transition"
@@ -809,12 +826,8 @@
                         @click="window.print()"
                         :disabled="totalStickers === 0"
                         class="btn btn-primary btn-sm">
-                    <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M6 9V2h12v7"/>
-                        <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-                        <rect x="6" y="14" width="12" height="8"/>
-                    </svg>
-                    <span>Cetak / PDF (<span class="num" x-text="totalStickers">{{ $labels->count() }}</span>)</span>
+                    <x-icon name="printer" />
+                    <span>Cetak (<span class="num" x-text="totalStickers">{{ $labels->count() }}</span>)</span>
                 </button>
             </div>
         </div>
@@ -822,41 +835,43 @@
 
     <div class="sheet-wrap">
         @if($isLocalUrl)
-            <div class="alert alert-warn text-xs leading-relaxed mb-4 no-print">
+            <div class="alert alert-warn text-xs mb-4 no-print">
                 <x-icon name="alert" />
                 <div>
-                    Anda sedang mencetak dari alamat lokal / tunnel sementara (<b class="num">{{ $currentUrl }}</b>).
-                    Label QR ini <b>tetap kebal ganti domain</b> saat dipindai lewat menu <b>Cek Info Stok</b> maupun seluruh modul scanner di dalam aplikasi,
-                    namun untuk scan langsung lewat kamera bawaan HP, cetak ulang setelah domain permanen pabrik aktif.
+                    Alamat cetak saat ini <b class="num">{{ $currentUrl }}</b>. QR tetap terbaca lewat scanner aplikasi; cetak ulang setelah domain permanen aktif untuk scan kamera bawaan HP.
                 </div>
             </div>
         @endif
 
         <div x-show="libError" x-cloak class="alert alert-crit text-xs mb-4 no-print">
             <x-icon name="alert" />
-            <span>Pustaka lokal <code>public/vendor/qrcode/qrcode.min.js</code> belum ditemukan. Unduh file tersebut terlebih dahulu lalu muat ulang halaman ini.</span>
+            <span>Pustaka lokal <code>public/vendor/qrcode/qrcode.min.js</code> tidak ditemukan.</span>
         </div>
 
         {{-- PANEL ATUR ITEM, MUAT PER TIPE, & JUMLAH LABEL (OTOMATIS TERSEMBUNYI SAAT PRINT) --}}
         <section class="panel mb-5 no-print">
             <div class="panel-head" style="position: static;">
                 <div class="panel-title">
-                    <span>Atur Item &amp; Jumlah Label</span>
+                    <span>Daftar Cetak</span>
                     <span class="count-chip"><span x-text="queue.length"></span><span>ITEM</span></span>
-                    <span class="count-chip count-chip-sub"><span x-text="totalStickers"></span><span>TOTAL LABEL</span></span>
+                    <span class="count-chip count-chip-sub"><span x-text="totalStickers"></span><span>LABEL</span></span>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
                     <div class="inline-flex items-center gap-1.5 text-xs">
-                        <label for="bulk_qr_qty" class="font-semibold text-slate-600">Set Semua Qty:</label>
+                        <label for="bulk_qr_qty" class="font-semibold text-slate-600">Qty Semua:</label>
                         <input id="bulk_qr_qty" type="number" min="1" max="100" x-model.number="bulkQty"
                                class="num h-8 w-16 text-center text-xs font-semibold px-1.5">
                         <button type="button" @click="applyBulkQty()" :disabled="queue.length === 0" class="btn btn-sm">
                             Terapkan
                         </button>
                     </div>
-                    <button type="button" @click="panelOpen = !panelOpen" class="btn btn-sm">
-                        <span x-text="panelOpen ? 'Sembunyikan Daftar' : 'Tampilkan Daftar'"></span>
+                    <button type="button" @click="panelOpen = !panelOpen"
+                            class="act-btn"
+                            :title="panelOpen ? 'Sembunyikan daftar cetak' : 'Tampilkan daftar cetak'"
+                            :aria-label="panelOpen ? 'Sembunyikan daftar cetak' : 'Tampilkan daftar cetak'">
+                        <x-icon x-show="panelOpen" name="chevron-up" />
+                        <x-icon x-show="!panelOpen" x-cloak name="chevron-down" />
                     </button>
                 </div>
             </div>
@@ -864,7 +879,7 @@
             <div x-show="panelOpen" class="panel-body space-y-3.5">
                 {{-- BAR MUAT CEPAT BERDASARKAN TIPE ITEM --}}
                 <div class="flex flex-wrap items-center gap-1.5 pb-3 border-b border-slate-100 text-xs">
-                    <span class="font-semibold text-slate-600 mr-1">Muat Cepat per Tipe:</span>
+                    <span class="font-semibold text-slate-600 mr-1">Muat Cepat:</span>
                     <button type="button" class="btn btn-sm" @click="loadByType('ALL')">
                         <span>Semua</span>
                         <span class="count-chip" x-text="catalog.length"></span>
@@ -879,15 +894,17 @@
                     </template>
                     <button type="button" class="btn btn-sm btn-danger ml-auto"
                             x-show="queue.length > 0" x-cloak
-                            @click="queue = []">
-                        Kosongkan
+                            @click="clearQueue()"
+                            title="Kosongkan daftar cetak">
+                        <x-icon name="trash" />
+                        <span>Kosongkan</span>
                     </button>
                 </div>
 
                 {{-- BAR TAMBAH ITEM AKTIF LAIN (SEARCHABLE COMBOBOX) --}}
                 <div class="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_96px_auto] gap-2.5 items-end">
                     <div class="relative" @click.outside="dropdownOpen = false">
-                        <label class="lbl" for="qr_add_search">Tambah Item Aktif Lain ke Antrean Cetak</label>
+                        <label class="lbl" for="qr_add_search">Tambah Item</label>
                         <input id="qr_add_search"
                                type="text"
                                x-model="searchAdd"
@@ -897,7 +914,7 @@
                                @keydown.up.prevent="moveActive(-1)"
                                @keydown.enter.prevent="pickActiveOrSelected()"
                                @keydown.escape="dropdownOpen = false"
-                               placeholder="Ketik Part No, Part Name, Tipe, atau Perusahaan..."
+                               placeholder="Cari Part No, Part Name, Tipe, atau Perusahaan..."
                                autocomplete="off"
                                class="w-full h-9 text-xs px-2.5">
 
@@ -926,7 +943,7 @@
                     </div>
 
                     <div>
-                        <label class="lbl" for="qr_add_qty">Qty Label</label>
+                        <label class="lbl" for="qr_add_qty">Qty</label>
                         <input id="qr_add_qty" type="number" min="1" max="100" x-model.number="addQty"
                                class="num w-full h-9 text-center text-xs font-semibold">
                     </div>
@@ -936,7 +953,7 @@
                             :disabled="!selectedAddItem"
                             class="btn btn-primary h-9">
                         <x-icon name="plus" />
-                        <span>Tambah ke Cetak</span>
+                        <span>Tambah</span>
                     </button>
                 </div>
 
@@ -968,7 +985,7 @@
                                            aria-label="Jumlah label"
                                            class="num h-7 w-14 text-center text-xs font-bold px-1">
                                     <button type="button" @click="stepQty(item, 1)" class="btn btn-sm px-2" aria-label="Tambah qty">+</button>
-                                    <button type="button" @click="removeItem(item.id)" class="act-btn danger ml-1" title="Hapus dari daftar cetak">
+                                    <button type="button" @click="removeItem(item.id)" class="act-btn danger ml-1" title="Hapus dari daftar cetak" aria-label="Hapus dari daftar cetak">
                                         <x-icon name="trash" />
                                     </button>
                                 </div>
@@ -976,13 +993,13 @@
                         </template>
 
                         <div x-show="queue.length === 0" class="p-4 text-center text-xs text-slate-500">
-                            Daftar cetak kosong. Klik tombol <b>Muat Cepat per Tipe</b> atau cari item di atas.
+                            Daftar cetak kosong. Pilih tipe di Muat Cepat atau cari item di atas.
                         </div>
                     </div>
                 </div>
 
                 <p class="hint" style="margin: 0">
-                    Tips Cetak Presisi: Pada jendela print browser pilih kertas <b>A4 · Portrait</b>, <b>Scale: 100%</b>, dan aktifkan <b>Background graphics</b> agar warna biru Label Rak tercetak persis. Product Label (10×6 cm) dan Label Material (10×8 cm) otomatis dipisah halaman saat dicetak bersamaan.
+                    Setelan cetak: <b>A4 Portrait · Scale 100% · Background graphics aktif</b>. Ukuran 10×6 cm dan 10×8 cm dipisah halaman otomatis.
                 </p>
             </div>
         </section>
@@ -991,86 +1008,88 @@
              MODE 1: PRATINJAU & CETAK LABEL RAK (10×5 CM)
              ===================================================================== --}}
         <template x-if="template === 'rack' && expandedCards.length > 0">
-            <div class="qr-grid" :class="'layout-' + layout">
-                <template x-for="card in expandedCards" :key="'rk-' + card._key">
-                    <div class="lbl-wrap">
-                        <article class="rack-card">
-                            <div class="rack-top">
-                                <div class="rack-left">
-                                    <div class="rack-banner">
-                                        <span class="rack-logo">DRC</span>
-                                        <span class="rack-title" x-text="card.rack_title"></span>
-                                    </div>
-                                    <div class="rack-party">
-                                        <span class="rack-party-k" x-text="card.party_label"></span>
-                                        <span class="rack-party-v" x-text="card.company_name"></span>
-                                    </div>
-                                    <div class="rack-info">
-                                        <div>
-                                            <div class="rack-lbl">PART NAME</div>
-                                            <div class="rack-partname" x-text="card.part_name"></div>
+            <div class="preview-scroll">
+                <div class="qr-grid" :class="'layout-' + layout">
+                    <template x-for="card in expandedCards" :key="'rk-' + card._key">
+                        <div class="lbl-wrap">
+                            <article class="rack-card">
+                                <div class="rack-top">
+                                    <div class="rack-left">
+                                        <div class="rack-banner">
+                                            <span class="rack-logo">DRC</span>
+                                            <span class="rack-title" x-text="card.rack_title"></span>
                                         </div>
+                                        <div class="rack-party">
+                                            <span class="rack-party-k" x-text="card.party_label"></span>
+                                            <span class="rack-party-v" x-text="card.company_name"></span>
+                                        </div>
+                                        <div class="rack-info">
+                                            <div>
+                                                <div class="rack-lbl">PART NAME</div>
+                                                <div class="rack-partname" x-text="card.part_name"></div>
+                                            </div>
 
-                                        <div class="rack-mid">
-                                            <div class="rack-mid-left">
-                                                <div>
-                                                    <div class="rack-lbl">PART NO</div>
-                                                    <div class="rack-partno num" x-text="card.part_no"></div>
+                                            <div class="rack-mid">
+                                                <div class="rack-mid-left">
+                                                    <div>
+                                                        <div class="rack-lbl">PART NO</div>
+                                                        <div class="rack-partno num" x-text="card.part_no"></div>
+                                                    </div>
+
+                                                    <div class="rack-qty-row">
+                                                        <div class="rack-qty-box">
+                                                            <span class="rack-qty-k">QTY / BOX</span>
+                                                            <span class="rack-qty-v" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></span>
+                                                            <span class="rack-qty-u" x-text="card.uom"></span>
+                                                        </div>
+                                                        <div class="rack-bom">
+                                                            <div>
+                                                                <div class="rack-lbl">PROSES</div>
+                                                                <div class="rack-bom-v" x-text="card.processes_text"></div>
+                                                            </div>
+                                                            <div>
+                                                                <div class="rack-lbl" x-text="card.materials_text !== '-' ? 'MATERIAL' : (card.target_display !== '-' ? 'DIPAKAI DI' : 'MATERIAL')"></div>
+                                                                <div class="rack-bom-v" x-text="card.materials_text !== '-' ? card.materials_text : card.target_display"></div>
+                                                            </div>
+                                                        </div>
+                                                    </div>
                                                 </div>
 
-                                                <div class="rack-qty-row">
-                                                    <div class="rack-qty-box">
-                                                        <span class="rack-qty-k">QTY / BOX</span>
-                                                        <span class="rack-qty-v" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></span>
-                                                        <span class="rack-qty-u" x-text="card.uom"></span>
-                                                    </div>
-                                                    <div class="rack-bom">
-                                                        <div>
-                                                            <div class="rack-lbl">PROSES</div>
-                                                            <div class="rack-bom-v" x-text="card.processes_text"></div>
-                                                        </div>
-                                                        <div>
-                                                            <div class="rack-lbl" x-text="card.materials_text !== '-' ? 'MATERIAL' : (card.target_display !== '-' ? 'DIPAKAI DI' : 'MATERIAL')"></div>
-                                                            <div class="rack-bom-v" x-text="card.materials_text !== '-' ? card.materials_text : card.target_display"></div>
-                                                        </div>
+                                                <div class="rack-visual">
+                                                    <div class="rack-lbl">VISUAL PART</div>
+                                                    <div class="rack-visual-box">
+                                                        <img x-show="card.image_url" :src="card.image_url" :alt="card.part_name" decoding="async">
                                                     </div>
                                                 </div>
                                             </div>
-
-                                            <div class="rack-visual">
-                                                <div class="rack-lbl">VISUAL PART</div>
-                                                <div class="rack-visual-box">
-                                                    <img x-show="card.image_url" :src="card.image_url" :alt="card.part_name" decoding="async">
-                                                </div>
-                                            </div>
                                         </div>
+                                    </div>
+
+                                    <div class="rack-qr-col">
+                                        <div class="rack-qr-lbl">SCAN HERE</div>
+                                        <img class="rack-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
                                     </div>
                                 </div>
 
-                                <div class="rack-qr-col">
-                                    <div class="rack-qr-lbl">SCAN HERE</div>
-                                    <img class="rack-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
-                                </div>
-                            </div>
-
-                            <div class="rack-mon-head" x-text="'MONITORING STOK ' + card.type"></div>
-                            <table class="rack-mon-tbl">
-                                <thead>
-                                    <tr>
-                                        <th x-text="'STD MIN (' + card.uom + ')'"></th>
-                                        <th x-text="'STD MAKS (' + card.uom + ')'"></th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr>
-                                        <td></td>
-                                        <td></td>
-                                    </tr>
-                                </tbody>
-                            </table>
-                        </article>
-                    </div>
-                </template>
+                                <div class="rack-mon-head" x-text="'MONITORING STOK ' + card.type"></div>
+                                <table class="rack-mon-tbl">
+                                    <thead>
+                                        <tr>
+                                            <th x-text="'STD MIN (' + card.uom + ')'"></th>
+                                            <th x-text="'STD MAKS (' + card.uom + ')'"></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <tr>
+                                            <td></td>
+                                            <td></td>
+                                        </tr>
+                                    </tbody>
+                                </table>
+                            </article>
+                        </div>
+                    </template>
+                </div>
             </div>
         </template>
 
@@ -1082,73 +1101,75 @@
                 {{-- GRUP 2A: PRODUCT LABEL (98mm x 60mm) --}}
                 <div class="qr-group-block" x-show="productCards.length > 0">
                     <div class="qr-group-head no-print">
-                        <span>Product Label · 10×6 cm (FG, FG/Komponen, Komponen Internal, Transit)</span>
+                        <span>Product Label · 10×6 cm</span>
                         <span class="count-chip"><span x-text="productCards.length"></span><span>LABEL</span></span>
                     </div>
-                    <div class="qr-grid" :class="'layout-' + layout">
-                        <template x-for="card in productCards" :key="'pr-' + card._key">
-                            <div class="lbl-wrap">
-                                <article class="prod-card">
-                                    <table class="prod-tbl">
-                                        <colgroup>
-                                            <col style="width: 16mm;">
-                                            <col style="width: 25mm;">
-                                            <col style="width: 16mm;">
-                                            <col style="width: 16mm;">
-                                            <col style="width: 25mm;">
-                                        </colgroup>
-                                        <tbody>
-                                            <tr style="height: 24%;">
-                                                <td class="prod-brand">DRC</td>
-                                                <td class="prod-title" colspan="3">PRODUCT LABEL</td>
-                                                <td class="prod-chk-cell">
-                                                    <div class="prod-chk-title">CEK SCAN QR</div>
-                                                    <div class="prod-chk-grid" :class="card.scan_checks.length > 2 ? 'cols-2' : 'cols-1'">
-                                                        <template x-for="ck in card.scan_checks" :key="'pc-' + card._key + '-' + ck">
-                                                            <div class="prod-chk-row">
-                                                                <span x-text="ck"></span>
-                                                                <span class="prod-chk-box"></span>
-                                                            </div>
-                                                        </template>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 9%;">
-                                                <td class="prod-col-h" x-text="card.party_short"></td>
-                                                <td class="prod-col-h">PART NO</td>
-                                                <td class="prod-col-h" colspan="2">PART NAME</td>
-                                                <td class="prod-col-h">QTY/KBN</td>
-                                            </tr>
-                                            <tr style="height: 24%;">
-                                                <td class="prod-val-cust" x-text="card.company_short || card.company_code"></td>
-                                                <td class="prod-val-partno num" x-text="card.part_no"></td>
-                                                <td class="prod-val-partname" colspan="2" x-text="card.part_name"></td>
-                                                <td>
-                                                    <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
-                                                    <div class="prod-val-uom" x-text="card.uom"></div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 10%;">
-                                                <td class="prod-col-h">NO LOT</td>
-                                                <td class="prod-col-h">QR CODE</td>
-                                                <td class="prod-col-h" x-text="card.date_col_1"></td>
-                                                <td class="prod-col-h" x-text="card.date_col_2"></td>
-                                                <td class="prod-col-h">STATUS QC</td>
-                                            </tr>
-                                            <tr style="height: 33%;">
-                                                <td></td>
-                                                <td style="text-align: center; padding: 0.6mm;">
-                                                    <img class="prod-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
-                                                </td>
-                                                <td></td>
-                                                <td></td>
-                                                <td></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </article>
-                            </div>
-                        </template>
+                    <div class="preview-scroll">
+                        <div class="qr-grid" :class="'layout-' + layout">
+                            <template x-for="card in productCards" :key="'pr-' + card._key">
+                                <div class="lbl-wrap">
+                                    <article class="prod-card">
+                                        <table class="prod-tbl">
+                                            <colgroup>
+                                                <col style="width: 16mm;">
+                                                <col style="width: 25mm;">
+                                                <col style="width: 16mm;">
+                                                <col style="width: 16mm;">
+                                                <col style="width: 25mm;">
+                                            </colgroup>
+                                            <tbody>
+                                                <tr style="height: 24%;">
+                                                    <td class="prod-brand">DRC</td>
+                                                    <td class="prod-title" colspan="3">PRODUCT LABEL</td>
+                                                    <td class="prod-chk-cell">
+                                                        <div class="prod-chk-title">CEK SCAN QR</div>
+                                                        <div class="prod-chk-grid" :class="card.scan_checks.length > 2 ? 'cols-2' : 'cols-1'">
+                                                            <template x-for="ck in card.scan_checks" :key="'pc-' + card._key + '-' + ck">
+                                                                <div class="prod-chk-row">
+                                                                    <span x-text="ck"></span>
+                                                                    <span class="prod-chk-box"></span>
+                                                                </div>
+                                                            </template>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 9%;">
+                                                    <td class="prod-col-h" x-text="card.party_short"></td>
+                                                    <td class="prod-col-h">PART NO</td>
+                                                    <td class="prod-col-h" colspan="2">PART NAME</td>
+                                                    <td class="prod-col-h">QTY/KBN</td>
+                                                </tr>
+                                                <tr style="height: 24%;">
+                                                    <td class="prod-val-cust" x-text="card.company_short || card.company_code"></td>
+                                                    <td class="prod-val-partno num" x-text="card.part_no"></td>
+                                                    <td class="prod-val-partname" colspan="2" x-text="card.part_name"></td>
+                                                    <td>
+                                                        <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
+                                                        <div class="prod-val-uom" x-text="card.uom"></div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 10%;">
+                                                    <td class="prod-col-h">NO LOT</td>
+                                                    <td class="prod-col-h">QR CODE</td>
+                                                    <td class="prod-col-h" x-text="card.date_col_1"></td>
+                                                    <td class="prod-col-h" x-text="card.date_col_2"></td>
+                                                    <td class="prod-col-h">STATUS QC</td>
+                                                </tr>
+                                                <tr style="height: 33%;">
+                                                    <td></td>
+                                                    <td style="text-align: center; padding: 0.6mm;">
+                                                        <img class="prod-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
+                                                    </td>
+                                                    <td></td>
+                                                    <td></td>
+                                                    <td></td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </article>
+                                </div>
+                            </template>
+                        </div>
                     </div>
                 </div>
 
@@ -1157,91 +1178,93 @@
                      x-show="materialCards.length > 0"
                      :class="productCards.length > 0 ? 'print-break-before' : ''">
                     <div class="qr-group-head no-print">
-                        <span>Label Material QC Pass · 10×8 cm (RM &amp; Komponen Supplier)</span>
+                        <span>Label Material QC Pass · 10×8 cm</span>
                         <span class="count-chip"><span x-text="materialCards.length"></span><span>LABEL</span></span>
                     </div>
-                    <div class="qr-grid" :class="'layout-' + layout">
-                        <template x-for="card in materialCards" :key="'mt-' + card._key">
-                            <div class="lbl-wrap">
-                                <article class="mat-card">
-                                    <table class="mat-tbl">
-                                        <colgroup>
-                                            <col style="width: 26mm;">
-                                            <col style="width: 42mm;">
-                                            <col style="width: 30mm;">
-                                        </colgroup>
-                                        <tbody>
-                                            <tr style="height: 9.5%;">
-                                                <td class="mat-brand">DRC</td>
-                                                <td class="mat-co">PT. DIAN RAYA CIPTA</td>
-                                                <td class="mat-qc" rowspan="2">QC PASS</td>
-                                            </tr>
-                                            <tr style="height: 7.5%;">
-                                                <td class="mat-k">TGL DITERIMA</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr style="height: 8%;">
-                                                <td class="mat-k">DARI PERUSAHAAN</td>
-                                                <td class="mat-v" colspan="2">
-                                                    <div class="mat-clamp-1" x-text="card.company_code + ' — ' + card.company_name"></div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 11.5%;">
-                                                <td class="mat-k">TUJUAN PART</td>
-                                                <td class="mat-v" colspan="2">
-                                                    <div class="mat-clamp-2">
-                                                        <span x-text="card.target_display"></span>
-                                                        <span class="mat-shared-tag" x-show="card.is_shared">SHARED</span>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 9%;">
-                                                <td class="mat-k">MATERIAL</td>
-                                                <td class="mat-v" colspan="2">
-                                                    <div class="mat-clamp-2" x-text="card.material_self_display"></div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 7.5%;">
-                                                <td class="mat-k">LOKASI AREA</td>
-                                                <td colspan="2"></td>
-                                            </tr>
-                                            <tr style="height: 8%;">
-                                                <td class="mat-k">CEK SCAN QR</td>
-                                                <td colspan="2">
-                                                    <div class="mat-checks">
-                                                        <template x-for="ck in card.scan_checks" :key="'mc-' + card._key + '-' + ck">
-                                                            <span class="mat-chk-item">
-                                                                <span class="chk-box"></span>
-                                                                <span x-text="ck"></span>
-                                                            </span>
-                                                        </template>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 11%;">
-                                                <td class="mat-k">JUMLAH</td>
-                                                <td class="mat-uom" x-text="card.uom"></td>
-                                                <td class="mat-qr-cell" rowspan="4">
-                                                    <img class="mat-qr-img" :src="qrDataUri(card.qr_url)" :alt="'QR ' + card.part_name">
-                                                </td>
-                                            </tr>
-                                            <tr style="height: 9.3%;">
-                                                <td class="mat-k">PENERIMA 1</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr style="height: 9.3%;">
-                                                <td class="mat-k">PENERIMA 2</td>
-                                                <td></td>
-                                            </tr>
-                                            <tr style="height: 9.4%;">
-                                                <td class="mat-k">SISA MATERIAL</td>
-                                                <td class="mat-uom" x-text="card.uom"></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </article>
-                            </div>
-                        </template>
+                    <div class="preview-scroll">
+                        <div class="qr-grid" :class="'layout-' + layout">
+                            <template x-for="card in materialCards" :key="'mt-' + card._key">
+                                <div class="lbl-wrap">
+                                    <article class="mat-card">
+                                        <table class="mat-tbl">
+                                            <colgroup>
+                                                <col style="width: 26mm;">
+                                                <col style="width: 42mm;">
+                                                <col style="width: 30mm;">
+                                            </colgroup>
+                                            <tbody>
+                                                <tr style="height: 9.5%;">
+                                                    <td class="mat-brand">DRC</td>
+                                                    <td class="mat-co">PT. DIAN RAYA CIPTA</td>
+                                                    <td class="mat-qc" rowspan="2">QC PASS</td>
+                                                </tr>
+                                                <tr style="height: 7.5%;">
+                                                    <td class="mat-k">TGL DITERIMA</td>
+                                                    <td></td>
+                                                </tr>
+                                                <tr style="height: 8%;">
+                                                    <td class="mat-k">DARI PERUSAHAAN</td>
+                                                    <td class="mat-v" colspan="2">
+                                                        <div class="mat-clamp-1" x-text="card.company_code + ' — ' + card.company_name"></div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 11.5%;">
+                                                    <td class="mat-k">TUJUAN PART</td>
+                                                    <td class="mat-v" colspan="2">
+                                                        <div class="mat-clamp-2">
+                                                            <span x-text="card.target_display"></span>
+                                                            <span class="mat-shared-tag" x-show="card.is_shared">SHARED</span>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 9%;">
+                                                    <td class="mat-k">MATERIAL</td>
+                                                    <td class="mat-v" colspan="2">
+                                                        <div class="mat-clamp-2" x-text="card.material_self_display"></div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 7.5%;">
+                                                    <td class="mat-k">LOKASI AREA</td>
+                                                    <td colspan="2"></td>
+                                                </tr>
+                                                <tr style="height: 8%;">
+                                                    <td class="mat-k">CEK SCAN QR</td>
+                                                    <td colspan="2">
+                                                        <div class="mat-checks">
+                                                            <template x-for="ck in card.scan_checks" :key="'mc-' + card._key + '-' + ck">
+                                                                <span class="mat-chk-item">
+                                                                    <span class="chk-box"></span>
+                                                                    <span x-text="ck"></span>
+                                                                </span>
+                                                            </template>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 11%;">
+                                                    <td class="mat-k">JUMLAH</td>
+                                                    <td class="mat-uom" x-text="card.uom"></td>
+                                                    <td class="mat-qr-cell" rowspan="4">
+                                                        <img class="mat-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
+                                                    </td>
+                                                </tr>
+                                                <tr style="height: 9.3%;">
+                                                    <td class="mat-k">PENERIMA 1</td>
+                                                    <td></td>
+                                                </tr>
+                                                <tr style="height: 9.3%;">
+                                                    <td class="mat-k">PENERIMA 2</td>
+                                                    <td></td>
+                                                </tr>
+                                                <tr style="height: 9.4%;">
+                                                    <td class="mat-k">SISA MATERIAL</td>
+                                                    <td class="mat-uom" x-text="card.uom"></td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </article>
+                                </div>
+                            </template>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -1301,11 +1324,16 @@
                 dropdownOpen: false,
                 activeIdx: 0,
                 qrUriCache: {},
+                totalStickers: 0,
+                expandedCards: [],
+                productCards: [],
+                materialCards: [],
 
                 init() {
                     if (typeof window.qrcode !== 'function') {
                         this.libError = true;
                     }
+                    this.rebuildCards();
                 },
                 tyClass(t) {
                     return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : (t || 'FG'));
@@ -1315,16 +1343,55 @@
                     if (isNaN(n) || n < 1) return 1;
                     return Math.min(100, n);
                 },
+                rebuildCards() {
+                    const all = [];
+                    const prods = [];
+                    const mats = [];
+                    let total = 0;
+
+                    for (let q = 0; q < this.queue.length; q++) {
+                        const it = this.queue[q];
+                        const count = this.clampQty(it.qty);
+                        const uri = this.qrDataUri(it.qr_url);
+                        total += count;
+
+                        for (let i = 0; i < count; i++) {
+                            const card = {
+                                ...it,
+                                _key: `${it.id}-${i}`,
+                                _qrUri: uri
+                            };
+                            all.push(card);
+                            if (it.label_kind === 'material') {
+                                mats.push(card);
+                            } else {
+                                prods.push(card);
+                            }
+                        }
+                    }
+
+                    this.totalStickers = total;
+                    this.expandedCards = all;
+                    this.productCards = prods;
+                    this.materialCards = mats;
+                },
                 normalizeQty(item) {
                     item.qty = this.clampQty(item.qty);
+                    this.rebuildCards();
                 },
                 stepQty(item, delta) {
                     item.qty = this.clampQty((parseInt(item.qty, 10) || 1) + delta);
+                    this.rebuildCards();
                 },
                 applyBulkQty() {
                     const q = this.clampQty(this.bulkQty);
                     this.bulkQty = q;
                     this.queue.forEach(it => { it.qty = q; });
+                    this.rebuildCards();
+                },
+                clearQueue() {
+                    this.queue = [];
+                    this.rebuildCards();
                 },
                 countCatalogByType(tp) {
                     return this.catalog.filter(it => it.type === tp).length;
@@ -1334,6 +1401,7 @@
                         ? this.catalog
                         : this.catalog.filter(it => it.type === tp);
                     this.queue = matched.map(it => ({ ...it, qty: 1 }));
+                    this.rebuildCards();
                 },
                 isInQueue(id) {
                     return this.queue.some(x => Number(x.id) === Number(id));
@@ -1382,31 +1450,11 @@
                     this.searchAdd = '';
                     this.addQty = 1;
                     this.dropdownOpen = false;
+                    this.rebuildCards();
                 },
                 removeItem(id) {
                     this.queue = this.queue.filter(x => Number(x.id) !== Number(id));
-                },
-                get totalStickers() {
-                    return this.queue.reduce((sum, it) => sum + this.clampQty(it.qty), 0);
-                },
-                get expandedCards() {
-                    const out = [];
-                    this.queue.forEach(it => {
-                        const count = this.clampQty(it.qty);
-                        for (let i = 0; i < count; i++) {
-                            out.push({
-                                ...it,
-                                _key: `${it.id}-${i}`
-                            });
-                        }
-                    });
-                    return out;
-                },
-                get productCards() {
-                    return this.expandedCards.filter(c => c.label_kind === 'product');
-                },
-                get materialCards() {
-                    return this.expandedCards.filter(c => c.label_kind === 'material');
+                    this.rebuildCards();
                 },
                 qrDataUri(text) {
                     const key = String(text || '');

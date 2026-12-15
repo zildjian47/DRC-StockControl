@@ -3,7 +3,7 @@
     $scanUser          = Auth::user();
     $isPpicUser        = $scanUser && $scanUser->isPpic();
     $resolvedBackUrl   = $isPpicUser ? ($backUrl ?: route('dashboard')) : route('scanner.portal');
-    $resolvedBackLabel = $isPpicUser ? 'Kembali ke Desktop' : 'Portal Scanner';
+    $resolvedBackLabel = $isPpicUser ? 'Desktop' : 'Portal Scanner';
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -15,10 +15,7 @@
 
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <script src="{{ asset('vendor/html5-qrcode/html5-qrcode.min.js') }}" type="text/javascript"></script>
@@ -39,13 +36,13 @@
             justify-content: space-between;
             gap: 8px;
             height: 52px;
-            padding: 0 14px;
+            padding: 0 12px;
             background: var(--side);
             color: #fff;
             border-bottom: 2px solid var(--accent);
         }
         .scanner-header .ttl {
-            font: 600 14.5px var(--font-head);
+            font: 600 14px var(--font-head);
             letter-spacing: -0.01em;
             min-width: 0;
             overflow: hidden;
@@ -56,7 +53,7 @@
         .scanner-header a {
             display: inline-flex;
             align-items: center;
-            gap: 5px;
+            gap: 4px;
             flex-shrink: 0;
             white-space: nowrap;
             font-size: 12.5px;
@@ -356,7 +353,6 @@
                     this.setPermitted();
                     return true;
                 } catch (err) {
-                    // Bersihkan instance & reset flag izin agar tidak spam toast saat izin kamera dicabut
                     try {
                         qr.clear();
                     } catch (e) {}
@@ -371,7 +367,6 @@
             }
         };
 
-        // Matikan kamera otomatis saat pengguna meninggalkan atau menutup halaman scanner
         window.addEventListener('pagehide', () => {
             if (window.DRCScanner) window.DRCScanner.stop();
         });
@@ -405,7 +400,7 @@
         </div>
     </div>
 
-    <main class="max-w-lg mx-auto p-3.5 space-y-3.5">
+    <main class="max-w-lg mx-auto p-3 sm:p-3.5 space-y-3.5">
         {{ $slot }}
     </main>
 
@@ -592,16 +587,24 @@
                     item.appendChild(lblSpan);
 
                     if (isSelected) {
-                        const chk = document.createElement('span');
-                        chk.className = 'text-accent font-bold text-xs';
-                        chk.textContent = '✓';
-                        item.appendChild(chk);
+                        const ns = 'http://www.w3.org/2000/svg';
+                        const svg = document.createElementNS(ns, 'svg');
+                        svg.setAttribute('viewBox', '0 0 24 24');
+                        svg.setAttribute('fill', 'none');
+                        svg.setAttribute('stroke', 'currentColor');
+                        svg.setAttribute('stroke-width', '2');
+                        svg.setAttribute('stroke-linecap', 'round');
+                        svg.setAttribute('stroke-linejoin', 'round');
+                        svg.setAttribute('class', 'ic w-3.5 h-3.5 text-accent flex-none');
+                        const path = document.createElementNS(ns, 'path');
+                        path.setAttribute('d', 'M4 12l5 5L20 6');
+                        svg.appendChild(path);
+                        item.appendChild(svg);
                     }
 
                     item.addEventListener('mouseenter', () => {
                         highlightIndex = idx;
                     });
-                    // Gunakan click (bukan mousedown) agar scroll jari di HP tidak salah memilih opsi
                     item.addEventListener('click', (e) => {
                         e.preventDefault();
                         selectOption(opt);
@@ -632,14 +635,16 @@
                 popover.style.display = 'flex';
                 updatePosition();
 
-                setTimeout(() => {
-                    if (activeSelect) {
-                        searchInput.focus({ preventScroll: true });
-                    }
-                }, 10);
+                const isDesktopPointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+                if (isDesktopPointer || allOpts.length > 8) {
+                    setTimeout(() => {
+                        if (activeSelect) {
+                            searchInput.focus({ preventScroll: true });
+                        }
+                    }, 10);
+                }
             }
 
-            // Blokir picker bawaan desktop/HP pada mousedown & click, lalu buka popover hanya saat click
             document.addEventListener('mousedown', (e) => {
                 const sel = e.target.closest('select');
                 if (isEnhancedSelect(sel)) {

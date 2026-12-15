@@ -7,10 +7,13 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Cache;
 
 class User extends Authenticatable
 {
     use HasFactory, Notifiable;
+
+    public const PENDING_COUNT_CACHE_KEY = 'drc_pending_user_count';
 
     public const ROLE_PPIC           = 'PPIC';
     public const ROLE_STAFF_MATERIAL = 'STAFF_MATERIAL';
@@ -57,6 +60,17 @@ class User extends Authenticatable
         'password',
         'remember_token',
     ];
+
+    protected static function booted(): void
+    {
+        static::saved(function () {
+            Cache::forget(self::PENDING_COUNT_CACHE_KEY);
+        });
+
+        static::deleted(function () {
+            Cache::forget(self::PENDING_COUNT_CACHE_KEY);
+        });
+    }
 
     protected function casts(): array
     {

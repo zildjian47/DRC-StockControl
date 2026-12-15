@@ -8,9 +8,7 @@
     <title>DRC Stock Control · PT. Dian Raya Cipta</title>
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 <body>
@@ -27,9 +25,9 @@
             </div>
             <p class="text-xs font-medium" style="color:var(--side-mut)">PT. Dian Raya Cipta</p>
         </section>
-        <section class="flex items-center justify-center p-8" style="background:var(--surface)">
+        <section class="flex items-center justify-center p-5 sm:p-8" style="background:var(--surface)">
             <div class="w-full max-w-[400px]">
-                <div class="lg:hidden flex items-center gap-2.5 mb-8">
+                <div class="lg:hidden flex items-center gap-2.5 mb-6">
                     <span class="sb-mark">D</span>
                     <span class="sb-name" style="color:var(--ink)">DRC Stock Control</span>
                 </div>
@@ -38,8 +36,8 @@
         </section>
     </div>
 @else
-    <div class="min-h-screen flex flex-col items-center justify-center p-6">
-        <div class="flex items-center gap-2.5 mb-6">
+    <div class="min-h-screen flex flex-col items-center justify-center p-4 sm:p-6">
+        <div class="flex items-center gap-2.5 mb-5">
             <span class="sb-mark">D</span>
             <span class="sb-name" style="color:var(--ink)">DRC Stock Control</span>
         </div>

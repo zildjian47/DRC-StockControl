@@ -20,10 +20,7 @@
 
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
 
     <script>
         (function () {
@@ -79,6 +76,12 @@
                 <span class="sb-name">DRC Stock Control</span>
             </div>
             <button type="button"
+                    @click="nav = false"
+                    class="lg:hidden grid place-items-center w-7 h-7 rounded text-slate-300 hover:text-white hover:bg-white/10 flex-none"
+                    aria-label="Tutup menu">
+                <x-icon name="x" />
+            </button>
+            <button type="button"
                     @click="toggleSidebar()"
                     class="hidden lg:grid place-items-center w-7 h-7 rounded text-slate-300 hover:text-white hover:bg-white/10 flex-none"
                     :title="collapsed ? 'Perlebar Sidebar' : 'Perkecil Sidebar'">
@@ -110,7 +113,7 @@
             </button>
 
             <div class="crumb">
-                <span>PT. Dian Raya Cipta</span><span>/</span><b>{{ $pageLabel }}</b>
+                <span class="hidden sm:inline">PT. Dian Raya Cipta</span><span class="hidden sm:inline">/</span><b>{{ $pageLabel }}</b>
             </div>
 
             <a href="{{ route('profile.edit') }}" class="user-chip" title="Profil saya">
@@ -122,7 +125,7 @@
             </a>
         </header>
 
-        <main class="flex-1 overflow-y-auto">
+        <main class="flex-1 overflow-y-auto overflow-x-hidden">
             <div class="page">
                 @isset($header)
                     <div class="page-head">{{ $header }}</div>
@@ -202,7 +205,9 @@
                  @mouseenter="activeIndex = idx"
                  @click.prevent="selectOption(opt)">
                 <span x-text="opt.label" class="truncate"></span>
-                <span x-show="String(opt.value) === String(currentValue)" class="text-accent font-bold text-xs">✓</span>
+                <span x-show="String(opt.value) === String(currentValue)" class="text-accent flex-none">
+                    <x-icon name="check" class="w-3.5 h-3.5" />
+                </span>
             </div>
         </template>
         <div x-show="filteredOptions.length === 0" class="sselect-empty">
@@ -292,11 +297,14 @@
                 this.isOpen = true;
                 this.updatePosition();
 
-                this.$nextTick(() => {
-                    if (this.$refs.searchInput) {
-                        this.$refs.searchInput.focus({ preventScroll: true });
-                    }
-                });
+                const isDesktopPointer = window.matchMedia && window.matchMedia('(pointer: fine)').matches;
+                if (isDesktopPointer || this.options.length > 8) {
+                    this.$nextTick(() => {
+                        if (this.$refs.searchInput) {
+                            this.$refs.searchInput.focus({ preventScroll: true });
+                        }
+                    });
+                }
             },
 
             readOptions() {
@@ -317,7 +325,8 @@
                     return;
                 }
                 const rect = this.targetSelect.getBoundingClientRect();
-                const width = Math.max(rect.width, 230);
+                const maxW = Math.max(180, window.innerWidth - 16);
+                const width = Math.min(Math.max(rect.width, 230), maxW);
                 const spaceBelow = window.innerHeight - rect.bottom;
                 const top = spaceBelow < 260 && rect.top > 260
                     ? Math.max(8, rect.top - 256)
@@ -382,8 +391,10 @@
         }, true);
     })();
 
-    // Auto-Update Tabel Saat Idle (Setiap 15 Detik · Anti Kedip & Berhenti Saat Sesi Habis)
+    // Auto-Update Tabel Saat Idle (Setiap 30 Detik · Non-Dashboard · Anti Kedip & Berhenti Saat Sesi Habis)
     (function () {
+        if (window.location.pathname === '/dashboard') return;
+
         let lastActivity = Date.now();
         let sessionExpired = false;
 
@@ -420,7 +431,7 @@
 
         setInterval(async () => {
             if (sessionExpired || document.hidden) return;
-            if (Date.now() - lastActivity < 6000) return;
+            if (Date.now() - lastActivity < 10000) return;
 
             const activeEl = document.activeElement;
             if (activeEl && ['INPUT', 'SELECT', 'TEXTAREA'].includes(activeEl.tagName)) return;
@@ -441,7 +452,6 @@
                     signal: activeController.signal
                 });
 
-                // Hentikan polling jika sesi login habis atau dialihkan ke halaman login
                 if (res.redirected || res.status === 401 || res.status === 419) {
                     sessionExpired = true;
                     return;
@@ -484,7 +494,7 @@
                     });
                 }
             } catch (e) {}
-        }, 15000);
+        }, 30000);
     })();
 </script>
 </body>

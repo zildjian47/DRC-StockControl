@@ -8,12 +8,12 @@
 
     <div class="panel dlg w-full max-w-6xl" role="dialog" aria-label="Informasi Item">
         <div class="panel-head">
-            <div>
+            <div class="min-w-0 flex-1">
                 <h3 class="panel-title">Informasi Item</h3>
-                <p class="hint" style="margin-top: 2px"
+                <p class="hint truncate" style="margin-top: 2px"
                    x-text="info ? ((info.part_no && info.part_no !== '-' ? info.part_no + ' · ' : '') + (info.part_name ?? '')) : (previewHeader || (loading ? 'Memuat data item...' : ''))"></p>
             </div>
-            <button type="button" @click="open = false" class="act-btn" aria-label="Tutup">
+            <button type="button" @click="open = false" class="act-btn flex-none" aria-label="Tutup">
                 <x-icon name="x" />
             </button>
         </div>
@@ -244,7 +244,7 @@
                 <section>
                     <div class="flex items-center justify-between gap-2 flex-wrap mb-2">
                         <h4 class="sec-h flex items-center gap-2" style="margin-bottom: 0">
-                            <span>Riwayat Penambahan &amp; Pengurangan Stock</span>
+                            <span>Riwayat Mutasi Stock</span>
                             <span class="count-chip">
                                 <span x-text="filteredHistory.length"></span>
                                 <span>TRANSAKSI</span>
@@ -256,31 +256,27 @@
                                     x-show="info && info.id" x-cloak
                                     @click="exportHistory()"
                                     title="Export Kartu Mutasi item ini sesuai filter riwayat aktif ke Excel (.xlsx)">
-                                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                                    <polyline points="7 10 12 15 17 10"/>
-                                    <line x1="12" y1="15" x2="12" y2="3"/>
-                                </svg>
-                                <span>Export Kartu Mutasi</span>
+                                <x-icon name="download" />
+                                <span>Kartu Mutasi</span>
                             </button>
                         @endif
                     </div>
 
                     <div class="fbar">
                         <input type="text" x-model="histSearch" placeholder="Cari transaksi, lot, petugas..."
-                               aria-label="Cari riwayat" class="h-8 text-xs px-2.5 flex-1 min-w-[150px]">
-                        <label>Tanggal
+                               aria-label="Cari riwayat" class="h-8 text-xs px-2.5 flex-1 min-w-[140px]">
+                        <label><span>Tanggal</span>
                             <input type="date" x-model="histStartDate" aria-label="Dari tanggal"
                                    @change="if(histEndDate && histEndDate < histStartDate) histEndDate = histStartDate"
-                                   class="h-8 text-xs px-2 w-[124px]">
+                                   class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-[124px]">
                             <span>–</span>
                             <input type="date" x-model="histEndDate" :min="histStartDate" aria-label="Sampai tanggal"
-                                   class="h-8 text-xs px-2 w-[124px]">
+                                   class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-[124px]">
                         </label>
-                        <label>Jam
-                            <input type="time" x-model="histStartTime" aria-label="Dari jam" class="h-8 text-xs px-2 w-[92px]">
+                        <label><span>Jam</span>
+                            <input type="time" x-model="histStartTime" aria-label="Dari jam" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
                             <span>–</span>
-                            <input type="time" x-model="histEndTime" aria-label="Sampai jam" class="h-8 text-xs px-2 w-[92px]">
+                            <input type="time" x-model="histEndTime" aria-label="Sampai jam" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
                         </label>
                         <button type="button" class="btn btn-sm flex-none"
                                 x-show="histSearch || histStartDate || histEndDate || histStartTime || histEndTime" x-cloak
@@ -543,7 +539,6 @@
                 },
                 get filteredHistory() {
                     if (!this.info || !Array.isArray(this.info.history)) return [];
-                    // Pertahankan urutan deterministik dari server agar selaras dengan running_balance
                     return this.info.history.filter(h => {
                         if (this.histSearch) {
                             const q = this.histSearch.toLowerCase();

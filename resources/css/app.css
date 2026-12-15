@@ -155,6 +155,7 @@
   .app-shell {
     display: flex;
     height: 100vh;
+    height: 100dvh;
     overflow: hidden;
   }
 
@@ -343,6 +344,8 @@
     color: var(--ink);
     font-weight: 600;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .icon-btn {
@@ -353,6 +356,7 @@
     height: 32px;
     border-radius: var(--r);
     color: var(--ink2);
+    flex: none;
   }
 
   .icon-btn:hover {
@@ -365,6 +369,7 @@
     gap: 8px;
     padding: 2px 6px 2px 2px;
     border-radius: var(--r);
+    flex: none;
   }
 
   .user-chip:hover {
@@ -398,6 +403,7 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .page-title {
@@ -417,6 +423,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    max-width: 100%;
   }
 
   .panel {
@@ -426,7 +433,7 @@
     border-radius: var(--r);
   }
 
-  /* Bar Judul & Filter Panel Terkunci (Sticky) Saat Scroll */
+  /* Bar Judul & Filter Panel Terkunci (Sticky) Saat Scroll di Desktop */
   .panel-head {
     position: sticky;
     top: 0;
@@ -440,6 +447,13 @@
     background: var(--surface);
     border-bottom: 1px solid var(--line);
     border-radius: var(--r) var(--r) 0 0;
+    min-width: 0;
+  }
+
+  .panel-head select,
+  .panel-head input[type='text'] {
+    max-width: 100%;
+    min-width: 0;
   }
 
   .panel-title {
@@ -449,6 +463,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    min-width: 0;
   }
 
   .panel-body {
@@ -773,6 +788,7 @@
     display: flex;
     flex-direction: column;
     max-height: 92vh;
+    max-height: 92dvh;
     overflow: hidden;
   }
 
@@ -861,6 +877,13 @@
   }
 
   @media (max-width: 767px) {
+    .panel-head {
+      position: static;
+      z-index: auto;
+    }
+    .tbl-wrap {
+      max-height: 70dvh;
+    }
     .dlg-split,
     .dlg-split-wide {
       grid-template-columns: 1fr;
@@ -1527,6 +1550,7 @@
     max-height: calc(100vh - 208px);
     width: 100%;
     position: relative;
+    -webkit-overflow-scrolling: touch;
   }
 
   /* Varian Tabel Tanpa Freeze Header (digunakan pada Prioritas Stock di Dashboard) */
@@ -1780,6 +1804,9 @@
     .kpi:nth-child(n+3) {
       border-top: 1px solid var(--line);
     }
+    .kpi:last-child:nth-child(odd) {
+      grid-column: span 2;
+    }
   }
 
   .track {
@@ -1994,5 +2021,140 @@
     border-top: 1.6px dashed #0F1E33;
     z-index: 10;
     pointer-events: none;
+  }
+
+  /* ===== Responsivitas Mobile / POV HP (360px - 639px) ===== */
+  @media (max-width: 639px) {
+    .topbar {
+      padding: 0 12px;
+      gap: 8px;
+    }
+
+    .page {
+      padding: 12px 12px 28px;
+      gap: 12px;
+    }
+
+    .page-title {
+      font-size: 16px;
+    }
+
+    .panel-head {
+      padding: 10px 12px;
+      gap: 8px;
+    }
+
+    .panel-body {
+      padding: 12px;
+    }
+
+    .panel-foot {
+      padding: 10px 12px;
+      flex-wrap: wrap;
+    }
+
+    .modal-backdrop {
+      padding: 8px;
+    }
+
+    .dlg-side,
+    .dlg-main {
+      padding: 12px;
+    }
+
+    .btn-group {
+      flex-wrap: wrap;
+      height: auto;
+      gap: 6px;
+      line-height: normal;
+      max-width: 100%;
+    }
+
+    .btn-group:has(> .btn-sm) {
+      height: auto;
+    }
+
+    .btn-group > .btn {
+      height: 34px;
+      margin-left: 0;
+      border-radius: var(--r);
+    }
+
+    .btn-group > .btn.btn-sm {
+      height: 28px;
+    }
+
+    .btn-group > .btn:first-child,
+    .btn-group > .btn:last-child,
+    .btn-group > .btn:only-child {
+      border-radius: var(--r);
+    }
+
+    .kpi {
+      padding: 10px 12px;
+    }
+
+    .kpi-v {
+      font-size: 20px;
+    }
+
+    .ptabs button {
+      padding: 9px 10px;
+      font-size: 12px;
+    }
+
+    .fbar {
+      padding: 8px 10px;
+    }
+
+    .fbar label {
+      flex-wrap: wrap;
+      width: 100%;
+      white-space: normal;
+    }
+
+    .fbar input {
+      max-width: 100%;
+      min-width: 0;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .tl-box {
+      padding: 10px 10px 0;
+    }
+
+    .tl-item {
+      grid-template-columns: 14px minmax(0, 1fr) auto;
+      column-gap: 8px;
+      row-gap: 2px;
+      padding-bottom: 12px;
+    }
+
+    .tl-dot {
+      grid-column: 1;
+      grid-row: 1 / 3;
+    }
+
+    .tl-time {
+      grid-column: 2 / 4;
+      grid-row: 1;
+      font-size: 10.5px;
+      color: var(--mut);
+    }
+
+    .tl-item > :nth-child(3) {
+      grid-column: 2;
+      grid-row: 2;
+    }
+
+    .tl-item > :nth-child(4) {
+      grid-column: 3;
+      grid-row: 2;
+    }
+
+    .tl-qty {
+      font-size: 13px;
+    }
   }
 }
