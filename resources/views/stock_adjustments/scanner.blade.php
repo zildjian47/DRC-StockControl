@@ -8,7 +8,10 @@
 
         <div class="scan-stepper">
             <div class="scan-step" :class="step === 1 ? 'active' : 'done'">
-                <span class="scan-step-num" x-text="step > 1 ? '✓' : '1'"></span>
+                <span class="scan-step-num">
+                    <span x-show="step === 1">1</span>
+                    <x-icon x-show="step > 1" x-cloak name="check" class="w-3.5 h-3.5" />
+                </span>
                 <span class="truncate">Scan Item</span>
             </div>
             <div class="scan-step" :class="step === 2 ? 'active' : ''">
@@ -20,14 +23,14 @@
         <div class="panel">
             <div class="panel-head">
                 <div class="panel-title">
-                    <span x-show="step === 1">Langkah 1 · Scan Item Adjustment</span>
+                    <span x-show="step === 1">Langkah 1 · Scan Item</span>
                     <span x-show="step === 2" x-cloak>Langkah 2 · Input Adjustment</span>
                 </div>
                 <span class="pill pill-info">SEMUA TIPE ITEM</span>
             </div>
 
             <div class="panel-body space-y-4">
-                {{-- STEP 1: SCAN QR ITEM + SEARCHABLE DROPDOWN PPIC --}}
+                {{-- STEP 1: SCAN QR ITEM + DROPDOWN PPIC --}}
                 <div x-show="step === 1">
                     <div class="camera-box mb-2.5">
                         <div id="qr-reader" x-show="cameraActive"></div>
@@ -38,25 +41,27 @@
                                 <x-icon name="scan" class="w-6 h-6" />
                             </div>
                             <div class="text-xs text-slate-300 leading-relaxed">
-                                Aktifkan kamera untuk scan QR Rak / label part, atau pilih item melalui daftar pilihan di bawah.
+                                Scan QR rak atau label part.
                             </div>
                             <button type="button" @click="activateCamera()" class="btn btn-primary">
-                                <x-icon name="scan" /> Aktifkan Kamera
+                                <x-icon name="scan" />
+                                <span>Aktifkan Kamera</span>
                             </button>
                         </div>
                     </div>
 
                     <div class="flex items-center justify-between gap-2 mb-3">
                         <span class="text-[11.5px] text-slate-500"
-                              x-text="isLookingUp ? 'Memeriksa kode...' : (cameraActive ? 'Kamera aktif — bidik QR Rak atau label part' : 'Kamera nonaktif')"></span>
+                              x-text="isLookingUp ? 'Memeriksa kode...' : (cameraActive ? 'Kamera aktif' : 'Kamera nonaktif')"></span>
                         <button type="button" x-show="cameraActive" x-cloak @click="stopCamera()" class="btn btn-sm">
-                            Matikan Kamera
+                            <x-icon name="x" />
+                            <span>Matikan</span>
                         </button>
                     </div>
 
                     @if(auth()->user()?->isPpic())
                         <div>
-                            <label class="lbl" for="ppic_adj_select">Pilih Item Stock Adjustment (Khusus PPIC)</label>
+                            <label class="lbl" for="ppic_adj_select">Pilih Item (PPIC)</label>
                             <select id="ppic_adj_select"
                                     x-model="selectedDropdownCode"
                                     @change="onDropdownPick()"
@@ -69,9 +74,9 @@
                             </select>
                             <p class="hint">
                                 @if(count($ppicOptions ?? []) === 0)
-                                    Belum ada Master Item aktif yang terdaftar.
+                                    Belum ada Master Item aktif.
                                 @else
-                                    Menampilkan {{ count($ppicOptions) }} item aktif. Ketik Part No / Part Name pada kolom pencarian dropdown.
+                                    {{ count($ppicOptions) }} item tersedia.
                                 @endif
                             </p>
                         </div>
@@ -156,9 +161,12 @@
                         <div class="dlg-list">
                             <div>
                                 <span>Stok</span>
-                                <b class="num"
-                                   :class="resultDiff > 0 ? 'text-emerald-700' : (resultDiff < 0 ? 'text-rose-700' : 'text-slate-800')"
-                                   x-text="qtySystem + ' → ' + resultActual + ' ' + (selectedItem?.uom || '') + ' (' + (resultDiff > 0 ? '+' : '') + resultDiff + ')'"></b>
+                                <b class="num inline-flex items-center gap-1 flex-wrap justify-end"
+                                   :class="resultDiff > 0 ? 'text-emerald-700' : (resultDiff < 0 ? 'text-rose-700' : 'text-slate-800')">
+                                    <span x-text="qtySystem"></span>
+                                    <x-icon name="chevron-right" class="w-3.5 h-3.5 text-slate-400" />
+                                    <span x-text="resultActual + ' ' + (selectedItem?.uom || '') + ' (' + (resultDiff > 0 ? '+' : '') + resultDiff + ')'"></span>
+                                </b>
                             </div>
                             <div x-show="adjType === 'STOCK OPNAME'">
                                 <span>Akurasi STO</span>
@@ -189,12 +197,13 @@
                     <span class="count-chip"><span x-text="filteredHistory.length"></span><span>SCAN</span></span>
                 </div>
             </div>
-            <div class="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
-                <input type="date" x-model="histDate" class="h-8 text-xs px-2 w-36">
-                <input type="text" x-model="histSearch" placeholder="Cari Part / Kategori / Qty..." class="h-8 text-xs px-2.5 flex-1 min-w-[140px]">
+            <div class="p-2.5 sm:p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
+                <input type="date" x-model="histDate" class="h-8 text-xs px-2 flex-1 min-w-[125px] sm:flex-none sm:w-36">
+                <input type="text" x-model="histSearch" placeholder="Cari Part / Kategori / Qty..." class="h-8 text-xs px-2.5 flex-1 min-w-[130px]">
                 <button type="button" x-show="histSearch || histDate !== todayStr" x-cloak
-                        @click="histSearch = ''; histDate = todayStr" class="btn btn-sm">
-                    Hari Ini
+                        @click="histSearch = ''; histDate = todayStr"
+                        class="act-btn flex-none" title="Kembali ke Hari Ini" aria-label="Kembali ke Hari Ini">
+                    <x-icon name="restore" />
                 </button>
             </div>
             <div class="divide-y divide-slate-200 max-h-80 overflow-y-auto">

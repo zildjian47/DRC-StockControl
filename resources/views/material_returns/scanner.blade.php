@@ -13,11 +13,17 @@
         {{-- VISUAL STEPPER --}}
         <div class="scan-stepper">
             <div class="scan-step" :class="step === 1 ? 'active' : (step > 1 ? 'done' : '')">
-                <span class="scan-step-num" x-text="step > 1 ? '✓' : '1'"></span>
+                <span class="scan-step-num">
+                    <span x-show="step === 1">1</span>
+                    <x-icon x-show="step > 1" x-cloak name="check" class="w-3.5 h-3.5" />
+                </span>
                 <span class="truncate">Material</span>
             </div>
             <div class="scan-step" :class="step === 2 ? 'active' : (step > 2 ? 'done' : '')">
-                <span class="scan-step-num" x-text="step > 2 ? '✓' : '2'"></span>
+                <span class="scan-step-num">
+                    <span x-show="step <= 2">2</span>
+                    <x-icon x-show="step > 2" x-cloak name="check" class="w-3.5 h-3.5" />
+                </span>
                 <span class="truncate">Output</span>
             </div>
             <div class="scan-step" :class="step === 3 ? 'active' : ''">
@@ -30,7 +36,7 @@
             <div class="panel-head">
                 <div class="panel-title">
                     <span x-show="step === 1">Langkah 1 · Scan Material</span>
-                    <span x-show="step === 2" x-cloak>Langkah 2 · Pilih / Scan Output</span>
+                    <span x-show="step === 2" x-cloak>Langkah 2 · Target Output</span>
                     <span x-show="step === 3" x-cloak>Langkah 3 · Lot &amp; Qty</span>
                 </div>
                 <span class="pill pill-info">LOT ON PROGRESS</span>
@@ -48,26 +54,24 @@
                                 <x-icon name="scan" class="w-6 h-6" />
                             </div>
                             <div class="text-xs text-slate-300 leading-relaxed" x-show="step === 1">
-                                @if($isPpic)
-                                    Aktifkan kamera untuk scan QR Material Retur, atau pilih material melalui daftar pilihan PPIC di bawah.
-                                @else
-                                    Aktifkan kamera untuk scan stiker QR Rak atau label part Material fisik.
-                                @endif
+                                Scan QR rak atau label part Material.
                             </div>
                             <div class="text-xs text-slate-300 leading-relaxed" x-show="step === 2" x-cloak>
-                                Aktifkan kamera untuk scan QR Target Output, atau langsung pilih dari daftar Target Output Lot aktif di bawah.
+                                Scan QR Target Output atau pilih dari daftar.
                             </div>
                             <button type="button" @click="activateCamera()" class="btn btn-primary">
-                                <x-icon name="scan" /> Aktifkan Kamera
+                                <x-icon name="scan" />
+                                <span>Aktifkan Kamera</span>
                             </button>
                         </div>
                     </div>
 
                     <div class="flex items-center justify-between gap-2 mb-3">
                         <span class="text-[11.5px] text-slate-500"
-                              x-text="isLookingUp ? 'Memeriksa kode...' : (cameraActive ? 'Kamera aktif — bidik QR Rak atau label part' : 'Kamera nonaktif')"></span>
+                              x-text="isLookingUp ? 'Memeriksa kode...' : (cameraActive ? 'Kamera aktif' : 'Kamera nonaktif')"></span>
                         <button type="button" x-show="cameraActive" x-cloak @click="stopCamera()" class="btn btn-sm">
-                            Matikan Kamera
+                            <x-icon name="x" />
+                            <span>Matikan</span>
                         </button>
                     </div>
 
@@ -83,11 +87,11 @@
                         <button type="button" @click="resetAll()" class="text-xs font-semibold text-rose-600 hover:underline flex-none">Ganti</button>
                     </div>
 
-                    {{-- LANGKAH 1: SEARCHABLE DROPDOWN KHUSUS PPIC / WAJIB KAMERA UNTUK STAFF --}}
+                    {{-- LANGKAH 1: DROPDOWN PPIC / WAJIB KAMERA STAFF --}}
                     <div x-show="step === 1">
                         @if($isPpic)
                             <div>
-                                <label class="lbl" for="ppic_mr_step1_select">Pilih Material Retur (Khusus PPIC)</label>
+                                <label class="lbl" for="ppic_mr_step1_select">Pilih Material Retur (PPIC)</label>
                                 <select id="ppic_mr_step1_select"
                                         x-model="selectedStep1Code"
                                         @change="onStep1Pick()"
@@ -100,23 +104,22 @@
                                 </select>
                                 <p class="hint">
                                     @if(count($ppicOptions ?? []) === 0)
-                                        Belum ada material dengan Lot ON PROGRESS yang masih memiliki sisa material di mesin (&gt; 0).
+                                        Belum ada material dengan Lot aktif bersisa mesin (&gt; 0).
                                     @else
-                                        Menampilkan {{ count($ppicOptions) }} material yang memiliki Lot ON PROGRESS bersisa mesin (&gt; 0).
+                                        {{ count($ppicOptions) }} material tersedia.
                                     @endif
                                 </p>
                             </div>
                         @else
-                            <div class="alert alert-info text-xs leading-relaxed">
-                                <x-icon name="info" />
-                                <div>Langkah 1 wajib menggunakan kamera untuk scan stiker QR Material fisik. Jika stiker QR rusak atau tidak terbaca, hubungi bagian <b>PPIC</b>.</div>
-                            </div>
+                            <p class="hint" style="margin: 0">
+                                Langkah 1 wajib scan QR fisik via kamera. Hubungi PPIC jika stiker rusak.
+                            </p>
                         @endif
                     </div>
 
-                    {{-- LANGKAH 2: SEARCHABLE DROPDOWN TARGET OUTPUT (PPIC & STAFF, BERPATOKAN LOT_TRACERS AKTIF) --}}
+                    {{-- LANGKAH 2: DROPDOWN TARGET OUTPUT (PPIC & STAFF) --}}
                     <div x-show="step === 2" x-cloak>
-                        <label class="lbl" for="mr_step2_select">Pilih Target Output (Lot ON PROGRESS Bersisa Mesin)</label>
+                        <label class="lbl" for="mr_step2_select">Target Output (Lot ON PROGRESS)</label>
                         <select id="mr_step2_select"
                                 x-ref="step2Select"
                                 x-model="selectedStep2Code"
@@ -131,7 +134,7 @@
                             </template>
                         </select>
                         <p class="hint" x-show="step2Options.length > 0">
-                            Menampilkan <b class="num" x-text="step2Options.length"></b> Target Output dari Lot ON PROGRESS yang masih bersisa material di mesin (bisa juga scan QR Output lewat kamera).
+                            <b class="num" x-text="step2Options.length"></b> target output tersedia.
                         </p>
                         <p class="hint text-rose-700" x-show="step2Options.length === 0" x-cloak>
                             Tidak ada Target Output Lot aktif yang tersisa untuk material ini.
@@ -207,9 +210,12 @@
                         <div class="dlg-list" x-show="selectedLotObj && parsedQty > 0" x-cloak>
                             <div>
                                 <span>Sisa Mesin</span>
-                                <b class="num"
-                                   :class="parsedQty > (selectedLotObj?.mat_saat_ini || 0) ? 'text-rose-700' : 'text-slate-900'"
-                                   x-text="(selectedLotObj?.mat_saat_ini ?? 0) + ' → ' + Math.round(((selectedLotObj?.mat_saat_ini || 0) - parsedQty) * 100) / 100 + ' ' + (materialItem?.uom || '')"></b>
+                                <b class="num inline-flex items-center gap-1"
+                                   :class="parsedQty > (selectedLotObj?.mat_saat_ini || 0) ? 'text-rose-700' : 'text-slate-900'">
+                                    <span x-text="selectedLotObj?.mat_saat_ini ?? 0"></span>
+                                    <x-icon name="chevron-right" class="w-3.5 h-3.5 text-slate-400" />
+                                    <span x-text="Math.round(((selectedLotObj?.mat_saat_ini || 0) - parsedQty) * 100) / 100 + ' ' + (materialItem?.uom || '')"></span>
+                                </b>
                             </div>
                         </div>
 
@@ -233,12 +239,13 @@
                     <span class="count-chip"><span x-text="filteredHistory.length"></span><span>SCAN</span></span>
                 </div>
             </div>
-            <div class="p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
-                <input type="date" x-model="histDate" class="h-8 text-xs px-2 w-36">
-                <input type="text" x-model="histSearch" placeholder="Cari Lot / Part / Qty..." class="h-8 text-xs px-2.5 flex-1 min-w-[140px]">
+            <div class="p-2.5 sm:p-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-2">
+                <input type="date" x-model="histDate" class="h-8 text-xs px-2 flex-1 min-w-[125px] sm:flex-none sm:w-36">
+                <input type="text" x-model="histSearch" placeholder="Cari Lot / Part / Qty..." class="h-8 text-xs px-2.5 flex-1 min-w-[130px]">
                 <button type="button" x-show="histSearch || histDate !== todayStr" x-cloak
-                        @click="histSearch = ''; histDate = todayStr" class="btn btn-sm">
-                    Hari Ini
+                        @click="histSearch = ''; histDate = todayStr"
+                        class="act-btn flex-none" title="Kembali ke Hari Ini" aria-label="Kembali ke Hari Ini">
+                    <x-icon name="restore" />
                 </button>
             </div>
             <div class="divide-y divide-slate-200 max-h-80 overflow-y-auto">

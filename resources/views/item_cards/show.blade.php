@@ -36,7 +36,6 @@
     $compType = $info['company_type'] ?? 'INTERNAL';
     $compPill = $compType === 'CUSTOMER' ? 'pill-good' : ($compType === 'INTERNAL' ? 'pill-warn' : 'pill-info');
 
-    // Kelompokkan BOM Input & Output berdasarkan bom_group
     $groupedInputs = collect($info['inputs'] ?? [])->groupBy(fn ($r) => $r['bom_group'] ?? 'DEFAULT');
     $groupedOutputs = collect($info['outputs'] ?? [])
         ->groupBy(fn ($r) => $r['bom_group'] ?? 'DEFAULT')
@@ -51,21 +50,15 @@
     {{-- BAR AKSI CEPAT ATAS --}}
     <div class="flex items-center gap-2">
         <a href="{{ route('item_cards.scanner') }}" class="btn btn-primary flex-1 justify-center">
-            <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="7" height="7" rx="1"/>
-                <rect x="14" y="3" width="7" height="7" rx="1"/>
-                <rect x="3" y="14" width="7" height="7" rx="1"/>
-                <path d="M14 14h3v3h-3zM20 14h1v3M14 20h7"/>
-            </svg>
+            <x-icon name="qr" />
             <span>Scan Item Lain</span>
         </a>
         @if($canViewPo)
-            <a href="{{ route('items.qr_print', ['item_id' => $item->id]) }}" target="_blank" class="btn flex-none">
-                <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M6 9V2h12v7"/>
-                    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/>
-                    <rect x="6" y="14" width="12" height="8"/>
-                </svg>
+            <a href="{{ route('items.qr_print', ['item_id' => $item->id]) }}"
+               target="_blank"
+               rel="noopener noreferrer"
+               class="btn flex-none">
+                <x-icon name="printer" />
                 <span>Cetak QR</span>
             </a>
         @endif
@@ -102,9 +95,9 @@
 
             {{-- SALDO AKTUAL VS STOCK 07:00 --}}
             <div class="grid grid-cols-2 gap-2.5">
-                <div class="p-3 rounded bg-slate-50 border border-slate-200">
+                <div class="p-3 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Stock Saat Ini</div>
-                    <div class="num text-xl font-bold text-slate-900 mt-0.5 leading-tight">
+                    <div class="num text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-tight break-words">
                         {{ floatval($curStock) }}
                         <span class="text-xs font-semibold text-slate-500">{{ $item->uom }}</span>
                     </div>
@@ -113,9 +106,9 @@
                     </div>
                 </div>
 
-                <div class="p-3 rounded bg-slate-50 border border-slate-200">
+                <div class="p-3 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10.5px] font-bold uppercase tracking-wider text-slate-500">Stock 07:00</div>
-                    <div class="num text-xl font-bold text-slate-800 mt-0.5 leading-tight">
+                    <div class="num text-lg sm:text-xl font-bold text-slate-800 mt-0.5 leading-tight break-words">
                         {{ floatval($stock07) }}
                         <span class="text-xs font-semibold text-slate-500">{{ $item->uom }}</span>
                     </div>
@@ -145,22 +138,22 @@
             </div>
 
             {{-- RINGKASAN BUFFER & WIP --}}
-            <div class="grid grid-cols-4 gap-1.5 text-center pt-1">
-                <div class="p-2 rounded bg-slate-50 border border-slate-200">
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-center pt-1">
+                <div class="p-2 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10px] font-semibold uppercase text-slate-500">WIP</div>
-                    <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ floatval($info['wip_qty'] ?? 0) }}</div>
+                    <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ floatval($info['wip_qty'] ?? 0) }}</div>
                 </div>
-                <div class="p-2 rounded bg-slate-50 border border-slate-200">
+                <div class="p-2 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10px] font-semibold uppercase text-slate-500">Std 1</div>
-                    <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ floatval($s1) }}</div>
+                    <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ floatval($s1) }}</div>
                 </div>
-                <div class="p-2 rounded bg-slate-50 border border-slate-200">
+                <div class="p-2 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10px] font-semibold uppercase text-slate-500">Std 2</div>
-                    <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ floatval($s2) }}</div>
+                    <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ floatval($s2) }}</div>
                 </div>
-                <div class="p-2 rounded bg-slate-50 border border-slate-200">
+                <div class="p-2 rounded bg-slate-50 border border-slate-200 min-w-0">
                     <div class="text-[10px] font-semibold uppercase text-slate-500">Std 3</div>
-                    <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ floatval($s3) }}</div>
+                    <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ floatval($s3) }}</div>
                 </div>
             </div>
 
@@ -172,17 +165,17 @@
                         <span class="pill pill-info">PPIC</span>
                     </div>
                     <div class="grid grid-cols-3 gap-2 text-center">
-                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70">
+                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70 min-w-0">
                             <div class="text-[10px] font-semibold uppercase text-slate-600">Qty PO</div>
-                            <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ $poParams['qty_po'] }}</div>
+                            <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ $poParams['qty_po'] }}</div>
                         </div>
-                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70">
+                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70 min-w-0">
                             <div class="text-[10px] font-semibold uppercase text-slate-600">Working Days</div>
-                            <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ $poParams['working_days'] }} Hr</div>
+                            <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ $poParams['working_days'] }} Hr</div>
                         </div>
-                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70">
+                        <div class="p-2 rounded bg-blue-50/60 border border-blue-200/70 min-w-0">
                             <div class="text-[10px] font-semibold uppercase text-slate-600">Qty Kanban</div>
-                            <div class="num text-xs font-bold text-slate-900 mt-0.5">{{ $poParams['qty_kanban'] }}</div>
+                            <div class="num text-xs font-bold text-slate-900 mt-0.5 truncate">{{ $poParams['qty_kanban'] }}</div>
                         </div>
                     </div>
                 </div>
@@ -194,14 +187,14 @@
     <section class="panel">
         <div class="panel-head">
             <div class="panel-title">
-                <span>Lot WIP Aktif (ON PROGRESS)</span>
+                <span>Lot WIP Aktif</span>
                 <span class="count-chip"><span>{{ $activeLots->count() }}</span><span>LOT</span></span>
             </div>
         </div>
         <div class="panel-body space-y-2.5">
             @forelse($activeLots as $lot)
                 <div class="p-3 rounded bg-slate-50 border border-slate-200 space-y-2">
-                    <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
                         <div class="flex items-center gap-1.5 flex-wrap">
                             <span class="num text-xs font-bold text-accent">{{ $lot['lot_number'] }}</span>
                             <span class="pill {{ $lot['role'] === 'OUTPUT' ? 'pill-good' : 'pill-warn' }}">
@@ -214,9 +207,9 @@
                     <div class="text-xs text-slate-700 leading-snug">
                         @if($lot['role'] === 'OUTPUT')
                             Material: <b class="text-slate-900">{{ $lot['material_name'] }}</b>
-                            <span class="num text-slate-500">(Sisa di mesin: {{ $lot['material_saat_ini'] }} {{ $lot['material_uom'] }})</span>
+                            <span class="num text-slate-500">(Sisa: {{ $lot['material_saat_ini'] }} {{ $lot['material_uom'] }})</span>
                         @else
-                            Target Output: <b class="text-slate-900">{{ $lot['target_part_no'] !== '-' ? $lot['target_part_no'] . ' · ' : '' }}{{ $lot['target_name'] }}</b>
+                            Output: <b class="text-slate-900">{{ $lot['target_part_no'] !== '-' ? $lot['target_part_no'] . ' · ' : '' }}{{ $lot['target_name'] }}</b>
                         @endif
                     </div>
 
@@ -230,7 +223,7 @@
                             <b class="text-slate-800">{{ $lot['target_qty_estimasi'] }} {{ $lot['target_uom'] }}</b>
                         </div>
                         <div>
-                            <span class="text-slate-500 block">Act Prod / FG</span>
+                            <span class="text-slate-500 block">Prod / FG</span>
                             <b class="text-emerald-700">{{ $lot['actual_qty_prod'] }} / {{ $lot['act_fg'] }}</b>
                         </div>
                         <div class="text-right">
@@ -241,7 +234,7 @@
                 </div>
             @empty
                 <div class="text-xs text-slate-500 text-center py-2">
-                    Tidak ada Lot ON PROGRESS yang terkait dengan item ini saat ini.
+                    Tidak ada Lot ON PROGRESS terkait item ini.
                 </div>
             @endforelse
         </div>
@@ -251,18 +244,18 @@
     <section class="panel" x-data="{ tab: {{ $groupedInputs->isNotEmpty() ? "'in'" : "'out'" }} }">
         <div class="panel-head">
             <div class="panel-title">Relasi BOM</div>
-            <div class="flex items-center gap-1">
+            <span class="btn-group">
                 <button type="button" @click="tab = 'in'"
                         class="btn btn-sm"
                         :class="tab === 'in' ? 'btn-primary' : ''">
-                    Pembentuk ({{ count($info['inputs'] ?? []) }})
+                    <span>Input ({{ count($info['inputs'] ?? []) }})</span>
                 </button>
                 <button type="button" @click="tab = 'out'"
                         class="btn btn-sm"
                         :class="tab === 'out' ? 'btn-primary' : ''">
-                    Dipakai Di ({{ $groupedOutputs->flatten(1)->count() }})
+                    <span>Output ({{ $groupedOutputs->flatten(1)->count() }})</span>
                 </button>
-            </div>
+            </span>
         </div>
         <div class="panel-body space-y-2.5">
             <div x-show="tab === 'in'" class="space-y-2.5">
@@ -353,8 +346,10 @@
             <div class="flex items-center gap-2">
                 <input type="text" x-model="q" @input="limit = 20"
                        placeholder="Cari transaksi, lot, petugas..."
-                       class="h-8 text-xs px-2.5 flex-1">
-                <button type="button" x-show="q" x-cloak @click="q = ''; limit = 20" class="btn btn-sm">Reset</button>
+                       class="h-8 text-xs px-2.5 flex-1 min-w-0">
+                <button type="button" x-show="q" x-cloak @click="q = ''; limit = 20" class="act-btn flex-none" title="Reset pencarian" aria-label="Reset pencarian">
+                    <x-icon name="x" />
+                </button>
             </div>
 
             <div class="tl-box">

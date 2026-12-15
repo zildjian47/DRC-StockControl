@@ -79,7 +79,7 @@
             max-width: 460px;
             background: var(--card);
             border: 1px solid var(--line);
-            border-radius: 8px;
+            border-radius: 6px;
             overflow: hidden;
             box-shadow: 0 8px 24px rgba(15, 30, 51, 0.08);
         }
@@ -91,9 +91,9 @@
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            padding: 4px 12px;
-            border-radius: 999px;
-            font-size: 12px;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: 11.5px;
             font-weight: 700;
             letter-spacing: 0.06em;
             margin-bottom: 12px;
@@ -116,7 +116,7 @@
         .tip {
             margin-top: 16px;
             padding: 10px 12px;
-            border-radius: 6px;
+            border-radius: 4px;
             background: #F8FAFC;
             border: 1px solid #E2E8F0;
             font-size: 12px;
@@ -137,7 +137,7 @@
             width: 100%;
             min-height: 42px;
             padding: 9px 16px;
-            border-radius: 6px;
+            border-radius: 4px;
             font-size: 13.5px;
             font-weight: 600;
             text-decoration: none;

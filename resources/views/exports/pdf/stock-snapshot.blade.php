@@ -20,7 +20,7 @@
             <td>
                 <div class="brand">PT. Dian Raya Cipta · DRC Stock Control</div>
                 <div class="doc-title">{{ $title }}</div>
-                <div class="meta-line">Cut-off Snapshot Pagi: <strong>{{ $cutoffLabel }}</strong></div>
+                <div class="meta-line">Posisi Stok Pagi (07:00): <strong>{{ $cutoffLabel }}</strong></div>
             </td>
             <td class="meta-right">
                 <div><strong>Dicetak:</strong> {{ $exportedAt }}</div>

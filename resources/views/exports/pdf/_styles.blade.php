@@ -57,14 +57,15 @@
     }
     .kpi-tbl {
         width: 100%;
+        table-layout: fixed;
         border-collapse: separate;
-        border-spacing: 6px 0;
-        margin: 0 -6px 10px -6px;
+        border-spacing: 4px 0;
+        margin: 0 0 10px 0;
     }
     .kpi-card {
         background: #F8FAFC;
         border: 1px solid #CBD5E1;
-        padding: 6px 8px;
+        padding: 6px 6px;
         text-align: center;
     }
     .kpi-lbl {

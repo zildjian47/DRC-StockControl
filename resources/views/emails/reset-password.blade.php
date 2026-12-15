@@ -55,7 +55,7 @@
                                         <table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="#0B5CAD" style="background-color:#0B5CAD;">
                                             <tr>
                                                 <td align="center" valign="middle" style="padding:13px 28px;">
-                                                    <a href="{{ $url }}" target="_blank" style="font-family:Arial, Helvetica, sans-serif; font-size:14px; font-weight:bold; color:#FFFFFF; text-decoration:none; display:inline-block;">
+                                                    <a href="{{ $url }}" target="_blank" rel="noopener noreferrer" style="font-family:Arial, Helvetica, sans-serif; font-size:14px; font-weight:bold; color:#FFFFFF; text-decoration:none; display:inline-block;">
                                                         Atur Ulang Password
                                                     </a>
                                                 </td>
@@ -87,9 +87,9 @@
                             {{-- TAUTAN CADANGAN --}}
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid #DDE3EA;">
                                 <tr>
-                                    <td align="left" style="padding-top:16px; font-family:Arial, Helvetica, sans-serif; font-size:11.5px; color:#6A788A; line-height:1.55;">
+                                    <td align="left" style="padding-top:16px; font-family:Arial, Helvetica, sans-serif; font-size:11.5px; color:#6A788A; line-height:1.55; word-break:break-all; overflow-wrap:anywhere;">
                                         Jika tombol <strong>Atur Ulang Password</strong> di atas tidak dapat diklik, salin dan tempel alamat berikut ke browser Anda:<br>
-                                        <a href="{{ $url }}" target="_blank" style="color:#0B5CAD; text-decoration:underline;">{{ $url }}</a>
+                                        <a href="{{ $url }}" target="_blank" rel="noopener noreferrer" style="color:#0B5CAD; text-decoration:underline; word-break:break-all; overflow-wrap:anywhere;">{{ $url }}</a>
                                     </td>
                                 </tr>
                             </table>

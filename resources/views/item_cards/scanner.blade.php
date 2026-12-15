@@ -5,7 +5,6 @@
          x-init="initScanner()"
          class="space-y-3.5">
 
-        {{-- KARTU KAMERA SCAN QR (WAJIB KAMERA UNTUK PPIC & STAFF) --}}
         <section class="panel">
             <div class="panel-head">
                 <div class="panel-title">Scan QR Rak atau Label Part</div>
@@ -19,37 +18,30 @@
 
                     <div x-show="!cameraActive" class="absolute inset-0 flex flex-col items-center justify-center p-5 text-center bg-[#0B1524] text-slate-200 space-y-3">
                         <div class="w-11 h-11 rounded bg-white/10 grid place-items-center text-white">
-                            <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                                <rect x="3" y="3" width="7" height="7" rx="1"/>
-                                <rect x="14" y="3" width="7" height="7" rx="1"/>
-                                <rect x="3" y="14" width="7" height="7" rx="1"/>
-                                <path d="M14 14h3v3h-3zM20 14h1v3M14 20h7"/>
-                            </svg>
+                            <x-icon name="qr" class="w-6 h-6" />
                         </div>
                         <div class="text-xs leading-relaxed text-slate-300">
-                            Arahkan kamera ke stiker <b>QR Info Rak</b> maupun stiker <b>QR Part No / Part Name</b> lama.
+                            Scan QR rak atau label part.
                         </div>
                         <button type="button" @click="startCamera()" class="btn btn-primary btn-sm">
-                            Aktifkan Kamera
+                            <x-icon name="scan" />
+                            <span>Aktifkan Kamera</span>
                         </button>
                     </div>
                 </div>
 
                 <div class="flex items-center justify-between gap-2">
                     <span class="text-[11.5px] text-slate-500"
-                          x-text="loading ? 'Mencari data item...' : (cameraActive ? 'Kamera aktif — bidik kode QR ke dalam kotak' : 'Kamera nonaktif')"></span>
+                          x-text="loading ? 'Mencari data item...' : (cameraActive ? 'Kamera aktif' : 'Kamera nonaktif')"></span>
                     <button type="button" x-show="cameraActive" x-cloak @click="stopCamera()" class="btn btn-sm">
-                        Matikan Kamera
+                        <x-icon name="x" />
+                        <span>Matikan</span>
                     </button>
                 </div>
 
-                <div class="alert alert-info text-xs leading-relaxed">
-                    <x-icon name="info" />
-                    <div>
-                        Mode ini wajib scan kamera QR dan hanya untuk melihat saldo stok, WIP aktif, BOM, serta riwayat mutasi (tidak mengubah stok gudang).
-                        Jika stiker QR rusak atau tidak terbaca, hubungi bagian <b>PPIC</b>.
-                    </div>
-                </div>
+                <p class="hint" style="margin: 0">
+                    Mode baca saja (tidak mengubah stok). Hubungi PPIC jika stiker QR rusak.
+                </p>
             </div>
         </section>
     </div>

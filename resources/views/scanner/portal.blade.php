@@ -14,10 +14,7 @@
 
     <link rel="icon" type="image/svg+xml" href="{{ asset('favicon.svg') }}">
     <link rel="alternate icon" type="image/x-icon" href="{{ asset('favicon.ico') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ asset('vendor/fonts/inter.css') }}">
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 
@@ -37,7 +34,7 @@
             justify-content: space-between;
             gap: 8px;
             height: 54px;
-            padding: 0 14px;
+            padding: 0 12px;
             background: var(--side);
             color: #fff;
             border-bottom: 2px solid var(--accent);
@@ -45,8 +42,8 @@
         .portal-card {
             display: flex;
             align-items: center;
-            gap: 14px;
-            padding: 14px;
+            gap: 12px;
+            padding: 13px;
             background: var(--surface);
             border: 1px solid var(--line);
             border-radius: var(--r);
@@ -60,9 +57,9 @@
             transform: scale(0.99);
         }
         .portal-ic {
-            width: 44px;
-            height: 44px;
-            flex: 0 0 44px;
+            width: 42px;
+            height: 42px;
+            flex: 0 0 42px;
             border-radius: var(--r);
             background: var(--info-bg);
             color: var(--accent);
@@ -71,8 +68,8 @@
             place-items: center;
         }
         .portal-ic > .ic {
-            width: 21px;
-            height: 21px;
+            width: 20px;
+            height: 20px;
         }
     </style>
 </head>
@@ -86,7 +83,7 @@
             </div>
         </div>
 
-        <div class="flex items-center gap-2 flex-none">
+        <div class="flex items-center gap-1.5 flex-none">
             @if ($user->isPpic())
                 <a href="{{ route('dashboard') }}"
                    class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 text-white hover:bg-white/20 whitespace-nowrap">
@@ -95,13 +92,15 @@
                 </a>
             @endif
             <a href="{{ route('profile.edit') }}"
-               class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 text-slate-100 hover:bg-white/20 whitespace-nowrap">
+               class="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1.5 rounded bg-white/10 text-slate-100 hover:bg-white/20 whitespace-nowrap"
+               title="Profil & Ganti Password">
+                <x-icon name="user" />
                 <span>Profil</span>
             </a>
         </div>
     </header>
 
-    <main class="max-w-lg mx-auto p-3.5 space-y-4">
+    <main class="max-w-lg mx-auto p-3 sm:p-3.5 space-y-3.5">
         <x-flash />
 
         {{-- KARTU IDENTITAS PETUGAS --}}
@@ -129,7 +128,7 @@
                     @else
                         <span class="pill pill-good">STAFF FG</span>
                     @endif
-                    <span class="text-[10.5px] font-semibold text-emerald-700">AKUN AKTIF</span>
+                    <span class="text-[10.5px] font-semibold text-emerald-700">AKTIF</span>
                 </div>
             </div>
         </section>
@@ -162,21 +161,14 @@
             </div>
         </section>
 
-        {{-- AKSI AKUN BAWAH --}}
-        <section class="panel">
-            <div class="panel-body flex flex-wrap items-center justify-between gap-2.5">
-                <a href="{{ route('profile.edit') }}" class="btn flex-1 justify-center">
-                    <span>Profil &amp; Ganti Password</span>
-                </a>
-                <form method="POST" action="{{ route('logout') }}" class="flex-1">
-                    @csrf
-                    <button type="submit" class="btn w-full justify-center" style="color:var(--crit);border-color:#FECACA;background:#FFF5F5">
-                        <x-icon name="logout" />
-                        <span>Keluar</span>
-                    </button>
-                </form>
-            </div>
-        </section>
+        {{-- AKSI KELUAR --}}
+        <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button type="submit" class="btn w-full justify-center" style="color:var(--crit);border-color:#FECACA;background:#FFF5F5">
+                <x-icon name="logout" />
+                <span>Keluar</span>
+            </button>
+        </form>
     </main>
 </body>
 </html>

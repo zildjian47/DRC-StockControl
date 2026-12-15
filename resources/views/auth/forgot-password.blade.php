@@ -1,7 +1,7 @@
 <x-guest-layout>
     <div class="mb-4">
         <h2 class="panel-title">Lupa Password</h2>
-        <p class="page-sub">Masukkan alamat email akun Anda untuk menerima tautan reset password.</p>
+        <p class="page-sub">Masukkan email akun Anda untuk menerima tautan reset password.</p>
     </div>
 
     <x-auth-session-status class="mb-4" :status="session('status')" />
@@ -14,7 +14,7 @@
             <x-input-error :messages="$errors->get('email')" class="mt-1.5" />
         </div>
 
-        <div class="flex items-center justify-between pt-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
             <a href="{{ route('login') }}" class="link-act">Kembali ke Login</a>
             <x-primary-button>Kirim Link Reset</x-primary-button>
         </div>

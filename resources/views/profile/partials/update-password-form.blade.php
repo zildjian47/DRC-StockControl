@@ -1,7 +1,7 @@
 <section>
     <header>
         <h2 class="panel-title">Perbarui Password</h2>
-        <p class="page-sub">Pastikan akun Anda menggunakan password yang kuat untuk menjaga keamanan.</p>
+        <p class="page-sub">Gunakan kombinasi password baru yang aman.</p>
     </header>
 
     <form method="post" action="{{ route('password.update') }}" class="mt-5 space-y-4">
@@ -54,4 +54,4 @@
             @endif
         </div>
     </form>
-</section>
+</section>  

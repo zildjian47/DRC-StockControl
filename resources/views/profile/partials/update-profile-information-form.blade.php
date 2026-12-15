@@ -1,9 +1,7 @@
 <section>
     <header>
         <h2 class="panel-title">Informasi Profil &amp; Identitas Petugas</h2>
-        <p class="page-sub">
-            Perbarui nama lengkap dan alamat email akun Anda. Perubahan Nama Lengkap akan otomatis diperbarui pada seluruh catatan riwayat transaksi Anda.
-        </p>
+        <p class="page-sub">Perbarui nama petugas dan alamat email login Anda.</p>
     </header>
 
     @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())
