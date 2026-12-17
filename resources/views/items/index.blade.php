@@ -388,24 +388,33 @@
                                 <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                             </div>
 
-                            <div x-show="allowsPo(addType)" class="space-y-2 pt-1 border-t border-slate-100">
+                            <div x-show="allowsKanban(addType)" class="space-y-2 pt-1 border-t border-slate-100">
                                 <div class="dlg-k">
-                                    Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
+                                    <span x-text="allowsPo(addType) ? 'Parameter PO & Buffer' : 'Parameter Label & Kanban'"></span>
+                                    <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                                    <div>
+                                <div class="grid grid-cols-1 gap-4 items-end"
+                                     :class="allowsPo(addType) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
+                                    <div x-show="allowsPo(addType)">
                                         <label class="lbl" for="add_po">Qty PO Sebulan</label>
-                                        <input id="add_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="addPo" placeholder="0" class="num w-full h-9">
+                                        <input id="add_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="addPo"
+                                               :disabled="!allowsPo(addType)" placeholder="0" class="num w-full h-9">
                                     </div>
-                                    <div>
+                                    <div x-show="allowsPo(addType)">
                                         <label class="lbl" for="add_wd">Working Days (WD)</label>
-                                        <input id="add_wd" type="number" min="0" max="366" name="working_days" x-model="addWd" placeholder="0" class="num w-full h-9">
+                                        <input id="add_wd" type="number" min="0" max="366" name="working_days" x-model="addWd"
+                                               :disabled="!allowsPo(addType)" placeholder="0" class="num w-full h-9">
                                     </div>
                                     <div>
                                         <label class="lbl" for="add_kb">Qty per Kanban</label>
-                                        <input id="add_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="addKb" placeholder="0" class="num w-full h-9">
+                                        <input id="add_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="addKb"
+                                               :disabled="!allowsKanban(addType)" placeholder="0" class="num w-full h-9">
                                     </div>
                                 </div>
+                                <p class="hint" x-show="!allowsPo(addType)" x-cloak
+                                   x-text="addType === 'RM'
+                                       ? 'Digunakan untuk tampilan QTY/BOX pada Label Rak.'
+                                       : 'Digunakan untuk tampilan QTY/KBN pada Product Label dan QTY/BOX pada Label Rak.'"></p>
                             </div>
 
                             <div x-show="!allowsPo(addType)" x-cloak class="alert alert-info text-xs">
@@ -482,7 +491,9 @@
                             <template x-if="editData.has_history">
                                 <div class="alert alert-crit text-xs">
                                     <x-icon name="alert" />
-                                    <div>Identitas utama terkunci karena sudah berriwayat. Foto part dan parameter PO tetap dapat diperbarui.</div>
+                                    <div x-text="allowsPo(editData.type)
+                                        ? 'Identitas utama terkunci karena sudah berriwayat. Foto part, parameter PO, dan Kanban tetap dapat diperbarui.'
+                                        : 'Identitas utama terkunci karena sudah berriwayat. Foto part dan Qty per Kanban tetap dapat diperbarui.'"></div>
                                 </div>
                             </template>
 
@@ -564,24 +575,33 @@
                                 <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                             </div>
 
-                            <div x-show="allowsPo(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
+                            <div x-show="allowsKanban(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
                                 <div class="dlg-k">
-                                    Parameter PO &amp; Buffer <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
+                                    <span x-text="allowsPo(editData.type) ? 'Parameter PO & Buffer' : 'Parameter Label & Kanban'"></span>
+                                    <span style="font-weight:400;text-transform:none;letter-spacing:0;color:var(--mut)">(Opsional)</span>
                                 </div>
-                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
-                                    <div>
+                                <div class="grid grid-cols-1 gap-4 items-end"
+                                     :class="allowsPo(editData.type) ? 'sm:grid-cols-3' : 'sm:grid-cols-2'">
+                                    <div x-show="allowsPo(editData.type)">
                                         <label class="lbl" for="edit_po">Qty PO Sebulan</label>
-                                        <input id="edit_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="editData.qty_po" placeholder="0" class="num w-full h-9">
+                                        <input id="edit_po" type="number" step="0.01" min="0" max="99999999.99" name="qty_po" x-model="editData.qty_po"
+                                               :disabled="!allowsPo(editData.type)" placeholder="0" class="num w-full h-9">
                                     </div>
-                                    <div>
+                                    <div x-show="allowsPo(editData.type)">
                                         <label class="lbl" for="edit_wd">Working Days (WD)</label>
-                                        <input id="edit_wd" type="number" min="0" max="366" name="working_days" x-model="editData.working_days" placeholder="0" class="num w-full h-9">
+                                        <input id="edit_wd" type="number" min="0" max="366" name="working_days" x-model="editData.working_days"
+                                               :disabled="!allowsPo(editData.type)" placeholder="0" class="num w-full h-9">
                                     </div>
                                     <div>
                                         <label class="lbl" for="edit_kb">Qty per Kanban</label>
-                                        <input id="edit_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="editData.qty_kanban" placeholder="0" class="num w-full h-9">
+                                        <input id="edit_kb" type="number" step="0.01" min="0" max="99999999.99" name="qty_kanban" x-model="editData.qty_kanban"
+                                               :disabled="!allowsKanban(editData.type)" placeholder="0" class="num w-full h-9">
                                     </div>
                                 </div>
+                                <p class="hint" x-show="!allowsPo(editData.type)" x-cloak
+                                   x-text="editData.type === 'RM'
+                                       ? 'Digunakan untuk tampilan QTY/BOX pada Label Rak.'
+                                       : 'Digunakan untuk tampilan QTY/KBN pada Product Label dan QTY/BOX pada Label Rak.'"></p>
                             </div>
 
                             <div x-show="!allowsPo(editData.type)" x-cloak class="alert alert-info text-xs">
@@ -594,7 +614,7 @@
                     <div class="panel-foot">
                         <button type="button" class="btn" @click="editOpen = false">Batal</button>
                         <button type="submit" class="btn btn-primary"
-                                :disabled="editData.has_history && !allowsPo(editData.type) && !editNewFile && !editRemoveImage">
+                                :disabled="editData.has_history && !allowsKanban(editData.type) && !editNewFile && !editRemoveImage">
                             Simpan Perubahan
                         </button>
                     </div>
@@ -893,6 +913,9 @@
                 allowsPo(t) {
                     return ['FG', 'FG/KOMPONEN', 'TRANSIT'].includes(t);
                 },
+                allowsKanban(t) {
+                    return ['FG', 'FG/KOMPONEN', 'TRANSIT', 'KOMPONEN', 'RM'].includes(t);
+                },
                 allowedCompanies(itemType) {
                     const map = {
                         'RM': ['SUPPLIER'],
@@ -945,6 +968,15 @@
                         }
                     });
                 },
+                validateKanbanParam(kb) {
+                    if (kb !== '' && kb !== null && (isNaN(Number(kb)) || Number(kb) < 0)) {
+                        return 'Qty per Kanban tidak boleh minus.';
+                    }
+                    if (kb !== '' && kb !== null && Number(kb) > MAX_QTY) {
+                        return 'Qty per Kanban melebihi batas maksimal 99.999.999,99.';
+                    }
+                    return '';
+                },
                 validatePoParams(po, wd, kb) {
                     if (po !== '' && po !== null && (isNaN(Number(po)) || Number(po) < 0)) {
                         return 'Qty PO Sebulan tidak boleh minus.';
@@ -958,13 +990,7 @@
                     if (wd !== '' && wd !== null && Number(wd) > 366) {
                         return 'Working Days (WD) maksimal 366 hari.';
                     }
-                    if (kb !== '' && kb !== null && (isNaN(Number(kb)) || Number(kb) < 0)) {
-                        return 'Qty per Kanban tidak boleh minus.';
-                    }
-                    if (kb !== '' && kb !== null && Number(kb) > MAX_QTY) {
-                        return 'Qty per Kanban melebihi batas maksimal 99.999.999,99.';
-                    }
-                    return '';
+                    return this.validateKanbanParam(kb);
                 },
                 submitAdd(formEl) {
                     this.addError = '';
@@ -995,6 +1021,12 @@
                             this.addError = poErr;
                             return;
                         }
+                    } else if (this.allowsKanban(this.addType)) {
+                        const kbErr = this.validateKanbanParam(this.addKb);
+                        if (kbErr) {
+                            this.addError = kbErr;
+                            return;
+                        }
                     }
                     if (this.$refs.addCompanySelect) {
                         this.$refs.addCompanySelect.value = String(this.addCompanyId);
@@ -1004,17 +1036,26 @@
                 submitEdit(formEl) {
                     this.editError = '';
                     if (this.editData.has_history) {
-                        if (!this.allowsPo(this.editData.type)) {
-                            if (!this.editNewFile && !this.editRemoveImage) {
-                                this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah berriwayat mengikuti BOM. Pilih atau hapus foto jika ingin memperbarui foto part.';
+                        if (this.allowsPo(this.editData.type)) {
+                            const poErr = this.validatePoParams(this.editData.qty_po, this.editData.working_days, this.editData.qty_kanban);
+                            if (poErr) {
+                                this.editError = poErr;
                                 return;
                             }
                             formEl.submit();
                             return;
                         }
-                        const poErr = this.validatePoParams(this.editData.qty_po, this.editData.working_days, this.editData.qty_kanban);
-                        if (poErr) {
-                            this.editError = poErr;
+                        if (this.allowsKanban(this.editData.type)) {
+                            const kbErr = this.validateKanbanParam(this.editData.qty_kanban);
+                            if (kbErr) {
+                                this.editError = kbErr;
+                                return;
+                            }
+                            formEl.submit();
+                            return;
+                        }
+                        if (!this.editNewFile && !this.editRemoveImage) {
+                            this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah berriwayat mengikuti BOM. Pilih atau hapus foto jika ingin memperbarui foto part.';
                             return;
                         }
                         formEl.submit();
@@ -1046,6 +1087,12 @@
                         const poErr = this.validatePoParams(this.editData.qty_po, this.editData.working_days, this.editData.qty_kanban);
                         if (poErr) {
                             this.editError = poErr;
+                            return;
+                        }
+                    } else if (this.allowsKanban(this.editData.type)) {
+                        const kbErr = this.validateKanbanParam(this.editData.qty_kanban);
+                        if (kbErr) {
+                            this.editError = kbErr;
                             return;
                         }
                     }

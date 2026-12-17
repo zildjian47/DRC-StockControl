@@ -104,7 +104,8 @@
         }
 
         /* =========================================================
-           TEMPLATE 1: LABEL RAK (STORE ... — 98mm x 50mm)
+           TEMPLATE 1A: LABEL RAK NON-RM (STORE ... — 98mm x 50mm)
+           QR diperkecil & dinaikkan di kolom kanan, Visual Part di bawah QR
            ========================================================= */
         .rack-card {
             width: 98mm;
@@ -155,7 +156,7 @@
         }
         .rack-title {
             font-weight: 800;
-            font-size: 10pt;
+            font-size: 9.8pt;
             letter-spacing: 0.03em;
             text-transform: uppercase;
             white-space: nowrap;
@@ -199,7 +200,7 @@
             overflow: hidden;
         }
         .rack-lbl {
-            font-size: 4.9pt;
+            font-size: 4.8pt;
             font-weight: 700;
             color: #64748B;
             letter-spacing: 0.04em;
@@ -207,7 +208,7 @@
             line-height: 1;
         }
         .rack-partname {
-            font-size: 8.2pt;
+            font-size: 8pt;
             font-weight: 800;
             color: #0F172A;
             line-height: 1.12;
@@ -215,27 +216,10 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            margin-top: 0.4mm;
-        }
-        .rack-mid {
-            display: flex;
-            align-items: flex-end;
-            gap: 2mm;
-            height: 16.4mm;
-            flex: 0 0 16.4mm;
-            overflow: hidden;
-        }
-        .rack-mid-left {
-            flex: 1 1 auto;
-            min-width: 0;
-            height: 16.4mm;
-            display: flex;
-            flex-direction: column;
-            justify-content: space-between;
-            overflow: hidden;
+            margin-top: 0.35mm;
         }
         .rack-partno {
-            font-size: 8.4pt;
+            font-size: 8.2pt;
             font-weight: 800;
             color: #1E293B;
             line-height: 1.1;
@@ -247,7 +231,7 @@
         .rack-qty-row {
             display: flex;
             align-items: stretch;
-            gap: 1.6mm;
+            gap: 1.8mm;
             height: 9.8mm;
             flex: 0 0 9.8mm;
             overflow: hidden;
@@ -295,7 +279,7 @@
             overflow: hidden;
         }
         .rack-bom-v {
-            font-size: 5.8pt;
+            font-size: 5.9pt;
             font-weight: 700;
             color: #0F172A;
             line-height: 1.15;
@@ -303,28 +287,71 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        .rack-visual {
-            width: 22.5mm;
-            height: 16.4mm;
-            flex: 0 0 22.5mm;
+        .rack-side-col {
+            width: 24mm;
+            height: 36.6mm;
+            flex: 0 0 24mm;
+            border-left: 1pt solid #243E6B;
             display: flex;
             flex-direction: column;
-            justify-content: flex-end;
+            background: #FFFFFF;
             overflow: hidden;
         }
+        .rack-qr-top {
+            height: 19.6mm;
+            flex: 0 0 19.6mm;
+            padding: 0.8mm 1mm 0.7mm;
+            border-bottom: 0.75pt solid #CBD5E1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+        }
+        .rack-qr-lbl {
+            font-size: 4.8pt;
+            font-weight: 800;
+            color: #243E6B;
+            letter-spacing: 0.04em;
+            line-height: 1;
+            margin-bottom: 0.6mm;
+        }
+        .rack-qr-img {
+            width: 15.5mm;
+            height: 15.5mm;
+            display: block;
+            object-fit: contain;
+        }
+        .rack-vis-bot {
+            height: 17mm;
+            flex: 0 0 17mm;
+            padding: 0.6mm 1.1mm 0.8mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: space-between;
+            overflow: hidden;
+        }
+        .rack-vis-lbl {
+            font-size: 4.4pt;
+            font-weight: 700;
+            color: #64748B;
+            letter-spacing: 0.04em;
+            text-transform: uppercase;
+            line-height: 1;
+        }
         .rack-visual-box {
-            width: 22.5mm;
-            height: 13.6mm;
-            flex: 0 0 13.6mm;
-            margin-top: 0.5mm;
-            border: 1pt solid #CBD5E1;
+            width: 21.6mm;
+            height: 13mm;
+            flex: 0 0 13mm;
+            border: 0.8pt solid #CBD5E1;
             border-radius: 1.5px;
             background: #FFFFFF;
             display: flex;
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            padding: 0.6mm;
+            padding: 0.5mm;
         }
         .rack-visual-box img {
             width: 100%;
@@ -333,32 +360,6 @@
             max-height: 100%;
             object-fit: contain;
             display: block;
-        }
-        .rack-qr-col {
-            width: 21.5mm;
-            height: 36.6mm;
-            flex: 0 0 21.5mm;
-            border-left: 1pt solid #243E6B;
-            padding: 1mm 1.2mm;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            background: #FFFFFF;
-            overflow: hidden;
-        }
-        .rack-qr-lbl {
-            font-size: 5.4pt;
-            font-weight: 800;
-            color: #243E6B;
-            letter-spacing: 0.04em;
-            margin-bottom: 0.8mm;
-        }
-        .rack-qr-img {
-            width: 18.2mm;
-            height: 18.2mm;
-            display: block;
-            object-fit: contain;
         }
         .rack-mon-head {
             background: #2C4673;
@@ -402,6 +403,336 @@
         .rack-mon-tbl td {
             background: #FFFFFF;
             border-right: 1pt solid #94A3B8;
+        }
+
+        /* =========================================================
+           TEMPLATE 1B: LABEL RAK RAW MATERIAL (A4 PORTRAIT ÷ 3)
+           Ukuran 194mm x 86mm · Jarak potong 8mm antar baris (3 baris/halaman)
+           ========================================================= */
+        .rm-rack-list {
+            display: block;
+        }
+        .rm-lbl-wrap {
+            width: 194mm;
+            margin: 0 auto 8mm;
+            break-inside: avoid;
+            page-break-inside: avoid;
+            background: #FFFFFF;
+            box-shadow: 0 1px 4px rgba(15, 30, 51, 0.12);
+        }
+        .rm-lbl-wrap:last-child {
+            margin-bottom: 0;
+        }
+        .rm-rack-card {
+            width: 194mm;
+            height: 86mm;
+            border: 1.2pt solid #0F172A;
+            background: #FFFFFF;
+            color: #0F172A;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-head {
+            height: 13mm;
+            flex: 0 0 13mm;
+            display: flex;
+            border-bottom: 1pt solid #0F172A;
+            overflow: hidden;
+        }
+        .rm-brand {
+            width: 34mm;
+            flex: 0 0 34mm;
+            border-right: 1pt solid #0F172A;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 19pt;
+            font-weight: 800;
+            font-style: italic;
+            letter-spacing: -0.02em;
+            line-height: 1;
+            color: #0F172A;
+        }
+        .rm-title {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14.5pt;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            color: #0F172A;
+            line-height: 1;
+        }
+        .rm-rak {
+            width: 38mm;
+            flex: 0 0 38mm;
+            border-left: 1pt solid #0F172A;
+            padding: 1.2mm 2mm;
+            display: flex;
+            flex-direction: column;
+        }
+        .rm-k {
+            font-size: 6.4pt;
+            font-weight: 700;
+            color: #475569;
+            letter-spacing: 0.03em;
+            text-transform: uppercase;
+            line-height: 1;
+        }
+        .rm-mid {
+            height: 49mm;
+            flex: 0 0 49mm;
+            display: flex;
+            border-bottom: 1pt solid #0F172A;
+            overflow: hidden;
+        }
+        .rm-mid-left {
+            flex: 1 1 auto;
+            min-width: 0;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-row-partno {
+            height: 16mm;
+            flex: 0 0 16mm;
+            border-bottom: 1pt solid #0F172A;
+            padding: 1mm 2.5mm;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-row-partname {
+            height: 16mm;
+            flex: 0 0 16mm;
+            border-bottom: 1pt solid #0F172A;
+            padding: 1mm 2.5mm;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-v-lg {
+            flex: 1 1 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14pt;
+            font-weight: 800;
+            color: #0F172A;
+            line-height: 1.1;
+            text-align: center;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .rm-v-md {
+            flex: 1 1 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12.5pt;
+            font-weight: 800;
+            color: #0F172A;
+            line-height: 1.15;
+            text-align: center;
+            text-transform: uppercase;
+            overflow: hidden;
+        }
+        .rm-v-clamp {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            word-break: break-word;
+        }
+        .rm-row-spec {
+            height: 17mm;
+            flex: 0 0 17mm;
+            display: flex;
+            overflow: hidden;
+        }
+        .rm-spec-box {
+            flex: 1 1 auto;
+            min-width: 0;
+            border-right: 1pt solid #0F172A;
+            padding: 1mm 2.5mm;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-v-spec {
+            flex: 1 1 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 11.8pt;
+            font-weight: 800;
+            color: #0F172A;
+            line-height: 1.15;
+            text-align: center;
+            text-transform: uppercase;
+            overflow: hidden;
+        }
+        .rm-metric-box {
+            width: 27mm;
+            flex: 0 0 27mm;
+            border-right: 1pt solid #0F172A;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-metric-box:last-child {
+            border-right: 0;
+        }
+        .rm-metric-h {
+            height: 5mm;
+            flex: 0 0 5mm;
+            border-bottom: 0.8pt solid #0F172A;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 6.8pt;
+            font-weight: 800;
+            letter-spacing: 0.03em;
+            color: #0F172A;
+            text-transform: uppercase;
+            line-height: 1;
+        }
+        .rm-metric-v {
+            flex: 1 1 auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 0 1mm;
+            text-align: center;
+            overflow: hidden;
+        }
+        .rm-metric-num {
+            font-size: 11.2pt;
+            font-weight: 800;
+            color: #0F172A;
+            line-height: 1.05;
+            font-variant-numeric: tabular-nums;
+            word-break: break-word;
+        }
+        .rm-metric-uom {
+            font-size: 5.8pt;
+            font-weight: 700;
+            color: #475569;
+            margin-top: 0.6mm;
+            line-height: 1;
+        }
+        .rm-qr-col {
+            width: 38mm;
+            flex: 0 0 38mm;
+            border-left: 1pt solid #0F172A;
+            padding: 2mm 1.5mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: #FFFFFF;
+            overflow: hidden;
+        }
+        .rm-qr-lbl {
+            font-size: 6.8pt;
+            font-weight: 800;
+            letter-spacing: 0.05em;
+            color: #0F172A;
+            margin-bottom: 1.4mm;
+            line-height: 1;
+        }
+        .rm-qr-img {
+            width: 32mm;
+            height: 32mm;
+            display: block;
+            object-fit: contain;
+        }
+        .rm-foot {
+            height: 24mm;
+            flex: 1 1 auto;
+            display: flex;
+            overflow: hidden;
+        }
+        .rm-parties {
+            width: 66mm;
+            flex: 0 0 66mm;
+            border-right: 1pt solid #0F172A;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .rm-party-row {
+            height: 12mm;
+            flex: 0 0 12mm;
+            border-bottom: 1pt solid #0F172A;
+            display: flex;
+            align-items: center;
+            background: #FFFFFF;
+            overflow: hidden;
+        }
+        .rm-party-row:last-child {
+            border-bottom: 0;
+            flex: 1 1 auto;
+        }
+        .rm-party-k {
+            width: 15.5mm;
+            flex: 0 0 15.5mm;
+            height: 100%;
+            padding-left: 2mm;
+            border-right: 0.8pt solid #CBD5E1;
+            display: flex;
+            align-items: center;
+            font-size: 6.8pt;
+            font-weight: 800;
+            color: #475569;
+            text-transform: uppercase;
+            line-height: 1;
+        }
+        .rm-party-v {
+            flex: 1 1 auto;
+            min-width: 0;
+            padding: 0 2.5mm;
+            text-align: center;
+            font-size: 11pt;
+            font-weight: 800;
+            color: #0F172A;
+            text-transform: uppercase;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .rm-stok-col {
+            flex: 1 1 0;
+            border-right: 1pt solid #0F172A;
+            display: flex;
+            flex-direction: column;
+            background: #FFFFFF;
+        }
+        .rm-stok-col:last-child {
+            border-right: 0;
+        }
+        .rm-stok-h {
+            height: 6.5mm;
+            flex: 0 0 6.5mm;
+            border-bottom: 0.8pt solid #0F172A;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 7.8pt;
+            font-weight: 800;
+            color: #0F172A;
+            text-transform: uppercase;
+            line-height: 1;
+        }
+        .rm-stok-body {
+            flex: 1 1 auto;
+            background: #FFFFFF;
         }
 
         /* =========================================================
@@ -720,7 +1051,8 @@
                 overflow: visible !important;
                 padding: 0 !important;
             }
-            .lbl-wrap {
+            .lbl-wrap,
+            .rm-lbl-wrap {
                 box-shadow: none !important;
             }
             .print-break-before {
@@ -789,7 +1121,7 @@
                     <button type="button" @click="template = 'rack'"
                             class="px-2.5 py-1 rounded font-semibold transition"
                             :class="template === 'rack' ? 'bg-white text-slate-900' : 'text-slate-200 hover:text-white'">
-                        Label Rak (10×5)
+                        Label Rak
                     </button>
                     <button type="button" @click="template = 'label'"
                             class="px-2.5 py-1 rounded font-semibold transition"
@@ -971,6 +1303,9 @@
                                         <span class="text-slate-500 num" x-text="' (' + item.company_code + ' · ' + item.uom + ')'"></span>
                                     </div>
                                     <span class="pill pill-neu flex-none"
+                                          x-show="template === 'rack'"
+                                          x-text="item.type === 'RM' ? 'RM · A4÷3' : 'RAK · 10×5'"></span>
+                                    <span class="pill pill-neu flex-none"
                                           x-show="template === 'label'"
                                           x-text="item.label_kind === 'material' ? 'QC PASS · 10×8' : 'PRODUCT · 10×6'"></span>
                                 </div>
@@ -999,38 +1334,43 @@
                 </div>
 
                 <p class="hint" style="margin: 0">
-                    Setelan cetak: <b>A4 Portrait · Scale 100% · Background graphics aktif</b>. Ukuran 10×6 cm dan 10×8 cm dipisah halaman otomatis.
+                    Setelan cetak: <b>A4 Portrait · Scale 100% · Background graphics aktif</b>. Template berbeda ukuran dipisah halaman otomatis (Label Rak RM = 3 baris/halaman A4 dengan jarak potong 8 mm).
                 </p>
             </div>
         </section>
 
         {{-- =====================================================================
-             MODE 1: PRATINJAU & CETAK LABEL RAK (10×5 CM)
+             MODE 1: PRATINJAU & CETAK LABEL RAK (NON-RM 10×5 CM & RM A4 ÷ 3)
              ===================================================================== --}}
         <template x-if="template === 'rack' && expandedCards.length > 0">
-            <div class="preview-scroll">
-                <div class="qr-grid" :class="'layout-' + layout">
-                    <template x-for="card in expandedCards" :key="'rk-' + card._key">
-                        <div class="lbl-wrap">
-                            <article class="rack-card">
-                                <div class="rack-top">
-                                    <div class="rack-left">
-                                        <div class="rack-banner">
-                                            <span class="rack-logo">DRC</span>
-                                            <span class="rack-title" x-text="card.rack_title"></span>
-                                        </div>
-                                        <div class="rack-party">
-                                            <span class="rack-party-k" x-text="card.party_label"></span>
-                                            <span class="rack-party-v" x-text="card.company_name"></span>
-                                        </div>
-                                        <div class="rack-info">
-                                            <div>
-                                                <div class="rack-lbl">PART NAME</div>
-                                                <div class="rack-partname" x-text="card.part_name"></div>
-                                            </div>
+            <div>
+                {{-- GRUP 1A: LABEL RAK NON-RM (98mm x 50mm) --}}
+                <div class="qr-group-block" x-show="nonRmRackCards.length > 0">
+                    <div class="qr-group-head no-print">
+                        <span>Label Rak · 10×5 cm</span>
+                        <span class="count-chip"><span x-text="nonRmRackCards.length"></span><span>LABEL</span></span>
+                    </div>
+                    <div class="preview-scroll">
+                        <div class="qr-grid" :class="'layout-' + layout">
+                            <template x-for="card in nonRmRackCards" :key="'rk-' + card._key">
+                                <div class="lbl-wrap">
+                                    <article class="rack-card">
+                                        <div class="rack-top">
+                                            <div class="rack-left">
+                                                <div class="rack-banner">
+                                                    <span class="rack-logo">DRC</span>
+                                                    <span class="rack-title" x-text="card.rack_title"></span>
+                                                </div>
+                                                <div class="rack-party">
+                                                    <span class="rack-party-k" x-text="card.party_label"></span>
+                                                    <span class="rack-party-v" x-text="card.company_name"></span>
+                                                </div>
+                                                <div class="rack-info">
+                                                    <div>
+                                                        <div class="rack-lbl">PART NAME</div>
+                                                        <div class="rack-partname" x-text="card.part_name"></div>
+                                                    </div>
 
-                                            <div class="rack-mid">
-                                                <div class="rack-mid-left">
                                                     <div>
                                                         <div class="rack-lbl">PART NO</div>
                                                         <div class="rack-partno num" x-text="card.part_no"></div>
@@ -1054,41 +1394,135 @@
                                                         </div>
                                                     </div>
                                                 </div>
+                                            </div>
 
-                                                <div class="rack-visual">
-                                                    <div class="rack-lbl">VISUAL PART</div>
+                                            <div class="rack-side-col">
+                                                <div class="rack-qr-top">
+                                                    <div class="rack-qr-lbl">SCAN HERE</div>
+                                                    <img class="rack-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
+                                                </div>
+                                                <div class="rack-vis-bot">
+                                                    <div class="rack-vis-lbl">VISUAL PART</div>
                                                     <div class="rack-visual-box">
                                                         <img x-show="card.image_url" :src="card.image_url" :alt="card.part_name" decoding="async">
                                                     </div>
                                                 </div>
                                             </div>
                                         </div>
-                                    </div>
 
-                                    <div class="rack-qr-col">
-                                        <div class="rack-qr-lbl">SCAN HERE</div>
-                                        <img class="rack-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
-                                    </div>
+                                        <div class="rack-mon-head" x-text="'MONITORING STOK ' + card.type"></div>
+                                        <table class="rack-mon-tbl">
+                                            <thead>
+                                                <tr>
+                                                    <th x-text="'STD MIN (' + card.uom + ')'"></th>
+                                                    <th x-text="'STD MAKS (' + card.uom + ')'"></th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                <tr>
+                                                    <td></td>
+                                                    <td></td>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </article>
                                 </div>
-
-                                <div class="rack-mon-head" x-text="'MONITORING STOK ' + card.type"></div>
-                                <table class="rack-mon-tbl">
-                                    <thead>
-                                        <tr>
-                                            <th x-text="'STD MIN (' + card.uom + ')'"></th>
-                                            <th x-text="'STD MAKS (' + card.uom + ')'"></th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        <tr>
-                                            <td></td>
-                                            <td></td>
-                                        </tr>
-                                    </tbody>
-                                </table>
-                            </article>
+                            </template>
                         </div>
-                    </template>
+                    </div>
+                </div>
+
+                {{-- GRUP 1B: LABEL RAK RAW MATERIAL (A4 PORTRAIT ÷ 3 — 194mm x 86mm, 3 BARIS/HALAMAN) --}}
+                <div class="qr-group-block"
+                     x-show="rmRackCards.length > 0"
+                     :class="nonRmRackCards.length > 0 ? 'print-break-before' : ''">
+                    <div class="qr-group-head no-print">
+                        <span>Label Rak Raw Material · A4 ÷ 3 (19,4×8,6 cm · 3 Baris/Halaman)</span>
+                        <span class="count-chip"><span x-text="rmRackCards.length"></span><span>LABEL</span></span>
+                    </div>
+                    <div class="preview-scroll">
+                        <div class="rm-rack-list">
+                            <template x-for="card in rmRackCards" :key="'rmrk-' + card._key">
+                                <div class="rm-lbl-wrap">
+                                    <article class="rm-rack-card">
+                                        {{-- BARIS 1: HEADER DRC · LINE STORE RAW MATERIAL · RAK --}}
+                                        <div class="rm-head">
+                                            <div class="rm-brand">DRC</div>
+                                            <div class="rm-title">LINE STORE RAW MATERIAL</div>
+                                            <div class="rm-rak">
+                                                <span class="rm-k">RAK :</span>
+                                            </div>
+                                        </div>
+
+                                        {{-- BARIS 2–4: PART NO · PART NAME · SPEC RM + BQ + QTY/KBN | QR CODE --}}
+                                        <div class="rm-mid">
+                                            <div class="rm-mid-left">
+                                                <div class="rm-row-partno">
+                                                    <span class="rm-k">PART NO :</span>
+                                                    <div class="rm-v-lg num" x-text="card.rm_part_no"></div>
+                                                </div>
+                                                <div class="rm-row-partname">
+                                                    <span class="rm-k">PART NAME :</span>
+                                                    <div class="rm-v-md">
+                                                        <span class="rm-v-clamp" x-text="card.rm_part_name"></span>
+                                                    </div>
+                                                </div>
+                                                <div class="rm-row-spec">
+                                                    <div class="rm-spec-box">
+                                                        <span class="rm-k">SPEC RAW MATERIAL :</span>
+                                                        <div class="rm-v-spec">
+                                                            <span class="rm-v-clamp" x-text="card.part_name"></span>
+                                                        </div>
+                                                    </div>
+                                                    <div class="rm-metric-box">
+                                                        <div class="rm-metric-h">BQ</div>
+                                                        <div class="rm-metric-v">
+                                                            <div class="rm-metric-num num" x-text="card.rm_bq"></div>
+                                                            <div class="rm-metric-uom" x-show="card.rm_bq !== '-'" x-text="card.uom"></div>
+                                                        </div>
+                                                    </div>
+                                                    <div class="rm-metric-box">
+                                                        <div class="rm-metric-h">QTY / KBN</div>
+                                                        <div class="rm-metric-v">
+                                                            <div class="rm-metric-num num" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
+                                                            <div class="rm-metric-uom" x-text="card.uom"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            <div class="rm-qr-col">
+                                                <div class="rm-qr-lbl">SCAN HERE</div>
+                                                <img class="rm-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
+                                            </div>
+                                        </div>
+
+                                        {{-- BARIS 5: SUPP & CUST (POLOS) · STOK MIN · STOK MAX --}}
+                                        <div class="rm-foot">
+                                            <div class="rm-parties">
+                                                <div class="rm-party-row">
+                                                    <div class="rm-party-k">SUPP :</div>
+                                                    <div class="rm-party-v" x-text="card.rm_supplier"></div>
+                                                </div>
+                                                <div class="rm-party-row">
+                                                    <div class="rm-party-k">CUST :</div>
+                                                    <div class="rm-party-v" x-text="card.rm_customer"></div>
+                                                </div>
+                                            </div>
+                                            <div class="rm-stok-col">
+                                                <div class="rm-stok-h" x-text="'STOK MIN (' + card.uom + ')'"></div>
+                                                <div class="rm-stok-body"></div>
+                                            </div>
+                                            <div class="rm-stok-col">
+                                                <div class="rm-stok-h" x-text="'STOK MAX (' + card.uom + ')'"></div>
+                                                <div class="rm-stok-body"></div>
+                                            </div>
+                                        </div>
+                                    </article>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
                 </div>
             </div>
         </template>
@@ -1326,6 +1760,8 @@
                 qrUriCache: {},
                 totalStickers: 0,
                 expandedCards: [],
+                nonRmRackCards: [],
+                rmRackCards: [],
                 productCards: [],
                 materialCards: [],
 
@@ -1345,6 +1781,8 @@
                 },
                 rebuildCards() {
                     const all = [];
+                    const nonRmRacks = [];
+                    const rmRacks = [];
                     const prods = [];
                     const mats = [];
                     let total = 0;
@@ -1362,6 +1800,11 @@
                                 _qrUri: uri
                             };
                             all.push(card);
+                            if (it.type === 'RM') {
+                                rmRacks.push(card);
+                            } else {
+                                nonRmRacks.push(card);
+                            }
                             if (it.label_kind === 'material') {
                                 mats.push(card);
                             } else {
@@ -1372,6 +1815,8 @@
 
                     this.totalStickers = total;
                     this.expandedCards = all;
+                    this.nonRmRackCards = nonRmRacks;
+                    this.rmRackCards = rmRacks;
                     this.productCards = prods;
                     this.materialCards = mats;
                 },

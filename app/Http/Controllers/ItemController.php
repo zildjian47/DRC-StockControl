@@ -84,7 +84,7 @@ class ItemController extends Controller
     }
 
     /**
-     * Halaman cetak Label QR Rak (STORE ... 10x5 cm) & Label Barang per Tipe Item
+     * Halaman cetak Label QR Rak (Non-RM 10x5 cm & RM A4 ÷ 3) & Label Barang per Tipe Item
      * (QC PASS 10x8 cm & PRODUCT LABEL 10x6 cm) lengkap dengan pengatur Qty & muat cepat per tipe.
      */
     public function qrPrint(Request $request)
@@ -123,18 +123,104 @@ class ItemController extends Controller
             'company',
             'bomsAsOutput.inputItem',
             'bomsAsOutput.process',
-            'bomsAsInput.outputItem',
+            'bomsAsInput.outputItem.company',
             'bomsAsInput.process',
         ];
 
-        $formatLabel = function (Item $it, int $qty = 1): array {
+        $allActiveModels = Item::with($eager)
+            ->orderBy('type')
+            ->orderBy('part_name')
+            ->get();
+
+        $itemsById = $allActiveModels->keyBy('id');
+
+        $stripCompanyPrefix = function (?string $code): string {
+            $raw = trim((string) $code);
+            if ($raw === '') {
+                return '-';
+            }
+            $stripped = preg_replace('/^(?:CUST|CUS|SUPP|SUP|INT)[\-\s_]+/i', '', $raw);
+            return ($stripped !== null && trim($stripped) !== '') ? trim($stripped) : $raw;
+        };
+
+        $formatBq = function (float $val): string {
+            if ($val <= 0) {
+                return '-';
+            }
+            $rounded = round($val, 3);
+            if ($rounded <= 0.0) {
+                $raw = rtrim(rtrim(number_format($val, 6, ',', '.'), '0'), ',');
+                return $raw !== '' ? $raw : '-';
+            }
+            $formatted = number_format($rounded, 3, ',', '.');
+            $formatted = rtrim($formatted, '0');
+            $formatted = rtrim($formatted, ',');
+            return $formatted !== '' ? $formatted : '-';
+        };
+
+        $joinLimited = function (array $values, int $limit = 2, string $sep = ' / '): string {
+            $unique = array_values(array_unique(array_filter(
+                array_map(fn ($v) => trim((string) $v), $values),
+                fn ($v) => $v !== '' && $v !== '-'
+            )));
+
+            $count = count($unique);
+            if ($count === 0) {
+                return '-';
+            }
+            if ($count <= $limit) {
+                return implode($sep, $unique);
+            }
+            return implode($sep, array_slice($unique, 0, $limit)) . ' (+' . ($count - $limit) . ')';
+        };
+
+        // Telusuri BOM bertingkat ke hilir secara in-memory untuk menemukan Customer akhir dari sebuah RM
+        $resolveRmCustomers = function (int $startItemId) use ($itemsById, $stripCompanyPrefix): array {
+            $customers = [];
+            $visited   = [];
+            $queue     = [$startItemId];
+
+            while (!empty($queue)) {
+                $currId = array_shift($queue);
+                if (isset($visited[$currId])) {
+                    continue;
+                }
+                $visited[$currId] = true;
+
+                $curr = $itemsById->get($currId);
+                if (!$curr) {
+                    continue;
+                }
+
+                foreach ($curr->bomsAsInput as $b) {
+                    $outId = (int) $b->output_item_id;
+                    $out   = $itemsById->get($outId);
+                    if (!$out) {
+                        continue;
+                    }
+                    if (($out->company->type_company ?? null) === 'CUSTOMER') {
+                        $short = $stripCompanyPrefix($out->company->company_code ?? '');
+                        if ($short !== '-' && !in_array($short, $customers, true)) {
+                            $customers[] = $short;
+                        }
+                    }
+                    if (!isset($visited[$outId])) {
+                        $queue[] = $outId;
+                    }
+                }
+            }
+
+            return $customers;
+        };
+
+        $formatLabel = function (Item $it, int $qty = 1) use ($stripCompanyPrefix, $formatBq, $joinLimited, $resolveRmCustomers): array {
             $companyCode  = $it->company->company_code ?? 'INTERNAL';
             $companyName  = $it->company->company_name ?? 'PT. Dian Raya Cipta';
             $companyType  = $it->company->type_company ?? 'INTERNAL';
-            $strippedCode = preg_replace('/^(?:CUST|CUS|SUPP|SUP|INT)[\-\s_]+/i', '', trim((string) $companyCode));
-            $companyShort = ($strippedCode !== null && trim($strippedCode) !== '')
-                ? trim($strippedCode)
-                : $companyCode;
+            $companyShort = $stripCompanyPrefix($companyCode);
+            if ($companyShort === '-') {
+                $companyShort = $companyCode;
+            }
 
             // Proses & material pembentuk (untuk Label Rak FG / FG-KOMPONEN / KOMPONEN Internal)
             $outBoms = $it->bomsAsOutput->filter(fn ($b) => $b->inputItem && !$b->inputItem->trashed());
@@ -153,28 +239,47 @@ class ItemController extends Controller
                 ->unique()
                 ->values();
 
-            // Tujuan produk output (untuk Label Material RM / KOMPONEN Supplier)
+            // Tujuan produk output (untuk Label Material RM / KOMPONEN Supplier & Label Rak RM)
             $inBoms = $it->bomsAsInput->filter(fn ($b) => $b->outputItem && !$b->outputItem->trashed());
 
             $targetOutputs = $inBoms
                 ->map(function ($b) {
                     $out = $b->outputItem;
                     return [
-                        'id'    => $out->id,
-                        'label' => ($out->part_no ? $out->part_no . ' - ' : '') . $out->part_name,
+                        'id'        => $out->id,
+                        'part_no'   => $out->part_no ?: '-',
+                        'part_name' => $out->part_name,
+                        'qty_usage' => (float) $b->qty_usage,
+                        'label'     => ($out->part_no ? $out->part_no . ' - ' : '') . $out->part_name,
                     ];
                 })
-                ->unique('id')
                 ->values();
 
-            $targetCount = $targetOutputs->count();
+            $uniqueTargets = $targetOutputs->unique('id')->values();
+            $targetCount   = $uniqueTargets->count();
             if ($targetCount === 0) {
                 $targetDisplay = '-';
             } elseif ($targetCount <= 2) {
-                $targetDisplay = $targetOutputs->pluck('label')->implode(', ');
+                $targetDisplay = $uniqueTargets->pluck('label')->implode(', ');
             } else {
-                $targetDisplay = $targetOutputs->take(2)->pluck('label')->implode(', ')
+                $targetDisplay = $uniqueTargets->take(2)->pluck('label')->implode(', ')
                     . ' (+' . ($targetCount - 2) . ' PART LAIN)';
+            }
+
+            // Bidang khusus Label Rak Raw Material (A4 ÷ 3) — tetap "-" jika belum ada BOM
+            $rmPartNo   = '-';
+            $rmPartName = '-';
+            $rmBq       = '-';
+            $rmCustomer = '-';
+            if ($it->type === 'RM' && $targetCount > 0) {
+                $rmPartNo   = $joinLimited($uniqueTargets->pluck('part_no')->all(), 2, ' / ');
+                $rmPartName = $joinLimited($uniqueTargets->pluck('part_name')->all(), 2, ' / ');
+                $rmBq       = $joinLimited(
+                    $targetOutputs->map(fn ($r) => $formatBq((float) $r['qty_usage']))->all(),
+                    2,
+                    ' / '
+                );
+                $rmCustomer = $joinLimited($resolveRmCustomers((int) $it->id), 2, ' / ');
             }
 
             $isMaterialLabel = $it->type === 'RM'
@@ -239,6 +344,11 @@ class ItemController extends Controller
                 'processes_text'        => $processes->isNotEmpty() ? $processes->implode(' / ') : '-',
                 'materials_text'        => $materials->isNotEmpty() ? $materials->implode(', ') : '-',
                 'target_display'        => $targetDisplay,
+                'rm_part_no'            => $rmPartNo,
+                'rm_part_name'          => $rmPartName,
+                'rm_bq'                 => $rmBq,
+                'rm_supplier'           => $companyShort,
+                'rm_customer'           => $rmCustomer,
                 'is_shared'             => $targetCount > 1,
                 'target_count'          => $targetCount,
                 'scan_checks'           => $scanChecks,
@@ -249,11 +359,8 @@ class ItemController extends Controller
             ];
         };
 
-        // Ambil & format seluruh item aktif sekali saja (hindari query & pemetaan BOM ganda)
-        $allActiveItems = Item::with($eager)
-            ->orderBy('type')
-            ->orderBy('part_name')
-            ->get()
+        // Format seluruh item aktif sekali saja (0 query tambahan)
+        $allActiveItems = $allActiveModels
             ->map(fn (Item $it) => $formatLabel($it, 1))
             ->values();
 
@@ -322,8 +429,9 @@ class ItemController extends Controller
             'part_name' => strtoupper(trim((string) $request->part_name)),
         ]);
 
-        $type     = (string) $request->input('type');
-        $allowsPo = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN'], true);
+        $type         = (string) $request->input('type');
+        $allowsPo     = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN'], true);
+        $allowsKanban = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN', 'KOMPONEN', 'RM'], true);
 
         $rules = [
             'part_no' => [
@@ -347,6 +455,8 @@ class ItemController extends Controller
         if ($allowsPo) {
             $rules['qty_po']       = 'nullable|numeric|min:0|max:' . Item::MAX_QTY;
             $rules['working_days'] = 'nullable|integer|min:0|max:366';
+        }
+        if ($allowsKanban) {
             $rules['qty_kanban']   = 'nullable|numeric|min:0|max:' . Item::MAX_QTY;
         }
 
@@ -378,10 +488,10 @@ class ItemController extends Controller
             : null;
 
         try {
-            DB::transaction(function () use ($request, $allowsPo, $uploadedImagePath) {
+            DB::transaction(function () use ($request, $allowsPo, $allowsKanban, $uploadedImagePath) {
                 $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
                 $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
-                $qtyKanban   = ($allowsPo && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
+                $qtyKanban   = ($allowsKanban && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
 
                 $calc = $allowsPo
                     ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
@@ -425,8 +535,9 @@ class ItemController extends Controller
                 'part_name' => strtoupper(trim((string) $request->part_name)),
             ]);
 
-            $type     = (string) $request->input('type', $item->type);
-            $allowsPo = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN'], true);
+            $type         = (string) $request->input('type', $item->type);
+            $allowsPo     = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN'], true);
+            $allowsKanban = in_array($type, ['FG', 'TRANSIT', 'FG/KOMPONEN', 'KOMPONEN', 'RM'], true);
 
             $rules = [
                 'part_no' => [
@@ -451,6 +562,8 @@ class ItemController extends Controller
             if ($allowsPo) {
                 $rules['qty_po']       = 'nullable|numeric|min:0|max:' . Item::MAX_QTY;
                 $rules['working_days'] = 'nullable|integer|min:0|max:366';
+            }
+            if ($allowsKanban) {
                 $rules['qty_kanban']   = 'nullable|numeric|min:0|max:' . Item::MAX_QTY;
             }
 
@@ -478,7 +591,7 @@ class ItemController extends Controller
 
             $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
             $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
-            $qtyKanban   = ($allowsPo && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
+            $qtyKanban   = ($allowsKanban && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
 
             $calc = $allowsPo
                 ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
@@ -538,22 +651,37 @@ class ItemController extends Controller
                 'qty_kanban.max' => 'Qty Kanban maksimal 99.999.999,99.',
             ]);
 
-            $hasImageChange = $request->hasFile('image') || $request->boolean('remove_image');
-
             if (in_array($item->type, ['RM', 'KOMPONEN'], true)) {
-                if (!$hasImageChange) {
+                $hasImageChange  = $request->hasFile('image') || $request->boolean('remove_image');
+                $hasKanbanChange = $request->has('qty_kanban');
+
+                if (!$hasImageChange && !$hasKanbanChange) {
                     return back()->with('error', 'Parameter item bertipe ' . $item->type . ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis.');
                 }
 
-                $uploadedPath   = $request->hasFile('image')
-                    ? $this->storeOptimizedItemImage($request->file('image'))
-                    : null;
-                $newImagePath   = $request->hasFile('image') ? $uploadedPath : null;
-                $shouldCleanOld = !empty($oldImage);
+                $qtyKanban = $hasKanbanChange
+                    ? ($request->filled('qty_kanban') ? round((float) $request->qty_kanban, 2) : 0)
+                    : (float) $item->qty_kanban;
+
+                $newImagePath   = $oldImage;
+                $uploadedPath   = null;
+                $shouldCleanOld = false;
+
+                if ($request->hasFile('image')) {
+                    $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                    $newImagePath   = $uploadedPath;
+                    $shouldCleanOld = !empty($oldImage);
+                } elseif ($request->boolean('remove_image')) {
+                    $newImagePath   = null;
+                    $shouldCleanOld = !empty($oldImage);
+                }
 
                 try {
-                    DB::transaction(function () use ($item, $newImagePath) {
-                        $item->update(['image_path' => $newImagePath]);
+                    DB::transaction(function () use ($item, $qtyKanban, $newImagePath) {
+                        $item->update([
+                            'image_path' => $newImagePath,
+                            'qty_kanban' => $qtyKanban,
+                        ]);
                     });
                 } catch (Throwable $e) {
                     $this->deleteItemImage($uploadedPath);
@@ -564,7 +692,7 @@ class ItemController extends Controller
                     $this->deleteItemImage($oldImage);
                 }
 
-                return redirect()->route('items.index')->with('success', 'Foto visual part berhasil diperbarui.');
+                return redirect()->route('items.index')->with('success', 'Data Master Item berhasil diperbarui.');
             }
 
             $qtyPo       = $request->filled('qty_po') ? round((float) $request->qty_po, 2) : 0;
