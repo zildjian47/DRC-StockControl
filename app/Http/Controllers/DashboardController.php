@@ -7,7 +7,6 @@ use App\Models\Inbound;
 use App\Models\LotTracer;
 use App\Models\ProblemDelay;
 use App\Models\Production;
-use App\Models\ProductionNg;
 use App\Services\StockSnapshotService;
 use Carbon\Carbon;
 
@@ -26,10 +25,6 @@ class DashboardController extends Controller
 
         $outputToday  = Production::whereBetween('date_time', [$todayStart, $todayEnd])->sum('qty');
         $inboundToday = Inbound::whereBetween('date_time', [$todayStart, $todayEnd])->count();
-
-        $totalProdAll = Production::sum('qty');
-        $totalNgAll   = ProductionNg::sum('qty_ng');
-        $ngRate       = $totalProdAll > 0 ? round(($totalNgAll / $totalProdAll) * 100, 2) : 0;
 
         // Diselaraskan dengan incident_date (fallback rentang date_time hari ini bila data lama null)
         $delayCount = ProblemDelay::where(function ($q) use ($today, $todayStart, $todayEnd) {
@@ -125,8 +120,6 @@ class DashboardController extends Controller
             'outputToday',
             'totalStock',
             'inboundToday',
-            'totalNgAll',
-            'ngRate',
             'delayCount',
             'activeLots',
             'outByDay',

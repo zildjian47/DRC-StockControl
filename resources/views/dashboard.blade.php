@@ -21,8 +21,16 @@
         </x-page-header>
     </x-slot>
 
+    <style>
+        @media (min-width: 1024px) {
+            .kpis.kpis-4 {
+                grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+            }
+        }
+    </style>
+
     {{-- 1. KPI UTAMA --}}
-    <div class="kpis">
+    <div class="kpis kpis-4">
         <div class="kpi">
             <div class="kpi-l">Output Hari Ini</div>
             <div class="kpi-v">{{ number_format($outputToday, 0, ',', '.') }}<small>unit</small></div>
@@ -38,13 +46,6 @@
             <div class="kpi-v">{{ $inboundToday }}<small>data scan</small></div>
             <div class="kpi-s">
                 <span class="pill pill-good">TERCATAT DI SISTEM</span>
-            </div>
-        </div>
-        <div class="kpi">
-            <div class="kpi-l">NG Rate</div>
-            <div class="kpi-v">{{ $ngRate }}<small>%</small></div>
-            <div class="kpi-s">
-                <span class="pill {{ $ngRate <= 2 ? 'pill-good' : 'pill-crit' }}">TOTAL NG: {{ floatval($totalNgAll) }}</span>
             </div>
         </div>
         <div class="kpi">
