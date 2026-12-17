@@ -73,7 +73,7 @@
             z-index: auto;
         }
 
-        /* Area Kamera Persegi (1:1 Square Scope) Tanpa Animasi Laser Biru */
+        /* Area Kamera Persegi (1:1 Square Scope) Ramah iOS & Android */
         .camera-box {
             position: relative;
             width: 100%;
@@ -92,6 +92,19 @@
             width: 100% !important;
             height: 100% !important;
             border: none !important;
+            position: relative !important;
+        }
+        #qr-reader__scan_region {
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 100% !important;
+            display: flex !important;
+            align-items: center;
+            justify-content: center;
+        }
+        #qr-reader__scan_region > img,
+        #qr-reader__scan_region > br {
+            display: none !important;
         }
         #qr-reader video {
             width: 100% !important;
@@ -102,10 +115,44 @@
             display: none !important;
         }
 
+        /* Tombol Bantu Kamera (Foto QR & Ganti Lensa Multi-Kamera iPhone) */
+        .cam-tools {
+            position: absolute;
+            left: 8px;
+            right: 8px;
+            bottom: 8px;
+            z-index: 20;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            pointer-events: none;
+        }
+        .cam-tool-btn {
+            pointer-events: auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            height: 28px;
+            padding: 0 10px;
+            border: 1px solid rgba(255, 255, 255, 0.28);
+            border-radius: 3px;
+            background: rgba(11, 21, 36, 0.78);
+            color: #FFFFFF;
+            font-size: 11px;
+            font-weight: 600;
+            cursor: pointer;
+            backdrop-filter: blur(4px);
+            -webkit-backdrop-filter: blur(4px);
+        }
+        .cam-tool-btn:active {
+            background: rgba(11, 92, 173, 0.9);
+        }
+
         /* Bingkai Sudut Bidikan Persegi Statis (Tanpa Laser Bergerak) */
         .scan-scope-guide {
             position: absolute;
-            inset: 28px;
+            inset: 28px 28px 42px 28px;
             pointer-events: none;
             z-index: 10;
             border: 1px solid rgba(255, 255, 255, 0.22);
@@ -291,7 +338,21 @@
     <script>
         window.DRCScanner = {
             instance: null,
+            activeElementId: null,
+            activeOnDecode: null,
+            activeOnError: null,
+            rearCameras: [],
+            activeCamIndex: -1,
+            toolsEl: null,
+
+            isIOS() {
+                const ua = navigator.userAgent || '';
+                return /iPad|iPhone|iPod/i.test(ua)
+                    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+            },
             isPermitted() {
+                // iOS WebKit memerlukan ketukan pengguna (user gesture) agar video stream tidak membeku
+                if (this.isIOS()) return false;
                 try {
                     return localStorage.getItem('drc_cam_permitted') === '1';
                 } catch (e) {
@@ -308,7 +369,180 @@
                     localStorage.removeItem('drc_cam_permitted');
                 } catch (e) {}
             },
+            buildQrConfig() {
+                const cfg = {
+                    verbose: false,
+                    experimentalFeatures: { useBarCodeDetectorIfSupported: true }
+                };
+                if (typeof Html5QrcodeSupportedFormats !== 'undefined') {
+                    cfg.formatsToSupport = [Html5QrcodeSupportedFormats.QR_CODE];
+                }
+                return cfg;
+            },
+            removeTools() {
+                if (this.toolsEl && this.toolsEl.parentNode) {
+                    this.toolsEl.parentNode.removeChild(this.toolsEl);
+                }
+                this.toolsEl = null;
+            },
+            async detectRearCameras() {
+                try {
+                    if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+                        return [];
+                    }
+                    const devices = await navigator.mediaDevices.enumerateDevices();
+                    const videos = devices.filter(d => d.kind === 'videoinput' && d.deviceId);
+                    const back = videos.filter(d => /back|rear|environment|belakang|wide|ultra/i.test(d.label || ''));
+                    return back.length > 0 ? back : videos;
+                } catch (e) {
+                    return [];
+                }
+            },
+            mountTools(elementId) {
+                this.removeTools();
+                const readerEl = document.getElementById(elementId);
+                const camBox = readerEl ? readerEl.closest('.camera-box') : null;
+                if (!camBox) return;
+
+                const bar = document.createElement('div');
+                bar.className = 'cam-tools';
+
+                if (this.rearCameras.length > 1) {
+                    const switchBtn = document.createElement('button');
+                    switchBtn.type = 'button';
+                    switchBtn.className = 'cam-tool-btn';
+                    switchBtn.textContent = 'Ganti Lensa';
+                    switchBtn.addEventListener('click', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        this.switchLens();
+                    });
+                    bar.appendChild(switchBtn);
+                }
+
+                const photoBtn = document.createElement('button');
+                photoBtn.type = 'button';
+                photoBtn.className = 'cam-tool-btn';
+                photoBtn.textContent = 'Foto QR';
+                photoBtn.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const fileInput = document.getElementById('drc-qr-photo-input');
+                    if (fileInput) {
+                        fileInput.value = '';
+                        fileInput.click();
+                    }
+                });
+                bar.appendChild(photoBtn);
+
+                camBox.appendChild(bar);
+                this.toolsEl = bar;
+            },
+            async switchLens() {
+                if (!this.activeElementId || this.rearCameras.length < 2) return;
+                this.activeCamIndex = (this.activeCamIndex + 1) % this.rearCameras.length;
+                const cam = this.rearCameras[this.activeCamIndex];
+                await this.start(
+                    this.activeElementId,
+                    this.activeOnDecode,
+                    this.activeOnError,
+                    cam ? cam.deviceId : null
+                );
+            },
+            async normalizePhotoForScan(file) {
+                return new Promise((resolve) => {
+                    try {
+                        const url = URL.createObjectURL(file);
+                        const img = new Image();
+                        img.onload = () => {
+                            try {
+                                const maxEdge = 1600;
+                                const w = img.naturalWidth || img.width;
+                                const h = img.naturalHeight || img.height;
+                                if (w <= maxEdge && h <= maxEdge) {
+                                    URL.revokeObjectURL(url);
+                                    resolve(file);
+                                    return;
+                                }
+                                const scale = maxEdge / Math.max(w, h);
+                                const canvas = document.createElement('canvas');
+                                canvas.width = Math.max(1, Math.round(w * scale));
+                                canvas.height = Math.max(1, Math.round(h * scale));
+                                const ctx = canvas.getContext('2d');
+                                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                                URL.revokeObjectURL(url);
+                                canvas.toBlob((blob) => {
+                                    if (!blob) {
+                                        resolve(file);
+                                        return;
+                                    }
+                                    resolve(new File([blob], 'qr-scan.jpg', { type: 'image/jpeg' }));
+                                }, 'image/jpeg', 0.9);
+                            } catch (e) {
+                                URL.revokeObjectURL(url);
+                                resolve(file);
+                            }
+                        };
+                        img.onerror = () => {
+                            URL.revokeObjectURL(url);
+                            resolve(file);
+                        };
+                        img.src = url;
+                    } catch (e) {
+                        resolve(file);
+                    }
+                });
+            },
+            async scanImageFile(file) {
+                if (!file || typeof Html5Qrcode === 'undefined') return;
+                const tmpEl = document.getElementById('drc-qr-file-tmp');
+                if (!tmpEl) return;
+
+                let fileScanner = null;
+                try {
+                    const readyFile = await this.normalizePhotoForScan(file);
+                    fileScanner = new Html5Qrcode('drc-qr-file-tmp', this.buildQrConfig());
+                    const decodedText = await fileScanner.scanFile(readyFile, false);
+                    if (decodedText && typeof this.activeOnDecode === 'function') {
+                        this.activeOnDecode(decodedText);
+                    }
+                } catch (err) {
+                    if (window.DRCToast) {
+                        window.DRCToast.show('QR tidak terbaca pada foto. Pastikan QR fokus, terang, dan tidak terpotong.', 'crit');
+                    }
+                } finally {
+                    if (fileScanner) {
+                        try { fileScanner.clear(); } catch (e) {}
+                    }
+                }
+            },
+            tuneActiveVideo(elementId) {
+                const container = document.getElementById(elementId);
+                if (!container) return;
+                const video = container.querySelector('video');
+                if (!video) return;
+
+                video.setAttribute('playsinline', 'true');
+                video.setAttribute('webkit-playsinline', 'true');
+                video.playsInline = true;
+                video.muted = true;
+                if (video.paused) {
+                    video.play().catch(() => {});
+                }
+
+                try {
+                    const stream = video.srcObject;
+                    const track = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
+                    if (track && track.applyConstraints) {
+                        const caps = track.getCapabilities ? track.getCapabilities() : {};
+                        if (caps && Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
+                            track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+                        }
+                    }
+                } catch (e) {}
+            },
             async stop() {
+                this.removeTools();
                 if (this.instance) {
                     try {
                         if (this.instance.isScanning) {
@@ -319,8 +553,20 @@
                     this.instance = null;
                 }
             },
-            async start(elementId, onDecode, onErrorMsg) {
+            async start(elementId, onDecode, onErrorMsg, preferredDeviceId = null) {
                 await this.stop();
+                this.activeElementId = elementId;
+                this.activeOnDecode = onDecode;
+                this.activeOnError = onErrorMsg;
+
+                const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+                if (!window.isSecureContext && !isLocalHost) {
+                    if (typeof onErrorMsg === 'function') {
+                        onErrorMsg('Kamera HP memerlukan koneksi HTTPS. Pastikan mengakses lewat tautan HTTPS.');
+                    }
+                    return false;
+                }
+
                 const el = document.getElementById(elementId);
                 if (!el || typeof Html5Qrcode === 'undefined') {
                     if (typeof onErrorMsg === 'function') {
@@ -329,41 +575,89 @@
                     return false;
                 }
 
-                const qr = new Html5Qrcode(elementId);
-                try {
-                    this.instance = qr;
-                    await qr.start(
-                        { facingMode: 'environment' },
+                const isIOS = this.isIOS();
+                const baseFps = isIOS ? 8 : 10;
+
+                const decodeHandler = (decodedText) => {
+                    if (typeof onDecode === 'function') {
+                        onDecode(decodedText);
+                    }
+                };
+
+                // Parameter pertama html5-qrcode wajib tepat 1 key (deviceId string atau { facingMode });
+                // resolusi HD diletakkan di config.videoConstraints & tanpa qrbox/aspectRatio agar iOS WebKit akurat full-frame
+                const attempts = preferredDeviceId
+                    ? [
                         {
-                            fps: 10,
-                            qrbox: function (viewfinderWidth, viewfinderHeight) {
-                                const minEdge = Math.min(viewfinderWidth, viewfinderHeight);
-                                const boxSize = Math.max(160, Math.floor(minEdge * 0.78));
-                                return { width: boxSize, height: boxSize };
-                            },
-                            aspectRatio: 1.0
-                        },
-                        (decodedText) => {
-                            if (typeof onDecode === 'function') {
-                                onDecode(decodedText);
+                            cam: preferredDeviceId,
+                            cfg: {
+                                fps: baseFps,
+                                disableFlip: false,
+                                videoConstraints: {
+                                    deviceId: { exact: preferredDeviceId },
+                                    width: { ideal: 1280 },
+                                    height: { ideal: 720 }
+                                }
                             }
                         },
-                        () => {}
-                    );
-                    this.setPermitted();
-                    return true;
-                } catch (err) {
-                    try {
-                        qr.clear();
-                    } catch (e) {}
-                    this.instance = null;
-                    this.clearPermitted();
+                        {
+                            cam: preferredDeviceId,
+                            cfg: { fps: baseFps, disableFlip: false }
+                        }
+                    ]
+                    : [
+                        {
+                            cam: { facingMode: 'environment' },
+                            cfg: {
+                                fps: baseFps,
+                                disableFlip: false,
+                                videoConstraints: {
+                                    facingMode: { ideal: 'environment' },
+                                    width: { ideal: 1280 },
+                                    height: { ideal: 720 }
+                                }
+                            }
+                        },
+                        {
+                            cam: { facingMode: 'environment' },
+                            cfg: { fps: baseFps, disableFlip: false }
+                        }
+                    ];
 
-                    if (typeof onErrorMsg === 'function') {
-                        onErrorMsg('Kamera tidak dapat diakses. Aktifkan izin kamera pada browser Anda.');
+                let started = false;
+                for (let i = 0; i < attempts.length; i++) {
+                    const qr = new Html5Qrcode(elementId, this.buildQrConfig());
+                    try {
+                        this.instance = qr;
+                        await qr.start(attempts[i].cam, attempts[i].cfg, decodeHandler, () => {});
+                        started = true;
+                        break;
+                    } catch (err) {
+                        try {
+                            if (qr.isScanning) await qr.stop();
+                            qr.clear();
+                        } catch (e) {}
                     }
-                    return false;
                 }
+
+                if (started) {
+                    this.setPermitted();
+                    this.tuneActiveVideo(elementId);
+                    this.rearCameras = await this.detectRearCameras();
+                    if (this.rearCameras.length > 0 && this.activeCamIndex < 0) {
+                        this.activeCamIndex = 0;
+                    }
+                    this.mountTools(elementId);
+                    return true;
+                }
+
+                this.instance = null;
+                this.clearPermitted();
+
+                if (typeof onErrorMsg === 'function') {
+                    onErrorMsg('Kamera tidak dapat diakses. Aktifkan izin kamera pada browser Anda.');
+                }
+                return false;
             }
         };
 
@@ -404,6 +698,10 @@
         {{ $slot }}
     </main>
 
+    {{-- FALLBACK SCAN FOTO QR (UNTUK IPHONE / KONDISI FOKUS SULIT) --}}
+    <input type="file" id="drc-qr-photo-input" accept="image/*" capture="environment" style="display: none;">
+    <div id="drc-qr-file-tmp" style="display: none;"></div>
+
     {{-- GLOBAL SEARCHABLE DROPDOWN ENGINE (UNTUK SEMUA <SELECT> DI MOBILE SCANNER) --}}
     <div id="drc-sselect-popover" class="sselect-popover" style="display: none;">
         <div class="sselect-search-wrap">
@@ -413,6 +711,19 @@
     </div>
 
     <script>
+        (function () {
+            const photoInput = document.getElementById('drc-qr-photo-input');
+            if (photoInput) {
+                photoInput.addEventListener('change', (e) => {
+                    const file = e.target.files && e.target.files[0] ? e.target.files[0] : null;
+                    if (file && window.DRCScanner) {
+                        window.DRCScanner.scanImageFile(file);
+                    }
+                    e.target.value = '';
+                });
+            }
+        })();
+
         window.DRCToast = (function () {
             const box = document.getElementById('drc-toast');
             const icGood = document.getElementById('drc-toast-ic-good');

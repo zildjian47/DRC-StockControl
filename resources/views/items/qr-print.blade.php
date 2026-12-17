@@ -105,7 +105,7 @@
 
         /* =========================================================
            TEMPLATE 1A: LABEL RAK NON-RM (STORE ... — 98mm x 50mm)
-           QR diperkecil & dinaikkan di kolom kanan, Visual Part di bawah QR
+           QR besar 19.5mm di atas kolom kanan, Visual Part tepat di bawah QR
            ========================================================= */
         .rack-card {
             width: 98mm;
@@ -118,15 +118,15 @@
             color: #0F172A;
         }
         .rack-top {
-            height: 36.6mm;
-            flex: 0 0 36.6mm;
+            height: 38.4mm;
+            flex: 0 0 38.4mm;
             display: flex;
             overflow: hidden;
         }
         .rack-left {
             flex: 1 1 auto;
             min-width: 0;
-            height: 36.6mm;
+            height: 38.4mm;
             display: flex;
             flex-direction: column;
             overflow: hidden;
@@ -191,9 +191,9 @@
             text-overflow: ellipsis;
         }
         .rack-info {
-            height: 25.1mm;
-            flex: 0 0 25.1mm;
-            padding: 1mm 2mm 0.9mm;
+            height: 26.9mm;
+            flex: 0 0 26.9mm;
+            padding: 1.1mm 2mm 1mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -232,8 +232,8 @@
             display: flex;
             align-items: stretch;
             gap: 1.8mm;
-            height: 9.8mm;
-            flex: 0 0 9.8mm;
+            height: 10mm;
+            flex: 0 0 10mm;
             overflow: hidden;
         }
         .rack-qty-box {
@@ -241,7 +241,7 @@
             color: #FFFFFF;
             border-radius: 2px;
             width: 15mm;
-            height: 9.8mm;
+            height: 10mm;
             flex: 0 0 15mm;
             padding: 0.7mm 0.8mm;
             display: flex;
@@ -288,9 +288,9 @@
             text-overflow: ellipsis;
         }
         .rack-side-col {
-            width: 24mm;
-            height: 36.6mm;
-            flex: 0 0 24mm;
+            width: 24.5mm;
+            height: 38.4mm;
+            flex: 0 0 24.5mm;
             border-left: 1pt solid #243E6B;
             display: flex;
             flex-direction: column;
@@ -298,9 +298,9 @@
             overflow: hidden;
         }
         .rack-qr-top {
-            height: 19.6mm;
-            flex: 0 0 19.6mm;
-            padding: 0.8mm 1mm 0.7mm;
+            height: 22.2mm;
+            flex: 0 0 22.2mm;
+            padding: 0.5mm 0.8mm 0.4mm;
             border-bottom: 0.75pt solid #CBD5E1;
             display: flex;
             flex-direction: column;
@@ -309,23 +309,23 @@
             overflow: hidden;
         }
         .rack-qr-lbl {
-            font-size: 4.8pt;
+            font-size: 4.4pt;
             font-weight: 800;
             color: #243E6B;
             letter-spacing: 0.04em;
             line-height: 1;
-            margin-bottom: 0.6mm;
+            margin-bottom: 0.4mm;
         }
         .rack-qr-img {
-            width: 15.5mm;
-            height: 15.5mm;
+            width: 19.5mm;
+            height: 19.5mm;
             display: block;
             object-fit: contain;
         }
         .rack-vis-bot {
-            height: 17mm;
-            flex: 0 0 17mm;
-            padding: 0.6mm 1.1mm 0.8mm;
+            height: 16.2mm;
+            flex: 0 0 16.2mm;
+            padding: 0.45mm 1mm 0.65mm;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -333,7 +333,7 @@
             overflow: hidden;
         }
         .rack-vis-lbl {
-            font-size: 4.4pt;
+            font-size: 4.2pt;
             font-weight: 700;
             color: #64748B;
             letter-spacing: 0.04em;
@@ -341,9 +341,9 @@
             line-height: 1;
         }
         .rack-visual-box {
-            width: 21.6mm;
-            height: 13mm;
-            flex: 0 0 13mm;
+            width: 22mm;
+            height: 12.8mm;
+            flex: 0 0 12.8mm;
             border: 0.8pt solid #CBD5E1;
             border-radius: 1.5px;
             background: #FFFFFF;
@@ -351,7 +351,7 @@
             align-items: center;
             justify-content: center;
             overflow: hidden;
-            padding: 0.5mm;
+            padding: 0.4mm;
         }
         .rack-visual-box img {
             width: 100%;
@@ -364,9 +364,9 @@
         .rack-mon-head {
             background: #2C4673;
             color: #FFFFFF;
-            height: 3.4mm;
-            flex: 0 0 3.4mm;
-            font-size: 5.1pt;
+            height: 3mm;
+            flex: 0 0 3mm;
+            font-size: 4.9pt;
             font-weight: 700;
             letter-spacing: 0.05em;
             text-transform: uppercase;
@@ -387,8 +387,8 @@
             background: #EDF2F8;
             background-clip: padding-box;
             color: #1E293B;
-            height: 3.4mm;
-            font-size: 5.3pt;
+            height: 3.1mm;
+            font-size: 5.1pt;
             font-weight: 800;
             text-align: center;
             padding: 0 1mm;
@@ -621,7 +621,7 @@
             word-break: break-word;
         }
         .rm-metric-uom {
-            font-size: 5.8pt;
+            font-size: 5.6pt;
             font-weight: 700;
             color: #475569;
             margin-top: 0.6mm;
@@ -856,11 +856,11 @@
         .mat-qr-cell {
             text-align: center;
             vertical-align: middle !important;
-            padding: 1.2mm !important;
+            padding: 1mm !important;
         }
         .mat-qr-img {
-            width: 24.5mm;
-            height: 24.5mm;
+            width: 25.5mm;
+            height: 25.5mm;
             margin: 0 auto;
             display: block;
             object-fit: contain;
@@ -998,8 +998,8 @@
             text-align: center;
         }
         .prod-qr-img {
-            width: 16mm;
-            height: 16mm;
+            width: 18.4mm;
+            height: 18.4mm;
             margin: 0 auto;
             display: block;
             object-fit: contain;
@@ -1478,7 +1478,7 @@
                                                         <div class="rm-metric-h">BQ</div>
                                                         <div class="rm-metric-v">
                                                             <div class="rm-metric-num num" x-text="card.rm_bq"></div>
-                                                            <div class="rm-metric-uom" x-show="card.rm_bq !== '-'" x-text="card.uom"></div>
+                                                            <div class="rm-metric-uom" x-show="card.rm_bq !== '-' && card.rm_bq_uom" x-text="card.rm_bq_uom"></div>
                                                         </div>
                                                     </div>
                                                     <div class="rm-metric-box">
@@ -1591,7 +1591,7 @@
                                                 </tr>
                                                 <tr style="height: 33%;">
                                                     <td></td>
-                                                    <td style="text-align: center; padding: 0.6mm;">
+                                                    <td style="text-align: center; padding: 0.4mm;">
                                                         <img class="prod-qr-img" :src="card._qrUri" :alt="'QR ' + card.part_name">
                                                     </td>
                                                     <td></td>
@@ -1906,10 +1906,11 @@
                     if (!key || typeof window.qrcode !== 'function') return '';
                     if (this.qrUriCache[key]) return this.qrUriCache[key];
 
-                    const qr = window.qrcode(0, 'M');
+                    // Level L + margin 2 menghasilkan modul QR lebih besar & quiet zone lebih jelas untuk kamera iPhone
+                    const qr = window.qrcode(0, 'L');
                     qr.addData(key);
                     qr.make();
-                    let svg = qr.createSvgTag({ cellSize: 4, margin: 1, scalable: true });
+                    let svg = qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
                     if (!svg.includes('xmlns=')) {
                         svg = svg.replace('<svg', '<svg xmlns="http://www.w3.org/2000/svg"');
                     }

@@ -143,19 +143,71 @@ class ItemController extends Controller
             return ($stripped !== null && trim($stripped) !== '') ? trim($stripped) : $raw;
         };
 
-        $formatBq = function (float $val): string {
+        $shortenUom = function (?string $uom): string {
+            return match (strtoupper(trim((string) $uom))) {
+                'SHEET'  => 'SHT',
+                'BATANG' => 'BTG',
+                default  => strtoupper(trim((string) $uom)) ?: 'UNIT',
+            };
+        };
+
+        $formatNumberId = function (float $val, int $maxDecimals = 3): string {
             if ($val <= 0) {
                 return '-';
             }
-            $rounded = round($val, 3);
+            $rounded = round($val, $maxDecimals);
             if ($rounded <= 0.0) {
                 $raw = rtrim(rtrim(number_format($val, 6, ',', '.'), '0'), ',');
                 return $raw !== '' ? $raw : '-';
             }
-            $formatted = number_format($rounded, 3, ',', '.');
-            $formatted = rtrim($formatted, '0');
-            $formatted = rtrim($formatted, ',');
+            $formatted = number_format($rounded, $maxDecimals, ',', '.');
+            if ($maxDecimals > 0) {
+                $formatted = rtrim($formatted, '0');
+                $formatted = rtrim($formatted, ',');
+            }
             return $formatted !== '' ? $formatted : '-';
+        };
+
+        $formatRmBqEntry = function (float $qtyUsage, ?string $displayRaw, string $rmUom, string $outUom) use ($shortenUom, $formatNumberId): array {
+            if ($qtyUsage <= 0) {
+                return ['value' => '-', 'unit' => ''];
+            }
+
+            $rmUomUp  = strtoupper(trim($rmUom));
+            $outUomUp = strtoupper(trim($outUom)) ?: 'PCS';
+            $disp     = preg_replace('/\s+/', '', str_replace([',', ':'], ['.', '/'], trim((string) $displayRaw)));
+
+            // Untuk RM non-berat/volume (SHEET, BATANG, MTR, dll.), tampilkan yield output per 1 satuan RM (misal 1/13 -> 13 PCS/SHT)
+            if (!in_array($rmUomUp, ['KG', 'LTR'], true)) {
+                if (preg_match('/^1\/(\d+)$/', $disp, $m)) {
+                    $den = (int) $m[1];
+                    if ($den > 0) {
+                        return [
+                            'value' => (string) $den,
+                            'unit'  => $outUomUp . '/' . $shortenUom($rmUomUp),
+                        ];
+                    }
+                }
+
+                if ($qtyUsage < 1.0) {
+                    $yield      = 1.0 / $qtyUsage;
+                    $nearestInt = round($yield);
+                    $valStr     = abs($yield - $nearestInt) < 0.01
+                        ? (string) (int) $nearestInt
+                        : $formatNumberId($yield, 2);
+
+                    return [
+                        'value' => $valStr,
+                        'unit'  => $outUomUp . '/' . $shortenUom($rmUomUp),
+                    ];
+                }
+            }
+
+            // Default untuk COIL (KG) / LTR atau pemakaian >= 1 satuan RM per 1 output (maks 3 desimal, misal 0,227 KG)
+            return [
+                'value' => $formatNumberId($qtyUsage, 3),
+                'unit'  => $rmUomUp,
+            ];
         };
 
         $joinLimited = function (array $values, int $limit = 2, string $sep = ' / '): string {
@@ -213,7 +265,7 @@ class ItemController extends Controller
             return $customers;
         };
 
-        $formatLabel = function (Item $it, int $qty = 1) use ($stripCompanyPrefix, $formatBq, $joinLimited, $resolveRmCustomers): array {
+        $formatLabel = function (Item $it, int $qty = 1) use ($stripCompanyPrefix, $formatRmBqEntry, $joinLimited, $resolveRmCustomers): array {
             $companyCode  = $it->company->company_code ?? 'INTERNAL';
             $companyName  = $it->company->company_name ?? 'PT. Dian Raya Cipta';
             $companyType  = $it->company->type_company ?? 'INTERNAL';
@@ -246,11 +298,13 @@ class ItemController extends Controller
                 ->map(function ($b) {
                     $out = $b->outputItem;
                     return [
-                        'id'        => $out->id,
-                        'part_no'   => $out->part_no ?: '-',
-                        'part_name' => $out->part_name,
-                        'qty_usage' => (float) $b->qty_usage,
-                        'label'     => ($out->part_no ? $out->part_no . ' - ' : '') . $out->part_name,
+                        'id'                => $out->id,
+                        'part_no'           => $out->part_no ?: '-',
+                        'part_name'         => $out->part_name,
+                        'out_uom'           => $out->uom ?: 'PCS',
+                        'qty_usage'         => (float) $b->qty_usage,
+                        'qty_usage_display' => $b->qty_usage_display,
+                        'label'             => ($out->part_no ? $out->part_no . ' - ' : '') . $out->part_name,
                     ];
                 })
                 ->values();
@@ -270,15 +324,26 @@ class ItemController extends Controller
             $rmPartNo   = '-';
             $rmPartName = '-';
             $rmBq       = '-';
+            $rmBqUom    = '';
             $rmCustomer = '-';
             if ($it->type === 'RM' && $targetCount > 0) {
                 $rmPartNo   = $joinLimited($uniqueTargets->pluck('part_no')->all(), 2, ' / ');
                 $rmPartName = $joinLimited($uniqueTargets->pluck('part_name')->all(), 2, ' / ');
-                $rmBq       = $joinLimited(
-                    $targetOutputs->map(fn ($r) => $formatBq((float) $r['qty_usage']))->all(),
-                    2,
-                    ' / '
+                $bqEntries  = $targetOutputs->map(
+                    fn ($r) => $formatRmBqEntry(
+                        (float) $r['qty_usage'],
+                        $r['qty_usage_display'],
+                        (string) $it->uom,
+                        (string) $r['out_uom']
+                    )
                 );
+                $rmBq = $joinLimited($bqEntries->pluck('value')->all(), 2, ' / ');
+                if ($rmBq !== '-') {
+                    $units   = array_values(array_unique(array_filter($bqEntries->pluck('unit')->all())));
+                    $rmBqUom = count($units) === 1
+                        ? $units[0]
+                        : (count($units) > 1 ? implode(' / ', array_slice($units, 0, 2)) : (string) $it->uom);
+                }
                 $rmCustomer = $joinLimited($resolveRmCustomers((int) $it->id), 2, ' / ');
             }
 
@@ -347,6 +412,7 @@ class ItemController extends Controller
                 'rm_part_no'            => $rmPartNo,
                 'rm_part_name'          => $rmPartName,
                 'rm_bq'                 => $rmBq,
+                'rm_bq_uom'             => $rmBqUom,
                 'rm_supplier'           => $companyShort,
                 'rm_customer'           => $rmCustomer,
                 'is_shared'             => $targetCount > 1,
