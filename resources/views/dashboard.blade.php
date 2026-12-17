@@ -21,14 +21,6 @@
         </x-page-header>
     </x-slot>
 
-    <style>
-        @media (min-width: 1024px) {
-            .kpis.kpis-4 {
-                grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-            }
-        }
-    </style>
-
     {{-- 1. KPI UTAMA --}}
     <div class="kpis kpis-4">
         <div class="kpi">
@@ -369,18 +361,18 @@
                 </div>
             </section>
 
-            {{-- 5. DETAIL STOCK (VERTIKAL BERSIH — REAL STOCK PER MATERIAL & KESIAPAN PRODUK) --}}
+            {{-- 5. DETAIL STOCK (KESIAPAN PRODUK — PER MATERIAL & POTENSI SIAP KIRIM) --}}
             <section class="panel"
                      x-data="dashboardStockVerticalChart({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from($sharedMaterialsList) }}, '{{ $defaultStockCompanyId }}', {{ Js::from(route('exports.stock')) }})">
                 <div class="panel-head" style="position: static;">
                     <div class="panel-title">
-                        <span>Detail Stock</span>
+                        <span>Detail Stock (Kesiapan Produk)</span>
                         <span class="count-chip"><span x-text="chartItems.length"></span><span>ITEM</span></span>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                        {{-- Switch 1: Bentuk Grafik (Khusus Mode Produk) --}}
-                        <span class="btn-group" role="group" aria-label="Bentuk grafik" x-show="!isRealStockMode">
+                        {{-- Switch 1: Bentuk Grafik --}}
+                        <span class="btn-group" role="group" aria-label="Bentuk grafik">
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'grouped' ? 'btn-primary' : ''"
                                     @click="chartView = 'grouped'; refreshChartData()">
@@ -389,7 +381,7 @@
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'stacked' ? 'btn-primary' : ''"
                                     @click="chartView = 'stacked'; refreshChartData()">
-                                <span>Total</span>
+                                <span>Potensi</span>
                             </button>
                         </span>
 
@@ -417,17 +409,15 @@
                             </template>
                         </select>
 
-                        <select x-model="fCategory" @change="onCategoryChange()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Tipe Item">
+                        <select x-model="fCategory" @change="onCategoryChange()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Tipe Produk">
                             <option value="FG_FGK">FG + FG/KOMPONEN</option>
                             <option value="FG">FG</option>
                             <option value="FG/KOMPONEN">FG/KOMPONEN</option>
                             <option value="KOMPONEN">KOMPONEN (BOM)</option>
                             <option value="ALL_PROD">Semua Produk</option>
-                            <option value="RM_KOMP">RM &amp; Komponen (Real Stock)</option>
                         </select>
 
                         <select x-model="fSharedMat" @change="onSharedMatChange()"
-                                x-show="!isRealStockMode"
                                 class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Material Pembentuk">
                             <option value="">Semua Material</option>
                             @foreach($sharedMaterialsList as $sm)
@@ -460,23 +450,11 @@
                 <div class="panel-body space-y-3">
                     {{-- Legenda tipis tanpa kotak abu --}}
                     <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
-                        <template x-if="!isRealStockMode">
-                            <div class="flex flex-wrap items-center" style="gap: 8px 20px;">
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-mat"></i>Material</span>
-                                <span class="inline-flex items-center gap-1.5" x-show="chartView === 'grouped'"><i class="dsw dsw-short"></i>Material kurang</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Stock FG</span>
-                                <span class="inline-flex items-center gap-2" x-show="chartView === 'grouped'"><i class="dsw dsw-tgt"></i>Target 2 Hari</span>
-                            </div>
-                        </template>
-                        <template x-if="isRealStockMode">
-                            <div class="flex flex-wrap items-center" style="gap: 8px 20px;">
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Stock Gudang</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-crit"></i>Stock Gudang kurang</span>
-                                <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
-                                <span class="inline-flex items-center gap-2"><i class="dsw dsw-tgt"></i>Target 2 Hari</span>
-                            </div>
-                        </template>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-mat"></i>Material</span>
+                        <span class="inline-flex items-center gap-1.5" x-show="chartView === 'grouped'"><i class="dsw dsw-short"></i>Material kurang</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Stock FG</span>
+                        <span class="inline-flex items-center gap-2" x-show="chartView === 'grouped'"><i class="dsw dsw-tgt"></i>Target 2 Hari</span>
                     </div>
 
                     {{-- Ringkasan item terpilih (2 kolom kiri-kanan dengan lebar kolom tabel terkunci) --}}
@@ -490,16 +468,13 @@
                                       x-text="hoveredItem.part_no"></span>
                                 <span class="font-bold text-slate-900" x-text="hoveredItem.part_name"></span>
                                 <span class="bdg bdg-neu" x-text="hoveredItem.company_code"></span>
-                                <span class="bdg bdg-info" x-show="!isRealStockMode && hoveredItem.has_shared_input"
+                                <span class="bdg bdg-info" x-show="hoveredItem.has_shared_input"
                                       title="Salah satu bahan baku dipakai bersama beberapa part">SHARED RM</span>
-                                <span class="bdg bdg-info" x-show="isRealStockMode && hoveredItem.is_shared_material"
-                                      :title="'Dipakai ' + hoveredItem.used_output_count + ' part'">SHARED RM</span>
                                 <span class="bdg" :class="statusBdgClass(hoveredItem)" x-text="statusBadgeText(hoveredItem)"></span>
                             </div>
 
                             {{-- Mode Produk: 2 Kolom Kiri-Kanan --}}
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200"
-                                 x-show="!isRealStockMode">
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200">
                                 {{-- Kolom Kiri: Kesiapan Produk (table-layout: fixed agar kolom tidak bergeser) --}}
                                 <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
                                     <div class="mb-2">
@@ -526,7 +501,7 @@
                                                 <th class="text-right pb-1.5 px-2 font-medium whitespace-nowrap">
                                                     <span class="inline-flex items-center justify-end gap-1.5"><i class="dsw dsw-fg"></i>Stock FG</span>
                                                 </th>
-                                                <th class="text-right pb-1.5 px-2.5 font-semibold text-slate-700 border-l border-slate-200 whitespace-nowrap">Total</th>
+                                                <th class="text-right pb-1.5 px-2.5 font-semibold text-slate-700 border-l border-slate-200 whitespace-nowrap">Potensi</th>
                                                 <th class="text-right pb-1.5 pl-2 font-medium whitespace-nowrap">Target</th>
                                             </tr>
                                         </thead>
@@ -554,7 +529,7 @@
                                 {{-- Kolom Kanan: Material Real Stock (table-layout: fixed agar kolom selalu konsisten) --}}
                                 <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
                                     <div class="mb-2">
-                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Material</span>
+                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Material Pembentuk Langsung</span>
                                     </div>
                                     <table class="w-full text-xs" style="border-collapse: collapse; table-layout: fixed; min-width: 410px;"
                                            x-show="hoveredItem.materials_detail && hoveredItem.materials_detail.length > 0">
@@ -610,60 +585,12 @@
                                     </div>
                                 </div>
                             </div>
-
-                            {{-- Mode Real Stock RM & Komponen: Grid 2 Baris Lurus dengan kolom tetap --}}
-                            <div class="pt-2.5 border-t border-slate-200" x-show="isRealStockMode">
-                                <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
-                                    <table class="w-full text-xs num" style="border-collapse: collapse; table-layout: fixed; max-width: 560px; min-width: 390px;">
-                                        <colgroup>
-                                            <col style="width: 15%;">
-                                            <col style="width: 26%;">
-                                            <col style="width: 19%;">
-                                            <col style="width: 20%;">
-                                            <col style="width: 20%;">
-                                        </colgroup>
-                                        <thead>
-                                            <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
-                                                <th class="text-left pb-1.5 pr-2 font-medium">Satuan</th>
-                                                <th class="text-right pb-1.5 px-2 font-medium whitespace-nowrap">
-                                                    <span class="inline-flex items-center justify-end gap-1.5">
-                                                        <i class="dsw" :class="fgGap(hoveredItem) < 0 ? 'dsw-crit' : 'dsw-fg'"></i>Stock Gudang
-                                                    </span>
-                                                </th>
-                                                <th class="text-right pb-1.5 px-2 font-medium whitespace-nowrap">
-                                                    <span class="inline-flex items-center justify-end gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
-                                                </th>
-                                                <th class="text-right pb-1.5 px-2.5 font-semibold text-slate-700 border-l border-slate-200 whitespace-nowrap">Total</th>
-                                                <th class="text-right pb-1.5 pl-2 font-medium whitespace-nowrap">Target</th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            <tr class="border-b border-slate-100">
-                                                <td class="py-1.5 pr-2 font-sans font-semibold text-slate-500" x-text="hoveredItem.uom"></td>
-                                                <td class="py-1.5 px-2 text-right font-bold"
-                                                    :class="fgGap(hoveredItem) < 0 ? 'text-rose-700' : 'text-accent'"
-                                                    x-text="activeStock(hoveredItem)"></td>
-                                                <td class="py-1.5 px-2 text-right font-bold text-slate-900" x-text="hoveredItem.wip_active"></td>
-                                                <td class="py-1.5 px-2.5 text-right font-bold text-slate-900 border-l border-slate-200" x-text="totalPipeline(hoveredItem)"></td>
-                                                <td class="py-1.5 pl-2 text-right font-semibold text-slate-700" x-text="hoveredItem.std_day_2"></td>
-                                            </tr>
-                                            <tr>
-                                                <td class="pt-1.5 pr-2 font-sans font-semibold text-slate-500">Hari</td>
-                                                <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(activeStock(hoveredItem), hoveredItem.std_day_1)"></td>
-                                                <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(hoveredItem.wip_active, hoveredItem.std_day_1)"></td>
-                                                <td class="pt-1.5 px-2.5 text-right font-semibold text-slate-800 border-l border-slate-200" x-text="fmtDays(totalPipeline(hoveredItem), hoveredItem.std_day_1)"></td>
-                                                <td class="pt-1.5 pl-2 text-right text-slate-600" x-text="hoveredItem.std_day_2 > 0 ? '2 Hr' : '-'"></td>
-                                            </tr>
-                                        </tbody>
-                                    </table>
-                                </div>
-                            </div>
                         </div>
                     </template>
 
                     {{-- MODE 1: PER MATERIAL (REAL STOCK MATERIAL + WIP + FG, GARIS TARGET PER BATANG) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="chartItems.length > 0 && !isRealStockMode && chartView === 'grouped'">
+                         x-show="chartItems.length > 0 && chartView === 'grouped'">
                         <div class="min-w-[720px]">
                             <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
                                  style="height: 255px;">
@@ -756,9 +683,9 @@
                         </div>
                     </div>
 
-                    {{-- MODE 2: TOTAL (TUMPUK 3 LAPIS: MATERIAL BOTTLENECK PCS + WIP + STOCK FG, TANPA GARIS TARGET) --}}
+                    {{-- MODE 2: POTENSI (TUMPUK 3 LAPIS: MATERIAL BOTTLENECK PCS + WIP + STOCK FG) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="chartItems.length > 0 && !isRealStockMode && chartView === 'stacked'" x-cloak>
+                         x-show="chartItems.length > 0 && chartView === 'stacked'" x-cloak>
                         <div class="min-w-[680px]">
                             <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
@@ -819,68 +746,278 @@
                         </div>
                     </div>
 
-                    {{-- MODE 3: REAL STOCK RM DAN KOMPONEN --}}
+                    <div x-show="chartItems.length === 0" class="empty">
+                        Tidak ada item yang sesuai dengan filter.
+                    </div>
+                </div>
+            </section>
+
+            {{-- 6. TOTAL SEBARAN MATERIAL (HILIR BOM — KHUSUS RM & KOMPONEN) --}}
+            <section class="panel"
+                     x-data="dashboardMaterialDistributionChart({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from(route('exports.material_distribution')) }})">
+                <div class="panel-head" style="position: static;">
+                    <div class="panel-title">
+                        <span>Total Sebaran Material (Hilir BOM)</span>
+                        <span class="count-chip"><span x-text="distItems.length"></span><span>MATERIAL</span></span>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                        {{-- Switch Waktu Data --}}
+                        <span class="btn-group" role="group" aria-label="Waktu data sebaran material">
+                            <button type="button" class="btn btn-sm"
+                                    :class="snapshotMode === 'now' ? 'btn-primary' : ''"
+                                    @click="snapshotMode = 'now'; refreshDistData()">
+                                <span>Live</span>
+                            </button>
+                            <button type="button" class="btn btn-sm"
+                                    :class="snapshotMode === '07' ? 'btn-primary' : ''"
+                                    @click="snapshotMode = '07'; refreshDistData()">
+                                <span>07:00</span>
+                            </button>
+                        </span>
+
+                        <select x-model="fType" @change="onDistTypeChange()"
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Tipe Material">
+                            <option value="">RM &amp; Komponen</option>
+                            <option value="RM">RM</option>
+                            <option value="KOMPONEN">KOMPONEN</option>
+                        </select>
+
+                        <select x-ref="distCompanySelect" x-model="fCompany" @change="onDistCompanyChange()"
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Perusahaan">
+                            <option value="">Semua Perusahaan</option>
+                            <template x-for="c in availableCompanies" :key="'dc-' + c.id">
+                                <option :value="String(c.id)"
+                                        :selected="String(c.id) === String(fCompany)"
+                                        x-text="c.code + ' — ' + c.name"></option>
+                            </template>
+                        </select>
+
+                        <select x-ref="distMaterialSelect" x-model="fItemId" @change="refreshDistData()"
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Fokus 1 Material">
+                            <option value="">Semua Material</option>
+                            <template x-for="m in materialOptions" :key="'dm-' + m.id">
+                                <option :value="String(m.id)"
+                                        :selected="String(m.id) === String(fItemId)"
+                                        x-text="(m.part_no !== '-' ? m.part_no + ' — ' : '') + m.part_name"></option>
+                            </template>
+                        </select>
+
+                        <button type="button"
+                                x-show="fType !== '' || fCompany !== '' || fItemId !== '' || snapshotMode !== 'now'" x-cloak
+                                @click="resetDistFilters()"
+                                class="btn btn-sm">
+                            Reset
+                        </button>
+
+                        <span class="btn-group">
+                            <button type="button" class="btn btn-sm" @click="exportDist('xlsx')"
+                                    title="Export Total Sebaran Material dan Jejak Hilir BOM ke Excel (.xlsx)">
+                                <x-icon name="download" />
+                                <span>Excel</span>
+                            </button>
+                            <button type="button" class="btn btn-sm" @click="exportDist('pdf')"
+                                    title="Export Total Sebaran Material beserta Grafik ke PDF">
+                                <x-icon name="file-text" />
+                                <span>PDF</span>
+                            </button>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="panel-body space-y-3">
+                    {{-- Legenda 4 Lapisan Sebaran Fisik --}}
+                    <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Gudang Utuh (Bebas)</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP di Mesin</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-komp"></i>Terpasang di Komponen</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg-emb"></i>Terpasang di FG</span>
+                    </div>
+
+                    {{-- Kartu Rincian Material Terpilih (2 Kolom: Komposisi Sebaran & Jejak Hilir BOM) --}}
+                    <template x-if="selectedItem">
+                        <div class="rounded border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs space-y-2.5">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <span class="ty" :class="tyClass(selectedItem.type)" x-text="selectedItem.type"></span>
+                                <span class="num font-semibold text-accent"
+                                      x-show="selectedItem.part_no && selectedItem.part_no !== '-'"
+                                      x-text="selectedItem.part_no"></span>
+                                <span class="font-bold text-slate-900" x-text="selectedItem.part_name"></span>
+                                <span class="bdg bdg-neu" x-text="selectedItem.company_code"></span>
+                                <span class="bdg bdg-info" x-show="selectedItem.is_shared_material"
+                                      :title="'Dipakai ' + selectedItem.used_output_count + ' part'">SHARED RM</span>
+                                <span class="bdg" :class="warehouseBdgClass(selectedItem)" x-text="warehouseBadgeText(selectedItem)"></span>
+                            </div>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200">
+                                {{-- Kolom Kiri: Komposisi Total Sebaran di Pabrik --}}
+                                <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
+                                    <div class="mb-2 flex items-center justify-between gap-2">
+                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Total Sebaran di Pabrik</span>
+                                        <span class="text-[10.5px] text-slate-500">Gudang Utuh vs Target 2 Hr</span>
+                                    </div>
+                                    <table class="w-full text-xs num" style="border-collapse: collapse; table-layout: fixed; min-width: 420px;">
+                                        <colgroup>
+                                            <col style="width: 12%;">
+                                            <col style="width: 17%;">
+                                            <col style="width: 14%;">
+                                            <col style="width: 15%;">
+                                            <col style="width: 14%;">
+                                            <col style="width: 15%;">
+                                            <col style="width: 13%;">
+                                        </colgroup>
+                                        <thead>
+                                            <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
+                                                <th class="text-left pb-1.5 pr-1 font-medium">Satuan</th>
+                                                <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
+                                                    <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-fg"></i>Gudang</span>
+                                                </th>
+                                                <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
+                                                    <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-wip"></i>Mesin</span>
+                                                </th>
+                                                <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
+                                                    <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-komp"></i>Komp</span>
+                                                </th>
+                                                <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
+                                                    <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-fg-emb"></i>FG</span>
+                                                </th>
+                                                <th class="text-right pb-1.5 px-2 font-semibold text-slate-800 border-l border-slate-200 whitespace-nowrap">Total</th>
+                                                <th class="text-right pb-1.5 pl-1.5 font-medium whitespace-nowrap">Tgt 2 Hr</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <tr class="border-b border-slate-100">
+                                                <td class="py-1.5 pr-1 font-sans font-semibold text-slate-500" x-text="selectedItem.uom"></td>
+                                                <td class="py-1.5 px-1.5 text-right font-bold text-accent" x-text="dsVal(selectedItem, 'warehouse')"></td>
+                                                <td class="py-1.5 px-1.5 text-right font-bold text-amber-700" x-text="dsVal(selectedItem, 'machine')"></td>
+                                                <td class="py-1.5 px-1.5 text-right font-bold text-slate-700" x-text="dsVal(selectedItem, 'komponen')"></td>
+                                                <td class="py-1.5 px-1.5 text-right font-bold text-emerald-700" x-text="dsVal(selectedItem, 'fg')"></td>
+                                                <td class="py-1.5 px-2 text-right font-bold text-slate-900 border-l border-slate-200" x-text="dsVal(selectedItem, 'total')"></td>
+                                                <td class="py-1.5 pl-1.5 text-right font-semibold text-slate-700" x-text="selectedItem.std_day_2 > 0 ? selectedItem.std_day_2 : '-'"></td>
+                                            </tr>
+                                            <tr>
+                                                <td class="pt-1.5 pr-1 font-sans font-semibold text-slate-500">Hari</td>
+                                                <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'warehouse'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'machine'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'komponen'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'fg'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-2 text-right font-semibold text-slate-800 border-l border-slate-200" x-text="fmtDays(dsVal(selectedItem, 'total'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 pl-1.5 text-right text-slate-600" x-text="selectedItem.std_day_2 > 0 ? '2 Hr' : '-'"></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                {{-- Kolom Kanan: Rincian Jejak Hilir BOM --}}
+                                <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
+                                    <div class="mb-2 flex items-center justify-between gap-2">
+                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Jejak Hilir BOM</span>
+                                        <span class="text-[10.5px] text-slate-500" x-text="(selectedTrace.length) + ' lokasi'"></span>
+                                    </div>
+                                    <div class="max-h-[168px] overflow-y-auto">
+                                        <table class="w-full text-xs" style="border-collapse: collapse; table-layout: fixed; min-width: 410px;">
+                                            <colgroup>
+                                                <col style="width: 24%;">
+                                                <col style="width: 34%;">
+                                                <col style="width: 12%;">
+                                                <col style="width: 15%;">
+                                                <col style="width: 15%;">
+                                            </colgroup>
+                                            <thead>
+                                                <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
+                                                    <th class="text-left pb-1.5 pr-2 font-medium">Lokasi</th>
+                                                    <th class="text-left pb-1.5 px-1.5 font-medium">Part / Alur Proses</th>
+                                                    <th class="text-center pb-1.5 px-1 font-medium">Rasio</th>
+                                                    <th class="text-right pb-1.5 px-1.5 font-medium">Unit</th>
+                                                    <th class="text-right pb-1.5 pl-1.5 font-semibold text-slate-700">Setara</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody class="divide-y divide-slate-100">
+                                                <template x-for="(tr, tIdx) in selectedTrace" :key="'tr-' + selectedItem.id + '-' + tIdx">
+                                                    <tr>
+                                                        <td class="py-1.5 pr-2 align-middle">
+                                                            <div class="flex items-center gap-1.5 min-w-0">
+                                                                <i class="dsw" :class="stageSwatchClass(tr.stage)"></i>
+                                                                <span class="font-semibold text-slate-800 truncate" x-text="tr.stage_label"></span>
+                                                            </div>
+                                                        </td>
+                                                        <td class="py-1.5 px-1.5 align-middle">
+                                                            <div class="font-semibold text-slate-900 truncate" x-text="tr.part_name"></div>
+                                                            <div class="text-[10.5px] text-slate-500 truncate" x-text="tr.process_path"></div>
+                                                        </td>
+                                                        <td class="py-1.5 px-1 text-center num text-slate-600 align-middle" x-text="tr.ratio_text"></td>
+                                                        <td class="py-1.5 px-1.5 text-right num text-slate-600 whitespace-nowrap align-middle"
+                                                            x-text="traceNodeQty(tr) + ' ' + tr.item_uom"></td>
+                                                        <td class="py-1.5 pl-1.5 text-right num font-bold text-slate-900 whitespace-nowrap align-middle"
+                                                            x-text="traceContrib(tr) + ' ' + selectedItem.uom"></td>
+                                                    </tr>
+                                                </template>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+
+                    {{-- GRAFIK BATANG BERTUMPUK VERTIKAL (4 LAPISAN FISIK SEBARAN MATERIAL) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="chartItems.length > 0 && isRealStockMode" x-cloak>
+                         x-show="distItems.length > 0">
                         <div class="min-w-[680px]">
-                            <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
-                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'rm-g-' + g">
+                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'dst-g-' + g">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
                                          :style="'bottom:' + (g * 205) + 'px'">
                                         <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
-                                              x-text="Math.round(yMax * g)"></span>
+                                              x-text="Math.round(distYMax * g)"></span>
                                     </div>
                                 </template>
                                 <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
 
-                                <template x-for="it in chartItems" :key="'rm-' + it.id">
-                                    <div class="relative flex flex-col items-center justify-end flex-1 rounded-t transition-colors cursor-pointer"
-                                         :style="'height: 225px; max-width: 140px; min-width: 96px; padding: 0 8px;' + (hoveredItem?.id === it.id ? ' background: var(--sunk);' : '')"
-                                         @mouseenter="hoveredItem = it"
-                                         @focus="hoveredItem = it"
-                                         @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
+                                <template x-for="it in distItems" :key="'dst-' + it.id">
+                                    <div class="relative flex flex-col items-center justify-end flex-1 cursor-pointer rounded-t transition-colors"
+                                         :style="'height: 225px; max-width: 148px; min-width: 108px;' + (selectedItem?.id === it.id ? ' background: var(--sunk);' : '')"
+                                         @mouseenter="selectedItem = it"
+                                         @focus="selectedItem = it"
+                                         @click="selectedItem = it; $dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
 
-                                        <div class="relative flex items-end justify-center" style="height: 205px; gap: 10px;">
-                                            <div class="relative flex flex-col items-center justify-end" style="width: 34px; height: 205px;"
-                                                 :title="'Stock Gudang: ' + activeStock(it) + ' ' + it.uom">
-                                                <div class="dvl"
-                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color:' + (fgGap(it) < 0 ? '#BE123C' : '#0B5CAD') + '; bottom:' + valLabelBottom(activeStock(it), it.std_day_2) + 'px;'"
-                                                     x-text="activeStock(it)"></div>
-                                                <div class="w-full rounded-t-[2px] transition-all duration-200" x-show="activeStock(it) > 0"
-                                                     :style="'height:' + Math.max(3, barPx(activeStock(it))) + 'px; background: ' + (fgGap(it) < 0 ? '#E11D48;' : '#0B5CAD;')"></div>
-                                                <div class="w-full" style="height: 2px;" :style="'background:' + (fgGap(it) < 0 ? '#E11D48' : '#0B5CAD')" x-show="activeStock(it) <= 0"></div>
-                                                <template x-if="it.std_day_2 > 0">
-                                                    <div class="dtg" :style="'bottom:' + markerPx(it.std_day_2) + 'px;'"
-                                                         :title="'Target 2 Hari: ' + it.std_day_2 + ' ' + it.uom"></div>
-                                                </template>
+                                        <div class="relative flex flex-col items-center justify-end" style="width: 48px; height: 205px;">
+                                            <div class="dvl"
+                                                 :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 12px; font-weight: 700; color: var(--ink); bottom:' + distLabelBottom(dsVal(it, 'total')) + 'px;'"
+                                                 x-text="dsVal(it, 'total')"></div>
+                                            <div class="w-full flex flex-col justify-end rounded-t-[2px] overflow-hidden" x-show="dsVal(it, 'total') > 0">
+                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'fg') > 0"
+                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'fg'))) + 'px; background: #0B7A6B; border-top: 1.5px solid #fff;'"
+                                                     :title="'Terpasang di FG: ' + dsVal(it, 'fg') + ' ' + it.uom"></div>
+                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'komponen') > 0"
+                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'komponen'))) + 'px; background: #64748B; border-top: 1.5px solid #fff;'"
+                                                     :title="'Terpasang di Komponen: ' + dsVal(it, 'komponen') + ' ' + it.uom"></div>
+                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'machine') > 0"
+                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'machine'))) + 'px; background: #F59E0B; border-top: 1.5px solid #fff;'"
+                                                     :title="'WIP di Mesin: ' + dsVal(it, 'machine') + ' ' + it.uom"></div>
+                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'warehouse') > 0"
+                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'warehouse'))) + 'px; background: #0B5CAD; border-top: 1.5px solid #fff;'"
+                                                     :title="'Gudang Utuh: ' + dsVal(it, 'warehouse') + ' ' + it.uom"></div>
                                             </div>
-                                            <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;"
-                                                 :title="'WIP: ' + it.wip_active + ' ' + it.uom">
-                                                <div class="dvl"
-                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #8A5A00; bottom:' + valLabelBottom(it.wip_active, 0) + 'px;'"
-                                                     x-text="it.wip_active"></div>
-                                                <div class="w-full rounded-t-[2px] transition-all duration-200" x-show="it.wip_active > 0"
-                                                     :style="'height:' + Math.max(3, barPx(it.wip_active)) + 'px; background: #F59E0B;'"></div>
-                                                <div class="w-full" style="height: 2px; background: #F59E0B;" x-show="it.wip_active <= 0"></div>
-                                            </div>
+                                            <div class="w-full" style="height: 2px; background: #CBD5E1;" x-show="dsVal(it, 'total') <= 0"></div>
                                         </div>
                                     </div>
                                 </template>
                             </div>
 
-                            <div class="ml-12 mr-2 flex items-start justify-around gap-4 px-4 pt-2.5">
-                                <template x-for="it in chartItems" :key="'rmlbl-' + it.id">
+                            <div class="ml-12 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
+                                <template x-for="it in distItems" :key="'dstlbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
-                                         style="max-width: 140px; min-width: 96px;"
-                                         @mouseenter="hoveredItem = it"
-                                         @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
+                                         style="max-width: 148px; min-width: 108px;"
+                                         @mouseenter="selectedItem = it"
+                                         @click="selectedItem = it; $dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
                                         <div class="num text-[11px] font-bold text-accent truncate"
                                              x-text="it.part_no !== '-' ? it.part_no : it.part_name"></div>
                                         <div class="text-[10.5px] text-slate-500 truncate mt-0.5"
                                              x-text="it.part_no !== '-' ? (it.part_name + ' (' + it.uom + ')') : it.uom"></div>
                                         <div class="mt-1.5 flex flex-wrap items-center justify-center gap-1">
-                                            <span class="bdg bdg-sm" :class="statusBdgClass(it)" x-text="statusBadgeText(it)"></span>
+                                            <span class="bdg bdg-sm" :class="warehouseBdgClass(it)" x-text="warehouseBadgeText(it)"></span>
                                             <span class="bdg bdg-info bdg-sm" x-show="it.is_shared_material"
                                                   :title="'Dipakai ' + it.used_output_count + ' part'">SHARED</span>
                                         </div>
@@ -890,8 +1027,8 @@
                         </div>
                     </div>
 
-                    <div x-show="chartItems.length === 0" class="empty">
-                        Tidak ada item yang sesuai dengan filter.
+                    <div x-show="distItems.length === 0" class="empty">
+                        Tidak ada material RM atau Komponen yang sesuai dengan filter.
                     </div>
                 </div>
             </section>
@@ -1266,14 +1403,8 @@
                 yMax: 100,
                 materialBarsCache: {},
 
-                get isRealStockMode() {
-                    return this.fCategory === 'RM_KOMP';
-                },
                 get availableCompanies() {
-                    const allowed = this.isRealStockMode
-                        ? ['SUPPLIER', 'INTERNAL']
-                        : ['CUSTOMER', 'INTERNAL'];
-                    return this.companies.filter(c => allowed.includes(c.type));
+                    return this.companies.filter(c => ['CUSTOMER', 'INTERNAL'].includes(c.type));
                 },
                 exportChart(format) {
                     const params = new URLSearchParams();
@@ -1284,7 +1415,7 @@
                     if (this.fCategory) {
                         params.set('group', this.fCategory === 'KOMPONEN' ? 'KOMPONEN_BOM' : this.fCategory);
                     }
-                    if (!this.isRealStockMode && this.fSharedMat) {
+                    if (this.fSharedMat) {
                         params.set('material_id', this.fSharedMat);
                     }
                     window.location.href = `${this.exportBase}?${params.toString()}`;
@@ -1305,25 +1436,6 @@
                     });
                 },
                 computeChartItems() {
-                    if (this.isRealStockMode) {
-                        return this.items
-                            .filter(it => {
-                                if (!['RM', 'KOMPONEN'].includes(it.type)) {
-                                    return false;
-                                }
-                                if (this.fCompany !== '' && String(it.company_id) !== String(this.fCompany)) {
-                                    return false;
-                                }
-                                return true;
-                            })
-                            .sort((a, b) => {
-                                const rA = this.activeRatio(a);
-                                const rB = this.activeRatio(b);
-                                if (rA !== rB) return rA - rB;
-                                return this.activeStock(a) - this.activeStock(b);
-                            });
-                    }
-
                     return this.items
                         .filter(it => {
                             if (!this.isEligibleProdItem(it)) {
@@ -1367,14 +1479,7 @@
                         const mBars = this.buildMaterialBars(it);
                         barsCache[it.id] = mBars;
 
-                        if (this.isRealStockMode) {
-                            const localMax = Math.max(
-                                this.activeStock(it),
-                                Number(it.wip_active || 0),
-                                std2
-                            );
-                            if (localMax > maxVal) maxVal = localMax;
-                        } else if (this.chartView === 'grouped') {
+                        if (this.chartView === 'grouped') {
                             let localMax = Math.max(
                                 this.activeStock(it),
                                 Number(it.wip_active || 0),
@@ -1407,9 +1512,6 @@
                     }
                 },
                 onCategoryChange() {
-                    if (this.isRealStockMode) {
-                        this.fSharedMat = '';
-                    }
                     if (this.fCompany !== '') {
                         const validCompany = this.availableCompanies.some(c => String(c.id) === String(this.fCompany));
                         if (!validCompany || this.computeChartItems().length === 0) {
@@ -1455,19 +1557,12 @@
                     if (!it) return 0;
                     return Number(this.snapshotMode === '07' ? (it.stock_07 ?? it.current_stock ?? 0) : (it.current_stock ?? 0));
                 },
-                activeRatio(it) {
-                    if (!it) return 0;
-                    return Number(this.snapshotMode === '07' ? (it.ratio_07 ?? it.ratio_stock ?? 0) : (it.ratio_stock ?? 0));
-                },
                 activeMatPot(it) {
                     if (!it) return 0;
                     return Number(this.snapshotMode === '07' ? (it.pot_max_07 ?? it.pot_max ?? 0) : (it.pot_max ?? 0));
                 },
                 totalPipeline(it) {
                     if (!it) return 0;
-                    if (this.isRealStockMode) {
-                        return Math.round((this.activeStock(it) + Number(it.wip_active || 0)) * 100) / 100;
-                    }
                     return Math.round((this.activeStock(it) + Number(it.wip_active || 0) + this.activeMatPot(it)) * 100) / 100;
                 },
                 fmtDays(val, std1) {
@@ -1548,8 +1643,7 @@
                 statusBadgeText(it) {
                     if (!it || Number(it.std_day_2 || 0) <= 0) return 'TANPA TARGET';
                     const gap = this.fgGap(it);
-                    const unit = this.isRealStockMode ? (' ' + it.uom) : '';
-                    if (gap < 0) return 'KURANG ' + Math.abs(gap) + unit;
+                    if (gap < 0) return 'KURANG ' + Math.abs(gap);
                     return 'CUKUP';
                 },
                 statusBdgClass(it) {
@@ -1583,6 +1677,167 @@
                         }
                     }
                     return Math.min(216, btm);
+                }
+            };
+        }
+
+        function dashboardMaterialDistributionChart(items, companies, exportBase) {
+            return {
+                items: (items || []).filter(it => ['RM', 'KOMPONEN'].includes(it.type) && it.downstream),
+                companies: companies || [],
+                exportBase: exportBase,
+                snapshotMode: 'now',
+                fType: '',
+                fCompany: '',
+                fItemId: '',
+                distItems: [],
+                selectedItem: null,
+                distYMax: 100,
+
+                get availableCompanies() {
+                    return this.companies.filter(c => ['SUPPLIER', 'INTERNAL'].includes(c.type));
+                },
+                get materialOptions() {
+                    return this.items.filter(it => {
+                        if (this.fType !== '' && it.type !== this.fType) return false;
+                        if (this.fCompany !== '' && String(it.company_id) !== String(this.fCompany)) return false;
+                        return true;
+                    });
+                },
+                get selectedTrace() {
+                    if (!this.selectedItem || !this.selectedItem.downstream) return [];
+                    return Array.isArray(this.selectedItem.downstream.trace)
+                        ? this.selectedItem.downstream.trace
+                        : [];
+                },
+                init() {
+                    this.refreshDistData();
+                },
+                exportDist(format) {
+                    const params = new URLSearchParams();
+                    params.set('format', format || 'xlsx');
+                    params.set('snapshot_mode', this.snapshotMode);
+                    if (this.fType) params.set('type', this.fType);
+                    if (this.fCompany) params.set('company_id', this.fCompany);
+                    if (this.fItemId) params.set('item_id', this.fItemId);
+                    window.location.href = `${this.exportBase}?${params.toString()}`;
+                },
+                dsVal(it, field) {
+                    if (!it || !it.downstream) return 0;
+                    const suffix = this.snapshotMode === '07' ? '_07' : '_live';
+                    return Number(it.downstream[field + suffix] ?? 0);
+                },
+                traceNodeQty(tr) {
+                    return Number(this.snapshotMode === '07' ? (tr.node_qty_07 ?? 0) : (tr.node_qty_live ?? 0));
+                },
+                traceContrib(tr) {
+                    return Number(this.snapshotMode === '07' ? (tr.contrib_07 ?? 0) : (tr.contrib_live ?? 0));
+                },
+                refreshDistData() {
+                    const list = this.items
+                        .filter(it => {
+                            if (this.fType !== '' && it.type !== this.fType) return false;
+                            if (this.fCompany !== '' && String(it.company_id) !== String(this.fCompany)) return false;
+                            if (this.fItemId !== '' && String(it.id) !== String(this.fItemId)) return false;
+                            return true;
+                        })
+                        .sort((a, b) => {
+                            const tA = this.dsVal(a, 'total');
+                            const tB = this.dsVal(b, 'total');
+                            if (tB !== tA) return tB - tA;
+                            return String(a.part_name || '').localeCompare(String(b.part_name || ''));
+                        });
+
+                    let maxVal = 10;
+                    for (let i = 0; i < list.length; i++) {
+                        const tot = this.dsVal(list[i], 'total');
+                        if (tot > maxVal) maxVal = tot;
+                    }
+
+                    this.distItems = list;
+                    this.distYMax = list.length === 0 ? 100 : Math.ceil(maxVal * 1.15);
+
+                    if (list.length > 0) {
+                        const stillExists = this.selectedItem && list.some(x => x.id === this.selectedItem.id);
+                        if (!stillExists) {
+                            this.selectedItem = list[0];
+                        }
+                    } else {
+                        this.selectedItem = null;
+                    }
+                },
+                onDistTypeChange() {
+                    if (this.fItemId !== '' && !this.materialOptions.some(m => String(m.id) === String(this.fItemId))) {
+                        this.fItemId = '';
+                    }
+                    this.refreshDistData();
+                    this.$nextTick(() => {
+                        if (this.$refs.distMaterialSelect) {
+                            this.$refs.distMaterialSelect.value = String(this.fItemId || '');
+                        }
+                    });
+                },
+                onDistCompanyChange() {
+                    if (this.fItemId !== '' && !this.materialOptions.some(m => String(m.id) === String(this.fItemId))) {
+                        this.fItemId = '';
+                    }
+                    this.refreshDistData();
+                    this.$nextTick(() => {
+                        if (this.$refs.distMaterialSelect) {
+                            this.$refs.distMaterialSelect.value = String(this.fItemId || '');
+                        }
+                    });
+                },
+                resetDistFilters() {
+                    this.fType = '';
+                    this.fCompany = '';
+                    this.fItemId = '';
+                    this.snapshotMode = 'now';
+                    this.refreshDistData();
+                    this.$nextTick(() => {
+                        if (this.$refs.distCompanySelect) this.$refs.distCompanySelect.value = '';
+                        if (this.$refs.distMaterialSelect) this.$refs.distMaterialSelect.value = '';
+                    });
+                },
+                tyClass(t) {
+                    return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : t);
+                },
+                stageSwatchClass(stage) {
+                    if (stage === 'warehouse') return 'dsw-fg';
+                    if (stage === 'machine') return 'dsw-wip';
+                    if (stage === 'komponen') return 'dsw-komp';
+                    if (stage === 'fg') return 'dsw-fg-emb';
+                    return 'dsw-mat';
+                },
+                fmtDays(val, std1) {
+                    const s1 = Number(std1 || 0);
+                    if (s1 <= 0) return '-';
+                    const d = Math.round((Number(val || 0) / s1) * 100) / 100;
+                    return d + ' Hr';
+                },
+                warehouseGap(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 0;
+                    return Math.round((this.dsVal(it, 'warehouse') - Number(it.std_day_2)) * 100) / 100;
+                },
+                warehouseBadgeText(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'TANPA TARGET';
+                    const gap = this.warehouseGap(it);
+                    if (gap < 0) return 'GDG KURANG ' + Math.abs(gap);
+                    return 'GDG CUKUP';
+                },
+                warehouseBdgClass(it) {
+                    if (!it || Number(it.std_day_2 || 0) <= 0) return 'bdg-neu';
+                    return this.warehouseGap(it) < 0 ? 'bdg-crit' : 'bdg-good';
+                },
+                distBarPx(val) {
+                    const v = Number(val || 0);
+                    if (v <= 0 || this.distYMax <= 0) return 0;
+                    return Math.min(205, Math.round((v / this.distYMax) * 205));
+                },
+                distLabelBottom(val) {
+                    const v = Number(val || 0);
+                    const px = v > 0 ? Math.max(3, this.distBarPx(v)) : 2;
+                    return Math.min(216, px + 4);
                 }
             };
         }

@@ -1794,6 +1794,12 @@
     color: var(--ink2);
   }
 
+  @media (min-width: 1024px) {
+    .kpis.kpis-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
   @media (max-width: 1023px) {
     .kpis {
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1947,7 +1953,7 @@
     font-weight: 600;
   }
 
-  /* ===== Badge persegi: identitas dan status di Detail Stock (simetris tengah vertikal) ===== */
+  /* ===== Badge persegi: identitas dan status di Detail Stock & Sebaran Material (simetris tengah vertikal) ===== */
   .bdg {
     box-sizing: border-box;
     display: inline-flex;
@@ -1977,7 +1983,7 @@
     font-size: 10px;
   }
 
-  /* ===== Detail Stock: kotak warna, garis legenda, angka, garis target ===== */
+  /* ===== Detail Stock & Sebaran Material: kotak warna, garis legenda, angka, garis target ===== */
   .dsw {
     display: inline-block;
     width: 10px;
@@ -1986,12 +1992,14 @@
     flex: none;
   }
 
-  .dsw-mat   { background: #CBD5E1; border: 1px solid #94A3B8; }
-  .dsw-short { background: #FECDD3; border: 1px solid #E11D48; }
-  .dsw-crit  { background: #E11D48; }
-  .dsw-wip   { background: #F59E0B; }
-  .dsw-fg    { background: #0B5CAD; }
-  .dsw-tgt   { width: 28px; height: 0; border-radius: 0; border-top: 1.8px dashed #0F1E33; }
+  .dsw-mat    { background: #CBD5E1; border: 1px solid #94A3B8; }
+  .dsw-short  { background: #FECDD3; border: 1px solid #E11D48; }
+  .dsw-crit   { background: #E11D48; }
+  .dsw-wip    { background: #F59E0B; }
+  .dsw-fg     { background: #0B5CAD; }
+  .dsw-komp   { background: #64748B; }
+  .dsw-fg-emb { background: #0B7A6B; }
+  .dsw-tgt    { width: 28px; height: 0; border-radius: 0; border-top: 1.8px dashed #0F1E33; }
 
   .dvl {
     font-variant-numeric: tabular-nums;

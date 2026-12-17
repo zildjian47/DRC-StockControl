@@ -147,6 +147,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         // 11. Export Laporan Excel (.xlsx) & PDF (Terfilter Penuh, Khusus PPIC)
         Route::prefix('exports')->name('exports.')->middleware('throttle:60,1')->group(function () {
             Route::get('/stock', [ExportController::class, 'stock'])->name('stock');
+            Route::get('/material-distribution', [ExportController::class, 'materialDistribution'])->name('material_distribution');
             Route::get('/lot-tracers', [ExportController::class, 'lotTracers'])->name('lot_tracers');
             Route::get('/inbounds', [ExportController::class, 'inbounds'])->name('inbounds');
             Route::get('/material-outs', [ExportController::class, 'materialOuts'])->name('material_outs');

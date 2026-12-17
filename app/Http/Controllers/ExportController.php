@@ -241,6 +241,224 @@ class ExportController extends Controller
     }
 
     /**
+     * 1B. Export Total Sebaran Material (Hilir BOM) — .xlsx (2 sheet: Rekap + Jejak Hilir BOM) & .pdf (dengan Grafik)
+     */
+    public function materialDistribution(Request $request)
+    {
+        $format       = strtolower((string) $request->query('format', 'xlsx'));
+        $snapshotMode = (string) $request->query('snapshot_mode', 'now') === '07' ? '07' : 'now';
+        $type         = trim((string) $request->query('type', ''));
+        $companyId    = trim((string) $request->query('company_id', ''));
+        $itemId       = trim((string) $request->query('item_id', ''));
+        $q            = trim((string) $request->query('q', ''));
+
+        $built    = $this->snapshot->buildAll();
+        $filtered = $this->snapshot->applyMaterialDistributionFilters($built['items'], [
+            'q'             => $q,
+            'type'          => $type,
+            'company_id'    => $companyId,
+            'item_id'       => $itemId,
+            'snapshot_mode' => $snapshotMode,
+        ]);
+
+        $filterParts = [
+            $snapshotMode === '07'
+                ? 'Mode: Stock 07:00 (' . $built['cutoff_label'] . ')'
+                : 'Mode: Stock Saat Ini (Live)',
+        ];
+        if ($type !== '') {
+            $filterParts[] = 'Tipe: ' . $type;
+        } else {
+            $filterParts[] = 'Tipe: RM & KOMPONEN';
+        }
+        if ($companyId !== '' && is_numeric($companyId)) {
+            $comp = Company::find((int) $companyId);
+            if ($comp) {
+                $filterParts[] = 'Perusahaan: ' . $comp->company_code . ' — ' . $comp->company_name;
+            }
+        }
+        if ($itemId !== '' && is_numeric($itemId)) {
+            $mat = Item::find((int) $itemId);
+            if ($mat) {
+                $filterParts[] = 'Material: ' . ($mat->part_no ? $mat->part_no . ' — ' : '') . $mat->part_name;
+            }
+        }
+        if ($q !== '') {
+            $filterParts[] = 'Pencarian: "' . $q . '"';
+        }
+
+        $filterSummary = $this->buildFilterSummary($filterParts);
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
+        $sourceLabel   = 'Dashboard — Total Sebaran Material (Hilir BOM)';
+        $docTitle      = 'Laporan Total Sebaran Material (Hilir BOM)';
+        $is07          = $snapshotMode === '07';
+
+        if ($format === 'pdf') {
+            $maxTotal = 0.0;
+            $sumWh    = 0.0;
+            $sumMach  = 0.0;
+            $sumKomp  = 0.0;
+            $sumFg    = 0.0;
+            $sumAll   = 0.0;
+
+            foreach ($filtered as $r) {
+                $ds    = $r['downstream'] ?? [];
+                $wh    = (float) ($is07 ? ($ds['warehouse_07'] ?? 0) : ($ds['warehouse_live'] ?? 0));
+                $mach  = (float) ($is07 ? ($ds['machine_07'] ?? 0) : ($ds['machine_live'] ?? 0));
+                $komp  = (float) ($is07 ? ($ds['komponen_07'] ?? 0) : ($ds['komponen_live'] ?? 0));
+                $fg    = (float) ($is07 ? ($ds['fg_07'] ?? 0) : ($ds['fg_live'] ?? 0));
+                $total = (float) ($is07 ? ($ds['total_07'] ?? 0) : ($ds['total_live'] ?? 0));
+
+                if ($total > $maxTotal) {
+                    $maxTotal = $total;
+                }
+                $sumWh   = round($sumWh + $wh, 2);
+                $sumMach = round($sumMach + $mach, 2);
+                $sumKomp = round($sumKomp + $komp, 2);
+                $sumFg   = round($sumFg + $fg, 2);
+                $sumAll  = round($sumAll + $total, 2);
+            }
+
+            return $this->pdf->renderView(
+                'exports.pdf.material-distribution',
+                [
+                    'title'         => $docTitle,
+                    'sourceLabel'   => $sourceLabel,
+                    'filterSummary' => $filterSummary,
+                    'cutoffLabel'   => $built['cutoff_label'],
+                    'snapshotMode'  => $snapshotMode,
+                    'items'         => $filtered,
+                    'maxTotal'      => max(1.0, $maxTotal),
+                    'summary'       => [
+                        'count'     => $filtered->count(),
+                        'warehouse' => $sumWh,
+                        'machine'   => $sumMach,
+                        'komponen'  => $sumKomp,
+                        'fg'        => $sumFg,
+                        'total'     => $sumAll,
+                    ],
+                    'exportedAt'    => Carbon::now()->format('d M Y, H:i') . ' WIB',
+                    'exportedBy'    => $request->user()?->name ?? 'PPIC',
+                ],
+                "DRC_SebaranMaterial_{$stamp}.pdf",
+                'a4',
+                'landscape'
+            );
+        }
+
+        $rekapCols = [
+            ['label' => 'No', 'type' => 'center', 'width' => 6],
+            ['label' => 'Part No', 'type' => 'text', 'width' => 18],
+            ['label' => 'Material / Komponen', 'type' => 'text', 'width' => 30],
+            ['label' => 'Tipe', 'type' => 'center', 'width' => 12],
+            ['label' => 'UOM', 'type' => 'center', 'width' => 9],
+            ['label' => 'Perusahaan', 'type' => 'text', 'width' => 15],
+            ['label' => 'Gudang Utuh', 'type' => 'number', 'width' => 14],
+            ['label' => 'WIP di Mesin', 'type' => 'number', 'width' => 14],
+            ['label' => 'Di Komponen', 'type' => 'number', 'width' => 14],
+            ['label' => 'Di FG', 'type' => 'number', 'width' => 14],
+            ['label' => 'Total di Pabrik', 'type' => 'number', 'width' => 16],
+            ['label' => 'Target 2 Hr (Gudang)', 'type' => 'number', 'width' => 18],
+            ['label' => 'Status Gudang', 'type' => 'center', 'width' => 15],
+        ];
+
+        $rekapRows = [];
+        $traceRows = [];
+        $traceIdx  = 1;
+        $sumWh     = 0.0;
+        $sumMach   = 0.0;
+        $sumKomp   = 0.0;
+        $sumFg     = 0.0;
+        $sumTotal  = 0.0;
+
+        foreach ($filtered as $idx => $r) {
+            $ds    = $r['downstream'] ?? [];
+            $wh    = (float) ($is07 ? ($ds['warehouse_07'] ?? 0) : ($ds['warehouse_live'] ?? 0));
+            $mach  = (float) ($is07 ? ($ds['machine_07'] ?? 0) : ($ds['machine_live'] ?? 0));
+            $komp  = (float) ($is07 ? ($ds['komponen_07'] ?? 0) : ($ds['komponen_live'] ?? 0));
+            $fg    = (float) ($is07 ? ($ds['fg_07'] ?? 0) : ($ds['fg_live'] ?? 0));
+            $total = (float) ($is07 ? ($ds['total_07'] ?? 0) : ($ds['total_live'] ?? 0));
+
+            $sumWh    = round($sumWh + $wh, 2);
+            $sumMach  = round($sumMach + $mach, 2);
+            $sumKomp  = round($sumKomp + $komp, 2);
+            $sumFg    = round($sumFg + $fg, 2);
+            $sumTotal = round($sumTotal + $total, 2);
+
+            $rekapRows[] = [
+                $idx + 1,
+                $r['part_no'],
+                $r['part_name'],
+                $r['type'],
+                $r['uom'],
+                $r['company_code'],
+                $wh,
+                $mach,
+                $komp,
+                $fg,
+                $total,
+                $r['std_day_2'],
+                $is07 ? $r['status_07'] : $r['status_stock'],
+            ];
+
+            foreach ($ds['trace'] ?? [] as $tr) {
+                $traceRows[] = [
+                    $traceIdx++,
+                    $r['part_no'],
+                    $r['part_name'],
+                    $r['uom'],
+                    $tr['stage_label'] ?? '-',
+                    $tr['part_no'] ?? '-',
+                    $tr['part_name'] ?? '-',
+                    $tr['process_path'] ?? '-',
+                    $tr['ratio_text'] ?? '1x',
+                    (float) ($is07 ? ($tr['node_qty_07'] ?? 0) : ($tr['node_qty_live'] ?? 0)),
+                    $tr['item_uom'] ?? '-',
+                    (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0)),
+                    $r['uom'],
+                ];
+            }
+        }
+
+        $traceCols = [
+            ['label' => 'No', 'type' => 'center', 'width' => 6],
+            ['label' => 'Part No Material', 'type' => 'text', 'width' => 17],
+            ['label' => 'Material / Komponen', 'type' => 'text', 'width' => 26],
+            ['label' => 'UOM Mat', 'type' => 'center', 'width' => 9],
+            ['label' => 'Lokasi Sebaran', 'type' => 'center', 'width' => 17],
+            ['label' => 'Part No / Lot Lokasi', 'type' => 'text', 'width' => 18],
+            ['label' => 'Nama Part / Tujuan', 'type' => 'text', 'width' => 28],
+            ['label' => 'Alur Proses', 'type' => 'text', 'width' => 24],
+            ['label' => 'Rasio BOM', 'type' => 'center', 'width' => 11],
+            ['label' => 'Qty Unit Lokasi', 'type' => 'number', 'width' => 14],
+            ['label' => 'UOM Lokasi', 'type' => 'center', 'width' => 11],
+            ['label' => 'Setara Material', 'type' => 'number', 'width' => 15],
+            ['label' => 'UOM', 'type' => 'center', 'width' => 9],
+        ];
+
+        return $this->excel->downloadMultiSheet("DRC_SebaranMaterial_{$stamp}.xlsx", [
+            [
+                'sheet_title'    => 'Rekap Sebaran',
+                'report_title'   => $docTitle,
+                'source_feature' => $sourceLabel,
+                'filter_summary' => $filterSummary,
+                'columns'        => $rekapCols,
+                'rows'           => $rekapRows,
+                'totals_row'     => ['', 'TOTAL', $filtered->count() . ' Material', '', '', '', $sumWh, $sumMach, $sumKomp, $sumFg, $sumTotal, '', ''],
+            ],
+            [
+                'sheet_title'    => 'Jejak Hilir BOM',
+                'report_title'   => 'Rincian Jejak Sebaran Material per Level Proses BOM',
+                'source_feature' => $sourceLabel,
+                'filter_summary' => $filterSummary,
+                'columns'        => $traceCols,
+                'rows'           => $traceRows,
+                'totals_row'     => null,
+            ],
+        ]);
+    }
+
+    /**
      * 2. Export Lot Tracer (WIP, Durasi Lot, Petugas Penutup, & Top/End Coil) — .xlsx (preloaded anti-N+1)
      */
     public function lotTracers(Request $request)
