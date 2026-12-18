@@ -419,7 +419,7 @@
 
                         <select x-model="fSharedMat" @change="onSharedMatChange()"
                                 class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Material Pembentuk">
-                            <option value="">Semua Material</option>
+                            <option value="">Semua Item</option>
                             @foreach($sharedMaterialsList as $sm)
                                 <option value="{{ $sm['id'] }}">{{ $sm['label'] }}</option>
                             @endforeach
@@ -794,8 +794,8 @@
                         </select>
 
                         <select x-ref="distMaterialSelect" x-model="fItemId" @change="refreshDistData()"
-                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Fokus 1 Material">
-                            <option value="">Semua Material</option>
+                                class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Fokus 1 Item">
+                            <option value="">Semua Item</option>
                             <template x-for="m in materialOptions" :key="'dm-' + m.id">
                                 <option :value="String(m.id)"
                                         :selected="String(m.id) === String(fItemId)"
