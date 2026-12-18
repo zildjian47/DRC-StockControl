@@ -856,6 +856,7 @@ class StabilizationRegressionTest extends TestCase
 
         $this->assertStringNotContainsString('class="pill', $panel, 'Panel Detail Stock harus memakai .bdg, bukan .pill.');
         $this->assertStringContainsString('bdg', $panel);
+        $this->assertStringNotContainsString('x-show="dsVal(', $panel, 'Segmen batang bertumpuk tidak boleh memakai x-show + :style string.');
     }
 
     public function test_stock_snapshot_downstream_distribution_tracks_multi_level_bom_and_exports(): void
@@ -965,5 +966,81 @@ class StabilizationRegressionTest extends TestCase
             'item_id' => $nutM5->id,
         ]))->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('Content-Type'));
+    }
+
+    public function test_detail_stock_and_material_distribution_short_only_filter_and_pdf_exports(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP13', 'company_name' => 'PT Supplier 13', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS13', 'company_name' => 'PT Customer 13', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+        $makeItem = function (array $attrs, float $stock): Item {
+            $calc = Item::calculatePoKanbanStd((float) ($attrs['qty_po'] ?? 0), (int) ($attrs['working_days'] ?? 20), (float) ($attrs['qty_kanban'] ?? 0));
+            $itm  = Item::create(array_merge($attrs, [
+                'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                'std_day_1'       => $calc['std_day_1'],
+            ]));
+            InventoryStock::create(['item_id' => $itm->id, 'current_stock' => $stock, 'status_stock' => 'NORMAL STOCK']);
+            return $itm;
+        };
+
+        // RM 1 (cukup): std_day_2 = 100, stok = 150 -> CUKUP
+        $rmOk    = $makeItem(['part_no' => 'RM-OK13', 'part_name' => 'SHEET AMAN', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id], 150);
+        // RM 2 (kurang): std_day_2 = 100, stok = 40 -> KURANG
+        $rmShort = $makeItem(['part_no' => 'RM-SH13', 'part_name' => 'SHEET KURANG', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id], 40);
+
+        // FG 1 (aman + material aman): std_day_1 = 50, std_day_2 = 100, stok = 150
+        $fgOk    = $makeItem(['part_no' => 'FG-OK13', 'part_name' => 'PART AMAN', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id, 'qty_po' => 1000, 'working_days' => 20, 'qty_kanban' => 50], 150);
+        // FG 2 (stok FG cukup 120, tetapi RM pembentuknya kurang) -> wajib terjaring short_only pada Detail Stock
+        $fgMatSh = $makeItem(['part_no' => 'FG-MS13', 'part_name' => 'PART MAT KURANG', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id, 'qty_po' => 1000, 'working_days' => 20, 'qty_kanban' => 50], 120);
+
+        Bom::create(['bom_group' => 'SG-13-OK', 'process_id' => $pStamp->id, 'output_item_id' => $fgOk->id, 'input_item_id' => $rmOk->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+        Bom::create(['bom_group' => 'SG-13-SH', 'process_id' => $pStamp->id, 'output_item_id' => $fgMatSh->id, 'input_item_id' => $rmShort->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+
+        $svc   = app(StockSnapshotService::class);
+        $built = $svc->buildAll();
+
+        $shortDetail = $svc->applyFilters($built['items'], [
+            'group'      => 'FG_FGK',
+            'short_only' => true,
+        ]);
+        $this->assertSame([$fgMatSh->id], $shortDetail->pluck('id')->all());
+
+        $shortDist = $svc->applyMaterialDistributionFilters($built['items'], [
+            'short_only' => true,
+        ]);
+        $this->assertSame([$rmShort->id], $shortDist->pluck('id')->all());
+
+        // Verifikasi Export PDF bergrafik Detail Stock (mode Per Item/Qty & mode Potensi/Hari/Kurang)
+        $pdfGrouped = $this->actingAs($ppic)->get(route('exports.stock', [
+            'format'        => 'pdf',
+            'source'        => 'dashboard_detail_stock',
+            'group'         => 'FG_FGK',
+            'chart_view'    => 'grouped',
+            'scale_mode'    => 'qty',
+            'snapshot_mode' => 'now',
+        ]))->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfGrouped->headers->get('Content-Type'));
+
+        $pdfStackedDays = $this->actingAs($ppic)->get(route('exports.stock', [
+            'format'        => 'pdf',
+            'source'        => 'dashboard_detail_stock',
+            'group'         => 'FG_FGK',
+            'chart_view'    => 'stacked',
+            'scale_mode'    => 'days',
+            'short_only'    => '1',
+            'snapshot_mode' => 'now',
+        ]))->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfStackedDays->headers->get('Content-Type'));
+
+        // Verifikasi Export PDF Total Sebaran Material mode Hari + Kurang
+        $pdfDistDays = $this->actingAs($ppic)->get(route('exports.material_distribution', [
+            'format'        => 'pdf',
+            'scale_mode'    => 'days',
+            'short_only'    => '1',
+            'snapshot_mode' => 'now',
+        ]))->assertOk();
+        $this->assertStringContainsString('application/pdf', (string) $pdfDistDays->headers->get('Content-Type'));
     }
 }

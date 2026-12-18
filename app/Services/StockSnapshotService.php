@@ -616,8 +616,9 @@ class StockSnapshotService
         $companyId    = trim((string) ($filters['company_id'] ?? ''));
         $status       = trim((string) ($filters['status'] ?? ''));
         $materialId   = trim((string) ($filters['material_id'] ?? ''));
-        $snapshotMode = trim((string) ($filters['snapshot_mode'] ?? 'now'));
+        $snapshotMode = (string) ($filters['snapshot_mode'] ?? 'now') === '07' ? '07' : 'now';
         $priorityOnly = !empty($filters['priority_only']);
+        $shortOnly    = !empty($filters['short_only']);
 
         $filtered = $items->filter(function (array $row) use (
             $q,
@@ -628,7 +629,8 @@ class StockSnapshotService
             $status,
             $materialId,
             $snapshotMode,
-            $priorityOnly
+            $priorityOnly,
+            $shortOnly
         ) {
             if ($priorityOnly) {
                 if (!in_array($row['status_07'] ?? '', ['EMPTY STOCK', 'VERY LOW', 'LOW STOCK'], true)) {
@@ -701,6 +703,26 @@ class StockSnapshotService
                 }
             }
 
+            if ($shortOnly) {
+                $std2     = (float) ($row['std_day_2'] ?? 0);
+                $fgStock  = (float) ($snapshotMode === '07' ? ($row['stock_07'] ?? 0) : ($row['current_stock'] ?? 0));
+                $fgShort  = $std2 > 0 && round($fgStock - $std2, 2) < 0;
+                $matShort = false;
+
+                foreach ($row['materials_detail'] ?? [] as $md) {
+                    $mStd2  = (float) ($md['std_day_2'] ?? 0);
+                    $mStock = (float) ($snapshotMode === '07' ? ($md['stock_07'] ?? $md['stock'] ?? 0) : ($md['stock'] ?? 0));
+                    if ($mStd2 > 0 && round($mStock - $mStd2, 2) < 0) {
+                        $matShort = true;
+                        break;
+                    }
+                }
+
+                if (!$fgShort && !$matShort) {
+                    return false;
+                }
+            }
+
             return true;
         })->values();
 
@@ -745,8 +767,9 @@ class StockSnapshotService
         $companyId    = trim((string) ($filters['company_id'] ?? ''));
         $itemId       = trim((string) ($filters['item_id'] ?? ''));
         $snapshotMode = (string) ($filters['snapshot_mode'] ?? 'now') === '07' ? '07' : 'now';
+        $shortOnly    = !empty($filters['short_only']);
 
-        $filtered = $items->filter(function (array $row) use ($q, $type, $companyId, $itemId) {
+        $filtered = $items->filter(function (array $row) use ($q, $type, $companyId, $itemId, $snapshotMode, $shortOnly) {
             if (!in_array($row['type'] ?? '', ['RM', 'KOMPONEN'], true) || empty($row['downstream'])) {
                 return false;
             }
@@ -758,6 +781,15 @@ class StockSnapshotService
             }
             if ($itemId !== '' && (string) ($row['id'] ?? '') !== $itemId) {
                 return false;
+            }
+            if ($shortOnly) {
+                $std2    = (float) ($row['std_day_2'] ?? 0);
+                $whStock = (float) ($snapshotMode === '07'
+                    ? ($row['downstream']['warehouse_07'] ?? 0)
+                    : ($row['downstream']['warehouse_live'] ?? 0));
+                if (!($std2 > 0 && round($whStock - $std2, 2) < 0)) {
+                    return false;
+                }
             }
             if ($q !== '') {
                 $hay = mb_strtolower(

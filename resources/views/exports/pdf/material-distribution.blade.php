@@ -86,6 +86,11 @@
             padding: 0;
             height: 14px;
         }
+        .sub-num {
+            font-size: 6.5pt;
+            color: #64748B;
+            font-weight: 400;
+        }
         .trace-box {
             margin-top: 8px;
             page-break-inside: avoid;
@@ -122,13 +127,21 @@
         </table>
     </div>
 
+    @php
+        $is07   = ($snapshotMode ?? 'now') === '07';
+        $isDays = ($scaleMode ?? 'qty') === 'days';
+        $scale  = max(0.01, (float) ($maxScaleVal ?? $maxTotal ?? 1));
+        $fmtNum = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ','), '0'), '.');
+        $toDays = fn (float $val, float $std1): ?float => $std1 > 0 ? round($val / $std1, 2) : null;
+    @endphp
+
     <table class="header-tbl">
         <tr>
             <td>
                 <div class="brand">PT. Dian Raya Cipta · DRC Stock Control</div>
                 <div class="doc-title">{{ $title }}</div>
                 <div class="meta-line">
-                    Posisi keseluruhan material RM &amp; Komponen di dalam pabrik (Gudang Asal + WIP di Mesin + Terpasang di Komponen + Terpasang di FG).
+                    Posisi keseluruhan material RM &amp; Komponen di dalam pabrik (Gudang Asal + WIP di Mesin + Terpasang di Komponen + Terpasang di FG · Skala {{ $isDays ? 'Hari Ketahanan (Hr)' : 'Qty' }}).
                 </div>
             </td>
             <td class="meta-right">
@@ -143,11 +156,6 @@
         <div><strong>Sumber Fitur:</strong> {{ $sourceLabel ?? 'Total Sebaran Material' }}</div>
         <div><strong>Filter Aktif:</strong> {{ $filterSummary }}</div>
     </div>
-
-    @php
-        $is07   = ($snapshotMode ?? 'now') === '07';
-        $fmtNum = fn ($v) => rtrim(rtrim(number_format((float) $v, 2, '.', ','), '0'), '.');
-    @endphp
 
     <table class="kpi-strip">
         <tr>
@@ -178,14 +186,16 @@
         </tr>
     </table>
 
-    <div class="sec-title">Grafik Total Sebaran Material (Batang Bertumpuk)</div>
+    <div class="sec-title">Grafik Total Sebaran Material (Batang Bertumpuk{{ $isDays ? ' · Skala Hari' : '' }})</div>
     <table class="legend-tbl">
         <tr>
             <td><span class="sw sw-wh"></span><strong>Gudang Asal</strong></td>
             <td><span class="sw sw-mach"></span><strong>WIP di Mesin</strong></td>
             <td><span class="sw sw-komp"></span><strong>Terpasang di Komponen</strong></td>
             <td><span class="sw sw-fg"></span><strong>Terpasang di FG</strong></td>
-            <td style="width:100%; text-align:right; color:#64748B;">Skala maksimum grafik: {{ $fmtNum($maxTotal) }}</td>
+            <td style="width:100%; text-align:right; color:#64748B;">
+                Skala maksimum grafik: {{ $fmtNum($scale) }}{{ $isDays ? ' Hr' : '' }}
+            </td>
         </tr>
     </table>
 
@@ -211,12 +221,19 @@
                     $komp  = (float) ($is07 ? ($ds['komponen_07'] ?? 0) : ($ds['komponen_live'] ?? 0));
                     $fg    = (float) ($is07 ? ($ds['fg_07'] ?? 0) : ($ds['fg_live'] ?? 0));
                     $total = (float) ($is07 ? ($ds['total_07'] ?? 0) : ($ds['total_live'] ?? 0));
+                    $std1  = (float) ($r['std_day_1'] ?? 0);
+                    $std2  = (float) ($r['std_day_2'] ?? 0);
 
-                    $scale = max(1.0, (float) $maxTotal);
-                    $pWh   = $wh > 0 ? max(0.8, round(($wh / $scale) * 100, 2)) : 0;
-                    $pMach = $mach > 0 ? max(0.8, round(($mach / $scale) * 100, 2)) : 0;
-                    $pKomp = $komp > 0 ? max(0.8, round(($komp / $scale) * 100, 2)) : 0;
-                    $pFg   = $fg > 0 ? max(0.8, round(($fg / $scale) * 100, 2)) : 0;
+                    $vWh   = $isDays ? ($toDays($wh, $std1) ?? 0.0) : $wh;
+                    $vMach = $isDays ? ($toDays($mach, $std1) ?? 0.0) : $mach;
+                    $vKomp = $isDays ? ($toDays($komp, $std1) ?? 0.0) : $komp;
+                    $vFg   = $isDays ? ($toDays($fg, $std1) ?? 0.0) : $fg;
+                    $vTot  = $isDays ? round($vWh + $vMach + $vKomp + $vFg, 2) : $total;
+
+                    $pWh   = $vWh > 0 ? max(0.8, round(($vWh / $scale) * 100, 2)) : 0;
+                    $pMach = $vMach > 0 ? max(0.8, round(($vMach / $scale) * 100, 2)) : 0;
+                    $pKomp = $vKomp > 0 ? max(0.8, round(($vKomp / $scale) * 100, 2)) : 0;
+                    $pFg   = $vFg > 0 ? max(0.8, round(($vFg / $scale) * 100, 2)) : 0;
                     $sumP  = $pWh + $pMach + $pKomp + $pFg;
                     if ($sumP > 100) {
                         $factor = 100 / $sumP;
@@ -236,22 +253,68 @@
                         </div>
                     </td>
                     <td>
-                        <table class="bar-track">
-                            <tr>
-                                @if($pWh > 0)<td style="width:{{ $pWh }}%; background:#0B5CAD;"></td>@endif
-                                @if($pMach > 0)<td style="width:{{ $pMach }}%; background:#F59E0B;"></td>@endif
-                                @if($pKomp > 0)<td style="width:{{ $pKomp }}%; background:#64748B;"></td>@endif
-                                @if($pFg > 0)<td style="width:{{ $pFg }}%; background:#0B7A6B;"></td>@endif
-                                @if($pRest > 0)<td style="width:{{ $pRest }}%; background:transparent;"></td>@endif
-                            </tr>
-                        </table>
+                        @if($isDays && $std1 <= 0)
+                            <span class="muted" style="font-size:6.8pt;">Tanpa target harian (skala Hari tidak tersedia)</span>
+                        @else
+                            <table class="bar-track">
+                                <tr>
+                                    @if($pWh > 0)<td style="width:{{ $pWh }}%; background:#0B5CAD;"></td>@endif
+                                    @if($pMach > 0)<td style="width:{{ $pMach }}%; background:#F59E0B;"></td>@endif
+                                    @if($pKomp > 0)<td style="width:{{ $pKomp }}%; background:#64748B;"></td>@endif
+                                    @if($pFg > 0)<td style="width:{{ $pFg }}%; background:#0B7A6B;"></td>@endif
+                                    @if($pRest > 0)<td style="width:{{ $pRest }}%; background:transparent;"></td>@endif
+                                </tr>
+                            </table>
+                        @endif
                     </td>
-                    <td class="text-right num bold" style="color:#0B5CAD;">{{ $fmtNum($wh) }}</td>
-                    <td class="text-right num muted">{{ ($r['std_day_2'] ?? 0) > 0 ? $fmtNum($r['std_day_2']) : '-' }}</td>
-                    <td class="text-right num" style="color:#B45309;">{{ $fmtNum($mach) }}</td>
-                    <td class="text-right num" style="color:#475569;">{{ $fmtNum($komp) }}</td>
-                    <td class="text-right num" style="color:#0B7A6B;">{{ $fmtNum($fg) }}</td>
-                    <td class="text-right num bold">{{ $fmtNum($total) }}</td>
+                    <td class="text-right num bold" style="color:#0B5CAD;">
+                        @if($isDays)
+                            {{ $std1 > 0 ? ($fmtNum($vWh) . ' Hr') : '-' }}
+                            <div class="sub-num">{{ $fmtNum($wh) }}</div>
+                        @else
+                            {{ $fmtNum($wh) }}
+                        @endif
+                    </td>
+                    <td class="text-right num muted">
+                        @if($std2 > 0)
+                            {{ $isDays ? '2 Hr' : $fmtNum($std2) }}
+                            @if($isDays)<div class="sub-num">{{ $fmtNum($std2) }}</div>@endif
+                        @else
+                            -
+                        @endif
+                    </td>
+                    <td class="text-right num" style="color:#B45309;">
+                        @if($isDays)
+                            {{ $std1 > 0 ? ($fmtNum($vMach) . ' Hr') : '-' }}
+                            <div class="sub-num">{{ $fmtNum($mach) }}</div>
+                        @else
+                            {{ $fmtNum($mach) }}
+                        @endif
+                    </td>
+                    <td class="text-right num" style="color:#475569;">
+                        @if($isDays)
+                            {{ $std1 > 0 ? ($fmtNum($vKomp) . ' Hr') : '-' }}
+                            <div class="sub-num">{{ $fmtNum($komp) }}</div>
+                        @else
+                            {{ $fmtNum($komp) }}
+                        @endif
+                    </td>
+                    <td class="text-right num" style="color:#0B7A6B;">
+                        @if($isDays)
+                            {{ $std1 > 0 ? ($fmtNum($vFg) . ' Hr') : '-' }}
+                            <div class="sub-num">{{ $fmtNum($fg) }}</div>
+                        @else
+                            {{ $fmtNum($fg) }}
+                        @endif
+                    </td>
+                    <td class="text-right num bold">
+                        @if($isDays)
+                            {{ $std1 > 0 ? ($fmtNum($vTot) . ' Hr') : '-' }}
+                            <div class="sub-num">{{ $fmtNum($total) }}</div>
+                        @else
+                            {{ $fmtNum($total) }}
+                        @endif
+                    </td>
                 </tr>
             @empty
                 <tr>

@@ -361,7 +361,7 @@
                 </div>
             </section>
 
-            {{-- 5. DETAIL STOCK (KESIAPAN PRODUK — PER MATERIAL & POTENSI SIAP KIRIM) --}}
+            {{-- 5. DETAIL STOCK (KESIAPAN PRODUK — PER ITEM & POTENSI SIAP KIRIM) --}}
             <section class="panel"
                      x-data="dashboardStockVerticalChart({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from($sharedMaterialsList) }}, '{{ $defaultStockCompanyId }}', {{ Js::from(route('exports.stock')) }})">
                 <div class="panel-head" style="position: static;">
@@ -399,7 +399,7 @@
                             </button>
                         </span>
 
-                        <select x-ref="stockCompanySelect" x-model="fCompany" @change="refreshChartData()"
+                        <select x-ref="stockCompanySelect" x-model="fCompany" @change="page = 1; refreshChartData()"
                                 class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Filter Perusahaan">
                             <option value="">Semua Perusahaan</option>
                             <template x-for="c in availableCompanies" :key="'sc-' + c.id">
@@ -426,7 +426,7 @@
                         </select>
 
                         <button type="button"
-                                x-show="fCompany !== effectiveDefaultCompanyId || fCategory !== 'FG_FGK' || fSharedMat !== '' || snapshotMode !== 'now' || chartView !== 'grouped'" x-cloak
+                                x-show="fCompany !== effectiveDefaultCompanyId || fCategory !== 'FG_FGK' || fSharedMat !== '' || snapshotMode !== 'now' || chartView !== 'grouped' || scaleMode !== 'qty' || fShortOnly" x-cloak
                                 @click="resetStockChart()"
                                 class="btn btn-sm">
                             Reset
@@ -434,12 +434,12 @@
 
                         <span class="btn-group">
                             <button type="button" class="btn btn-sm" @click="exportChart('xlsx')"
-                                    title="Export Detail Stock ke Excel (.xlsx)">
+                                    title="Export Detail Stock sesuai filter aktif ke Excel (.xlsx)">
                                 <x-icon name="download" />
                                 <span>Excel</span>
                             </button>
                             <button type="button" class="btn btn-sm" @click="exportChart('pdf')"
-                                    title="Export Detail Stock ke PDF">
+                                    title="Export Detail Stock beserta Grafik ke PDF">
                                 <x-icon name="file-text" />
                                 <span>PDF</span>
                             </button>
@@ -448,13 +448,45 @@
                 </div>
 
                 <div class="panel-body space-y-3">
-                    {{-- Legenda tipis tanpa kotak abu --}}
-                    <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-mat"></i>Material</span>
-                        <span class="inline-flex items-center gap-1.5" x-show="chartView === 'grouped'"><i class="dsw dsw-short"></i>Material kurang</span>
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Stock FG</span>
-                        <span class="inline-flex items-center gap-2" x-show="chartView === 'grouped'"><i class="dsw dsw-tgt"></i>Target 2 Hari</span>
+                    {{-- Bar Legenda + Filter Kurang & Skala Qty / Hari --}}
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-mat"></i>Material</span>
+                            <span class="inline-flex items-center gap-1.5" x-show="chartView === 'grouped'"><i class="dsw dsw-short"></i>Material kurang</span>
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP</span>
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Stock FG</span>
+                            <span class="inline-flex items-center gap-2" x-show="chartView === 'grouped'"><i class="dsw dsw-tgt"></i>Target 2 Hari</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="btn-group" role="group" aria-label="Filter status target">
+                                <button type="button" class="btn btn-sm"
+                                        :class="!fShortOnly ? 'btn-primary' : ''"
+                                        @click="fShortOnly = false; page = 1; refreshChartData()">
+                                    <span>Semua</span>
+                                </button>
+                                <button type="button" class="btn btn-sm"
+                                        :class="fShortOnly ? 'btn-primary' : ''"
+                                        title="Hanya tampilkan produk atau material di bawah Target 2 Hari"
+                                        @click="fShortOnly = true; page = 1; refreshChartData()">
+                                    <span>Kurang</span>
+                                </button>
+                            </span>
+
+                            <span class="btn-group" role="group" aria-label="Skala sumbu grafik">
+                                <button type="button" class="btn btn-sm"
+                                        :class="scaleMode === 'qty' ? 'btn-primary' : ''"
+                                        @click="scaleMode = 'qty'; page = 1; refreshChartData()">
+                                    <span>Qty</span>
+                                </button>
+                                <button type="button" class="btn btn-sm"
+                                        :class="scaleMode === 'days' ? 'btn-primary' : ''"
+                                        title="Setarakan satuan ke Hari Ketahanan (Stock dibagi Std Day 1)"
+                                        @click="scaleMode = 'days'; page = 1; refreshChartData()">
+                                    <span>Hari</span>
+                                </button>
+                            </span>
+                        </div>
                     </div>
 
                     {{-- Ringkasan item terpilih (2 kolom kiri-kanan dengan lebar kolom tabel terkunci) --}}
@@ -512,7 +544,7 @@
                                                 <td class="py-1.5 px-2 text-right font-bold text-slate-900" x-text="hoveredItem.wip_active"></td>
                                                 <td class="py-1.5 px-2 text-right font-bold text-accent" x-text="activeStock(hoveredItem)"></td>
                                                 <td class="py-1.5 px-2.5 text-right font-bold text-slate-900 border-l border-slate-200" x-text="totalPipeline(hoveredItem)"></td>
-                                                <td class="py-1.5 pl-2 text-right font-semibold text-slate-700" x-text="hoveredItem.std_day_2"></td>
+                                                <td class="py-1.5 pl-2 text-right font-semibold text-slate-700" x-text="hoveredItem.std_day_2 > 0 ? hoveredItem.std_day_2 : '-'"></td>
                                             </tr>
                                             <tr>
                                                 <td class="pt-1.5 pr-2 font-sans font-semibold text-slate-500">Hari</td>
@@ -588,22 +620,23 @@
                         </div>
                     </template>
 
-                    {{-- MODE 1: PER MATERIAL (REAL STOCK MATERIAL + WIP + FG, GARIS TARGET PER BATANG) --}}
+                    {{-- MODE 1: PER ITEM (REAL STOCK MATERIAL + WIP + FG, GARIS TARGET PER BATANG) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="chartItems.length > 0 && chartView === 'grouped'">
+                         x-show="pageItems.length > 0 && chartView === 'grouped'">
                         <div class="min-w-[720px]">
-                            <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
                                  style="height: 255px;">
                                 <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'grp-g-' + g">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
                                          :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
-                                              x-text="Math.round(yMax * g)"></span>
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
+                                              x-text="formatAxisTick(yMax * g)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                      x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
-                                <template x-for="it in chartItems" :key="'grp-' + it.id">
+                                <template x-for="it in pageItems" :key="'grp-' + it.id">
                                     <div class="relative flex flex-col items-center justify-end flex-1 rounded-t transition-colors cursor-pointer"
                                          :style="groupBoxStyle(it)"
                                          @mouseenter="hoveredItem = it"
@@ -611,50 +644,60 @@
                                          @click="$dispatch('open-material-info', { id: it.id, part_no: it.part_no, part_name: it.part_name })">
 
                                         <div class="relative flex items-end justify-center" style="height: 205px; gap: 10px;">
-                                            {{-- Batang material (real stock lapangan tanpa konversi + garis target material) --}}
+                                            {{-- Batang material (real stock lapangan atau hari ketahanan + garis target material) --}}
                                             <template x-for="mb in materialBarsFor(it)" :key="'matbar-' + it.id + '-' + mb.id">
                                                 <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;" :title="mb.tooltip">
                                                     <div class="dvl"
                                                          :class="mb.isShort ? 'text-rose-700' : 'text-slate-600'"
-                                                         :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; bottom:' + valLabelBottom(mb.realStock, mb.matStd2) + 'px;'"
-                                                         x-text="mb.realStock"></div>
-                                                    <div class="w-full rounded-t-[2px] transition-all duration-200"
-                                                         x-show="mb.realStock > 0"
-                                                         :style="'height:' + Math.max(3, barPx(mb.realStock)) + 'px; background: ' + (mb.isShort ? '#FECDD3; border: 1px solid #E11D48;' : '#CBD5E1; border: 1px solid #94A3B8;') + ' border-bottom: none;'"></div>
-                                                    <div class="w-full" style="height: 2px;"
-                                                         :style="'background: ' + (mb.isShort ? '#FDA4AF' : '#CBD5E1')"
-                                                         x-show="mb.realStock <= 0"></div>
-                                                    <template x-if="mb.matStd2 > 0">
-                                                        <div class="dtg" :style="'bottom:' + markerPx(mb.matStd2) + 'px;'"
-                                                             :title="'Target 2 Hari ' + mb.partName + ': ' + mb.matStd2 + ' ' + mb.realUom"></div>
+                                                         :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; bottom:' + valLabelBottom(mb.plotVal, mb.plotTarget) + 'px;'"
+                                                         x-text="mb.plotLabel"></div>
+                                                    <template x-if="mb.plotVal > 0">
+                                                        <div class="w-full rounded-t-[2px] transition-all duration-200"
+                                                             :style="'height:' + Math.max(3, barPx(mb.plotVal)) + 'px; background: ' + (mb.isShort ? '#FECDD3; border: 1px solid #E11D48;' : '#CBD5E1; border: 1px solid #94A3B8;') + ' border-bottom: none;'"></div>
+                                                    </template>
+                                                    <template x-if="mb.plotVal <= 0">
+                                                        <div class="w-full"
+                                                             :style="'height: 2px; background: ' + (mb.isShort ? '#FDA4AF' : '#CBD5E1')"></div>
+                                                    </template>
+                                                    <template x-if="mb.plotTarget > 0">
+                                                        <div class="dtg" :style="'bottom:' + markerPx(mb.plotTarget) + 'px;'"
+                                                             :title="'Target 2 Hari ' + mb.partName + ': ' + (scaleMode === 'days' ? '2 Hr (' + mb.matStd2 + ' ' + mb.realUom + ')' : (mb.matStd2 + ' ' + mb.realUom))"></div>
                                                     </template>
                                                 </div>
                                             </template>
 
                                             {{-- Batang WIP --}}
                                             <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;"
-                                                 :title="'WIP: ' + it.wip_active + ' ' + it.uom">
+                                                 :title="'WIP: ' + it.wip_active + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + fmtDays(it.wip_active, it.std_day_1) + ')') : '')">
                                                 <div class="dvl"
-                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #8A5A00; bottom:' + valLabelBottom(it.wip_active, 0) + 'px;'"
-                                                     x-text="it.wip_active"></div>
-                                                <div class="w-full rounded-t-[2px] transition-all duration-200" x-show="it.wip_active > 0"
-                                                     :style="'height:' + Math.max(3, barPx(it.wip_active)) + 'px; background: #F59E0B;'"></div>
-                                                <div class="w-full" style="height: 2px; background: #F59E0B;" x-show="it.wip_active <= 0"></div>
+                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #8A5A00; bottom:' + valLabelBottom(wipPlotVal(it), 0) + 'px;'"
+                                                     x-text="wipPlotLabel(it)"></div>
+                                                <template x-if="wipPlotVal(it) > 0">
+                                                    <div class="w-full rounded-t-[2px] transition-all duration-200"
+                                                         :style="'height:' + Math.max(3, barPx(wipPlotVal(it))) + 'px; background: #F59E0B;'"></div>
+                                                </template>
+                                                <template x-if="wipPlotVal(it) <= 0">
+                                                    <div class="w-full" style="height: 2px; background: #F59E0B;"></div>
+                                                </template>
                                             </div>
 
                                             {{-- Batang Stock FG + garis Target 2 Hari --}}
                                             <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;"
-                                                 :title="'Stock FG: ' + activeStock(it) + ' ' + it.uom">
+                                                 :title="'Stock FG: ' + activeStock(it) + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + fmtDays(activeStock(it), it.std_day_1) + ')') : '')">
                                                 <div class="dvl"
-                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #0B5CAD; bottom:' + valLabelBottom(activeStock(it), it.std_day_2) + 'px;'"
-                                                     x-text="activeStock(it)"></div>
-                                                <div class="w-full rounded-t-[2px] transition-all duration-200" x-show="activeStock(it) > 0"
-                                                     :style="'height:' + Math.max(3, barPx(activeStock(it))) + 'px; background: #0B5CAD;'"></div>
-                                                <div class="w-full" style="height: 2px; background: #0B5CAD;" x-show="activeStock(it) <= 0"></div>
+                                                     :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #0B5CAD; bottom:' + valLabelBottom(fgPlotVal(it), fgTargetPlotVal(it)) + 'px;'"
+                                                     x-text="fgPlotLabel(it)"></div>
+                                                <template x-if="fgPlotVal(it) > 0">
+                                                    <div class="w-full rounded-t-[2px] transition-all duration-200"
+                                                         :style="'height:' + Math.max(3, barPx(fgPlotVal(it))) + 'px; background: #0B5CAD;'"></div>
+                                                </template>
+                                                <template x-if="fgPlotVal(it) <= 0">
+                                                    <div class="w-full" style="height: 2px; background: #0B5CAD;"></div>
+                                                </template>
 
-                                                <template x-if="it.std_day_2 > 0">
-                                                    <div class="dtg" :style="'bottom:' + markerPx(it.std_day_2) + 'px;'"
-                                                         :title="'Target 2 Hari: ' + it.std_day_2 + ' ' + it.uom"></div>
+                                                <template x-if="fgTargetPlotVal(it) > 0">
+                                                    <div class="dtg" :style="'bottom:' + markerPx(fgTargetPlotVal(it)) + 'px;'"
+                                                         :title="'Target 2 Hari: ' + (scaleMode === 'days' ? '2 Hr (' + it.std_day_2 + ' ' + it.uom + ')' : (it.std_day_2 + ' ' + it.uom))"></div>
                                                 </template>
                                             </div>
                                         </div>
@@ -663,8 +706,8 @@
                             </div>
 
                             {{-- Label sumbu X bersih: Part No, Part Name, Status, & SHARED --}}
-                            <div class="ml-12 mr-2 flex items-start justify-around gap-4 px-4 pt-2.5">
-                                <template x-for="it in chartItems" :key="'grplbl-' + it.id">
+                            <div class="ml-14 mr-2 flex items-start justify-around gap-4 px-4 pt-2.5">
+                                <template x-for="it in pageItems" :key="'grplbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          :style="groupLabelStyle(it)"
                                          @mouseenter="hoveredItem = it"
@@ -683,22 +726,23 @@
                         </div>
                     </div>
 
-                    {{-- MODE 2: POTENSI (TUMPUK 3 LAPIS: MATERIAL BOTTLENECK PCS + WIP + STOCK FG) --}}
+                    {{-- MODE 2: POTENSI (TUMPUK 3 LAPIS: MATERIAL BOTTLENECK + WIP + STOCK FG) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="chartItems.length > 0 && chartView === 'stacked'" x-cloak>
+                         x-show="pageItems.length > 0 && chartView === 'stacked'" x-cloak>
                         <div class="min-w-[680px]">
-                            <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
                                 <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'stk-g-' + g">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
                                          :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
-                                              x-text="Math.round(yMax * g)"></span>
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
+                                              x-text="formatAxisTick(yMax * g)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                      x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
-                                <template x-for="it in chartItems" :key="'stk-' + it.id">
+                                <template x-for="it in pageItems" :key="'stk-' + it.id">
                                     <div class="relative flex flex-col items-center justify-end flex-1 cursor-pointer rounded-t"
                                          :style="'height: 225px; max-width: 156px; min-width: 116px;' + (hoveredItem?.id === it.id ? ' background: var(--sunk);' : '')"
                                          @mouseenter="hoveredItem = it"
@@ -707,27 +751,27 @@
 
                                         <div class="relative flex flex-col items-center justify-end" style="width: 48px; height: 205px;">
                                             <div class="dvl"
-                                                 :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 12px; font-weight: 700; color: var(--ink); bottom:' + valLabelBottom(totalPipeline(it), 0) + 'px;'"
-                                                 x-text="totalPipeline(it)"></div>
-                                            <div class="w-full flex flex-col justify-end rounded-t-[2px] overflow-hidden" x-show="totalPipeline(it) > 0">
-                                                <div class="w-full transition-all duration-200" x-show="activeStock(it) > 0"
-                                                     :style="'height:' + Math.max(3, barPx(activeStock(it))) + 'px; background: #0B5CAD; border-top: 1.5px solid #fff;'"
-                                                     :title="'Stock FG: ' + activeStock(it) + ' ' + it.uom"></div>
-                                                <div class="w-full transition-all duration-200" x-show="it.wip_active > 0"
-                                                     :style="'height:' + Math.max(3, barPx(it.wip_active)) + 'px; background: #F59E0B; border-top: 1.5px solid #fff;'"
-                                                     :title="'WIP: ' + it.wip_active + ' ' + it.uom"></div>
-                                                <div class="w-full transition-all duration-200" x-show="activeMatPot(it) > 0"
-                                                     :style="'height:' + Math.max(3, barPx(activeMatPot(it))) + 'px; background: #CBD5E1; border-top: 1.5px solid #fff;'"
-                                                     :title="'Material (konversi BOM): ' + activeMatPot(it) + ' ' + it.uom"></div>
-                                            </div>
-                                            <div class="w-full" style="height: 2px; background: #CBD5E1;" x-show="totalPipeline(it) <= 0"></div>
+                                                 :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 12px; font-weight: 700; color: var(--ink); bottom:' + stackedLabelBottom(it) + 'px;'"
+                                                 x-text="stackedTotalLabel(it)"></div>
+                                            <template x-if="stackedSegments(it).length > 0">
+                                                <div class="w-full flex flex-col justify-end rounded-t-[2px] overflow-hidden">
+                                                    <template x-for="(seg, sIdx) in stackedSegments(it)" :key="it.id + '-' + seg.key">
+                                                        <div class="w-full transition-all duration-200"
+                                                             :style="'height:' + seg.px + 'px; background:' + seg.bg + ';' + (sIdx > 0 ? ' border-top: 1.5px solid #fff;' : '')"
+                                                             :title="seg.title"></div>
+                                                    </template>
+                                                </div>
+                                            </template>
+                                            <template x-if="stackedSegments(it).length === 0">
+                                                <div class="w-full" style="height: 2px; background: #CBD5E1;"></div>
+                                            </template>
                                         </div>
                                     </div>
                                 </template>
                             </div>
 
-                            <div class="ml-12 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
-                                <template x-for="it in chartItems" :key="'stklbl-' + it.id">
+                            <div class="ml-14 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
+                                <template x-for="it in pageItems" :key="'stklbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          style="max-width: 156px; min-width: 116px;"
                                          @mouseenter="hoveredItem = it"
@@ -743,6 +787,46 @@
                                     </div>
                                 </template>
                             </div>
+                        </div>
+                    </div>
+
+                    {{-- Navigasi Paginasi Grafik Detail Stock --}}
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-600"
+                         x-show="chartItems.length > 0">
+                        <div>
+                            Menampilkan
+                            <b class="num text-slate-900" x-text="pageStart"></b>–<b class="num text-slate-900" x-text="pageEnd"></b>
+                            dari <b class="num text-slate-900" x-text="chartItems.length"></b> item
+                            <span class="text-slate-400" x-show="scaleMode === 'days'">(skala Hari, sumbu Y per halaman)</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <select x-model.number="perPage" @change="page = 1; refreshChartData()"
+                                    class="h-7 text-xs py-0 pl-2 pr-7" title="Jumlah item per halaman grafik">
+                                <option value="8">8 / halaman</option>
+                                <option value="12">12 / halaman</option>
+                                <option value="20">20 / halaman</option>
+                            </select>
+
+                            <span class="btn-group" x-show="totalPages > 1">
+                                <button type="button" class="btn btn-sm"
+                                        :disabled="page <= 1"
+                                        @click="goPage(page - 1)"
+                                        title="Halaman sebelumnya" aria-label="Halaman sebelumnya">
+                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="w-3.5 h-3.5" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12.5 5L7.5 10L12.5 15" />
+                                    </svg>
+                                </button>
+                                <span class="btn btn-sm pointer-events-none num" x-text="page + ' / ' + totalPages"></span>
+                                <button type="button" class="btn btn-sm"
+                                        :disabled="page >= totalPages"
+                                        @click="goPage(page + 1)"
+                                        title="Halaman berikutnya" aria-label="Halaman berikutnya">
+                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="w-3.5 h-3.5" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 5L12.5 10L7.5 15" />
+                                    </svg>
+                                </button>
+                            </span>
                         </div>
                     </div>
 
@@ -793,7 +877,7 @@
                             </template>
                         </select>
 
-                        <select x-ref="distMaterialSelect" x-model="fItemId" @change="refreshDistData()"
+                        <select x-ref="distMaterialSelect" x-model="fItemId" @change="page = 1; refreshDistData()"
                                 class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0" title="Fokus 1 Item">
                             <option value="">Semua Item</option>
                             <template x-for="m in materialOptions" :key="'dm-' + m.id">
@@ -804,7 +888,7 @@
                         </select>
 
                         <button type="button"
-                                x-show="fType !== '' || fCompany !== '' || fItemId !== '' || snapshotMode !== 'now'" x-cloak
+                                x-show="fType !== '' || fCompany !== '' || fItemId !== '' || snapshotMode !== 'now' || scaleMode !== 'qty' || fShortOnly" x-cloak
                                 @click="resetDistFilters()"
                                 class="btn btn-sm">
                             Reset
@@ -826,12 +910,44 @@
                 </div>
 
                 <div class="panel-body space-y-3">
-                    {{-- Legenda 4 Lapisan Sebaran Fisik --}}
-                    <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Gudang Asal</span>
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP di Mesin</span>
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-komp"></i>Terpasang di Komponen</span>
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg-emb"></i>Terpasang di FG</span>
+                    {{-- Bar Legenda 4 Lapisan + Filter Kurang & Skala Qty / Hari --}}
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Gudang Asal</span>
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP di Mesin</span>
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-komp"></i>Terpasang di Komponen</span>
+                            <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg-emb"></i>Terpasang di FG</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="btn-group" role="group" aria-label="Filter status gudang asal">
+                                <button type="button" class="btn btn-sm"
+                                        :class="!fShortOnly ? 'btn-primary' : ''"
+                                        @click="fShortOnly = false; page = 1; refreshDistData()">
+                                    <span>Semua</span>
+                                </button>
+                                <button type="button" class="btn btn-sm"
+                                        :class="fShortOnly ? 'btn-primary' : ''"
+                                        title="Hanya tampilkan material dengan Gudang Asal di bawah Target 2 Hari"
+                                        @click="fShortOnly = true; page = 1; refreshDistData()">
+                                    <span>Kurang</span>
+                                </button>
+                            </span>
+
+                            <span class="btn-group" role="group" aria-label="Skala sumbu grafik sebaran">
+                                <button type="button" class="btn btn-sm"
+                                        :class="scaleMode === 'qty' ? 'btn-primary' : ''"
+                                        @click="scaleMode = 'qty'; page = 1; refreshDistData()">
+                                    <span>Qty</span>
+                                </button>
+                                <button type="button" class="btn btn-sm"
+                                        :class="scaleMode === 'days' ? 'btn-primary' : ''"
+                                        title="Setarakan satuan ke Hari Ketahanan (Stock dibagi Std Day 1)"
+                                        @click="scaleMode = 'days'; page = 1; refreshDistData()">
+                                    <span>Hari</span>
+                                </button>
+                            </span>
+                        </div>
                     </div>
 
                     {{-- Kartu Rincian Material Terpilih (2 Kolom: Komposisi Sebaran & Rantai BOM) --}}
@@ -1007,20 +1123,21 @@
 
                     {{-- GRAFIK BATANG BERTUMPUK VERTIKAL (4 LAPISAN FISIK SEBARAN MATERIAL) --}}
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
-                         x-show="distItems.length > 0">
+                         x-show="pageDistItems.length > 0">
                         <div class="min-w-[680px]">
-                            <div class="relative border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
                                 <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'dst-g-' + g">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
                                          :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-12 -top-2 w-10 text-right"
-                                              x-text="Math.round(distYMax * g)"></span>
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
+                                              x-text="formatDistAxisTick(distYMax * g)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                      x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
-                                <template x-for="it in distItems" :key="'dst-' + it.id">
+                                <template x-for="it in pageDistItems" :key="'dst-' + it.id">
                                     <div class="relative flex flex-col items-center justify-end flex-1 cursor-pointer rounded-t transition-colors"
                                          :style="'height: 225px; max-width: 148px; min-width: 108px;' + (selectedItem?.id === it.id ? ' background: var(--sunk);' : '')"
                                          @mouseenter="selectedItem = it"
@@ -1029,30 +1146,27 @@
 
                                         <div class="relative flex flex-col items-center justify-end" style="width: 48px; height: 205px;">
                                             <div class="dvl"
-                                                 :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 12px; font-weight: 700; color: var(--ink); bottom:' + distLabelBottom(dsVal(it, 'total')) + 'px;'"
-                                                 x-text="dsVal(it, 'total')"></div>
-                                            <div class="w-full flex flex-col justify-end rounded-t-[2px] overflow-hidden" x-show="dsVal(it, 'total') > 0">
-                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'fg') > 0"
-                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'fg'))) + 'px; background: #0B7A6B; border-top: 1.5px solid #fff;'"
-                                                     :title="'Terpasang di FG: ' + dsVal(it, 'fg') + ' ' + it.uom"></div>
-                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'komponen') > 0"
-                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'komponen'))) + 'px; background: #64748B; border-top: 1.5px solid #fff;'"
-                                                     :title="'Terpasang di Komponen: ' + dsVal(it, 'komponen') + ' ' + it.uom"></div>
-                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'machine') > 0"
-                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'machine'))) + 'px; background: #F59E0B; border-top: 1.5px solid #fff;'"
-                                                     :title="'WIP di Mesin: ' + dsVal(it, 'machine') + ' ' + it.uom"></div>
-                                                <div class="w-full transition-all duration-200" x-show="dsVal(it, 'warehouse') > 0"
-                                                     :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'warehouse'))) + 'px; background: #0B5CAD; border-top: 1.5px solid #fff;'"
-                                                     :title="(it.downstream?.warehouse_label || 'Gudang Asal') + ': ' + dsVal(it, 'warehouse') + ' ' + it.uom"></div>
-                                            </div>
-                                            <div class="w-full" style="height: 2px; background: #CBD5E1;" x-show="dsVal(it, 'total') <= 0"></div>
+                                                 :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; font-size: 12px; font-weight: 700; color: var(--ink); bottom:' + distLabelBottom(it) + 'px;'"
+                                                 x-text="distTotalLabel(it)"></div>
+                                            <template x-if="distStackedSegments(it).length > 0">
+                                                <div class="w-full flex flex-col justify-end rounded-t-[2px] overflow-hidden">
+                                                    <template x-for="(seg, sIdx) in distStackedSegments(it)" :key="it.id + '-' + seg.key">
+                                                        <div class="w-full transition-all duration-200"
+                                                             :style="'height:' + seg.px + 'px; background:' + seg.bg + ';' + (sIdx > 0 ? ' border-top: 1.5px solid #fff;' : '')"
+                                                             :title="seg.title"></div>
+                                                    </template>
+                                                </div>
+                                            </template>
+                                            <template x-if="distStackedSegments(it).length === 0">
+                                                <div class="w-full" style="height: 2px; background: #CBD5E1;"></div>
+                                            </template>
                                         </div>
                                     </div>
                                 </template>
                             </div>
 
-                            <div class="ml-12 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
-                                <template x-for="it in distItems" :key="'dstlbl-' + it.id">
+                            <div class="ml-14 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
+                                <template x-for="it in pageDistItems" :key="'dstlbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          style="max-width: 148px; min-width: 108px;"
                                          @mouseenter="selectedItem = it"
@@ -1069,6 +1183,46 @@
                                     </div>
                                 </template>
                             </div>
+                        </div>
+                    </div>
+
+                    {{-- Navigasi Paginasi Grafik Total Sebaran Material --}}
+                    <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-slate-600"
+                         x-show="distItems.length > 0">
+                        <div>
+                            Menampilkan
+                            <b class="num text-slate-900" x-text="pageStart"></b>–<b class="num text-slate-900" x-text="pageEnd"></b>
+                            dari <b class="num text-slate-900" x-text="distItems.length"></b> material
+                            <span class="text-slate-400" x-show="scaleMode === 'days'">(skala Hari, sumbu Y per halaman)</span>
+                        </div>
+
+                        <div class="flex flex-wrap items-center gap-2">
+                            <select x-model.number="perPage" @change="page = 1; refreshDistData()"
+                                    class="h-7 text-xs py-0 pl-2 pr-7" title="Jumlah material per halaman grafik">
+                                <option value="10">10 / halaman</option>
+                                <option value="15">15 / halaman</option>
+                                <option value="25">25 / halaman</option>
+                            </select>
+
+                            <span class="btn-group" x-show="totalPages > 1">
+                                <button type="button" class="btn btn-sm"
+                                        :disabled="page <= 1"
+                                        @click="goPage(page - 1)"
+                                        title="Halaman sebelumnya" aria-label="Halaman sebelumnya">
+                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="w-3.5 h-3.5" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12.5 5L7.5 10L12.5 15" />
+                                    </svg>
+                                </button>
+                                <span class="btn btn-sm pointer-events-none num" x-text="page + ' / ' + totalPages"></span>
+                                <button type="button" class="btn btn-sm"
+                                        :disabled="page >= totalPages"
+                                        @click="goPage(page + 1)"
+                                        title="Halaman berikutnya" aria-label="Halaman berikutnya">
+                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" class="w-3.5 h-3.5" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 5L12.5 10L7.5 15" />
+                                    </svg>
+                                </button>
+                            </span>
                         </div>
                     </div>
 
@@ -1440,22 +1594,41 @@
                 exportBase: exportBase,
                 chartView: 'grouped',
                 snapshotMode: 'now',
+                scaleMode: 'qty',
+                fShortOnly: false,
                 fCompany: defaultCompanyId || '',
                 fCategory: 'FG_FGK',
                 fSharedMat: '',
+                page: 1,
+                perPage: 8,
                 hoveredItem: null,
                 chartItems: [],
+                pageItems: [],
                 yMax: 100,
                 materialBarsCache: {},
+                stackedCache: {},
 
                 get availableCompanies() {
                     return this.companies.filter(c => ['CUSTOMER', 'INTERNAL'].includes(c.type));
+                },
+                get totalPages() {
+                    return Math.max(1, Math.ceil(this.chartItems.length / Math.max(1, Number(this.perPage) || 8)));
+                },
+                get pageStart() {
+                    if (this.chartItems.length === 0) return 0;
+                    return (this.page - 1) * this.perPage + 1;
+                },
+                get pageEnd() {
+                    return Math.min(this.chartItems.length, this.page * this.perPage);
                 },
                 exportChart(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
                     params.set('snapshot_mode', this.snapshotMode);
                     params.set('source', 'dashboard_detail_stock');
+                    params.set('chart_view', this.chartView);
+                    params.set('scale_mode', this.scaleMode);
+                    if (this.fShortOnly) params.set('short_only', '1');
                     if (this.fCompany) params.set('company_id', this.fCompany);
                     if (this.fCategory) {
                         params.set('group', this.fCategory === 'KOMPONEN' ? 'KOMPONEN_BOM' : this.fCategory);
@@ -1480,6 +1653,26 @@
                         }
                     });
                 },
+                goPage(targetPage) {
+                    const next = Math.min(Math.max(1, Number(targetPage) || 1), this.totalPages);
+                    if (next === this.page) return;
+                    this.page = next;
+                    this.refreshChartData();
+                },
+                isItemShort(it) {
+                    if (!it) return false;
+                    if (Number(it.std_day_2 || 0) > 0 && this.fgGap(it) < 0) return true;
+                    const mats = Array.isArray(it.materials_detail) ? it.materials_detail : [];
+                    for (let i = 0; i < mats.length; i++) {
+                        const md = mats[i];
+                        const mStd2 = Number(md.std_day_2 || 0);
+                        const mStock = Number(this.snapshotMode === '07' ? (md.stock_07 ?? md.stock ?? 0) : (md.stock ?? 0));
+                        if (mStd2 > 0 && Math.round((mStock - mStd2) * 100) / 100 < 0) {
+                            return true;
+                        }
+                    }
+                    return false;
+                },
                 computeChartItems() {
                     return this.items
                         .filter(it => {
@@ -1502,61 +1695,233 @@
                             } else if (!['FG_FGK', 'KOMPONEN', 'ALL_PROD'].includes(this.fCategory) && it.type !== this.fCategory) {
                                 return false;
                             }
+                            if (this.fShortOnly && !this.isItemShort(it)) {
+                                return false;
+                            }
                             return true;
                         })
                         .sort((a, b) => {
                             const sA = this.activeStock(a);
                             const sB = this.activeStock(b);
+                            if (this.scaleMode === 'days') {
+                                const d1A = Number(a.std_day_1 || 0);
+                                const d1B = Number(b.std_day_1 || 0);
+                                if (d1A > 0 && d1B <= 0) return -1;
+                                if (d1A <= 0 && d1B > 0) return 1;
+                                if (d1A > 0 && d1B > 0) {
+                                    const rA = Math.round((sA / d1A) * 10000) / 10000;
+                                    const rB = Math.round((sB / d1B) * 10000) / 10000;
+                                    if (Math.abs(rA - rB) > 0.0001) return rA - rB;
+                                }
+                            }
                             if (sA !== sB) {
                                 return sA - sB;
                             }
                             return a.std_day_1 - b.std_day_1;
                         });
                 },
+                toDaysNum(val, std1) {
+                    const s1 = Number(std1 || 0);
+                    if (s1 <= 0) return null;
+                    return Math.round((Number(val || 0) / s1) * 100) / 100;
+                },
+                fmtCompactNum(val) {
+                    const n = Math.round(Number(val || 0) * 10) / 10;
+                    return String(n);
+                },
+                formatAxisTick(val) {
+                    if (this.scaleMode === 'days') {
+                        return this.fmtCompactNum(val) + ' Hr';
+                    }
+                    return String(Math.round(Number(val || 0)));
+                },
+                fgPlotVal(it) {
+                    const raw = this.activeStock(it);
+                    if (this.scaleMode === 'days') {
+                        const d = this.toDaysNum(raw, it?.std_day_1);
+                        return d !== null ? d : 0;
+                    }
+                    return raw;
+                },
+                fgPlotLabel(it) {
+                    if (this.scaleMode === 'days') {
+                        const d = this.toDaysNum(this.activeStock(it), it?.std_day_1);
+                        return d !== null ? (this.fmtCompactNum(d) + ' Hr') : '-';
+                    }
+                    return String(this.activeStock(it));
+                },
+                fgTargetPlotVal(it) {
+                    const std2 = Number(it?.std_day_2 || 0);
+                    if (std2 <= 0) return 0;
+                    return this.scaleMode === 'days' ? 2 : std2;
+                },
+                wipPlotVal(it) {
+                    const raw = Number(it?.wip_active || 0);
+                    if (this.scaleMode === 'days') {
+                        const d = this.toDaysNum(raw, it?.std_day_1);
+                        return d !== null ? d : 0;
+                    }
+                    return raw;
+                },
+                wipPlotLabel(it) {
+                    if (this.scaleMode === 'days') {
+                        const d = this.toDaysNum(it?.wip_active || 0, it?.std_day_1);
+                        return d !== null ? (this.fmtCompactNum(d) + ' Hr') : '-';
+                    }
+                    return String(Number(it?.wip_active || 0));
+                },
+                matPotPlotVal(it) {
+                    const raw = this.activeMatPot(it);
+                    if (this.scaleMode === 'days') {
+                        const d = this.toDaysNum(raw, it?.std_day_1);
+                        return d !== null ? d : 0;
+                    }
+                    return raw;
+                },
+                totalPipelinePlotVal(it) {
+                    if (this.scaleMode === 'days') {
+                        if (Number(it?.std_day_1 || 0) <= 0) return 0;
+                        return Math.round((this.fgPlotVal(it) + this.wipPlotVal(it) + this.matPotPlotVal(it)) * 100) / 100;
+                    }
+                    return this.totalPipeline(it);
+                },
+                stackedTotalLabel(it) {
+                    if (this.scaleMode === 'days') {
+                        if (Number(it?.std_day_1 || 0) <= 0) return '-';
+                        return this.fmtCompactNum(this.totalPipelinePlotVal(it)) + ' Hr';
+                    }
+                    return String(this.totalPipeline(it));
+                },
+                buildStackedSegments(it) {
+                    if (!it) return [];
+                    if (this.scaleMode === 'days' && Number(it.std_day_1 || 0) <= 0) return [];
+
+                    const fgRaw = this.activeStock(it);
+                    const wipRaw = Number(it.wip_active || 0);
+                    const matRaw = this.activeMatPot(it);
+
+                    const fgPlot = this.fgPlotVal(it);
+                    const wipPlot = this.wipPlotVal(it);
+                    const matPlot = this.matPotPlotVal(it);
+
+                    const rawSegs = [];
+                    if (fgPlot > 0) {
+                        rawSegs.push({
+                            key: 'fg',
+                            val: fgPlot,
+                            bg: '#0B5CAD',
+                            title: 'Stock FG: ' + fgRaw + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + this.fmtDays(fgRaw, it.std_day_1) + ')') : '')
+                        });
+                    }
+                    if (wipPlot > 0) {
+                        rawSegs.push({
+                            key: 'wip',
+                            val: wipPlot,
+                            bg: '#F59E0B',
+                            title: 'WIP: ' + wipRaw + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + this.fmtDays(wipRaw, it.std_day_1) + ')') : '')
+                        });
+                    }
+                    if (matPlot > 0) {
+                        rawSegs.push({
+                            key: 'mat',
+                            val: matPlot,
+                            bg: '#CBD5E1',
+                            title: 'Material (konversi BOM): ' + matRaw + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + this.fmtDays(matRaw, it.std_day_1) + ')') : '')
+                        });
+                    }
+
+                    if (rawSegs.length === 0) return [];
+
+                    const segs = rawSegs.map(s => ({
+                        ...s,
+                        px: Math.max(3, this.barPx(s.val))
+                    }));
+
+                    const sumPx = segs.reduce((acc, s) => acc + s.px, 0);
+                    if (sumPx > 205) {
+                        const scale = 205 / sumPx;
+                        for (let i = 0; i < segs.length; i++) {
+                            segs[i].px = Math.max(2, Math.floor(segs[i].px * scale));
+                        }
+                    }
+
+                    return segs;
+                },
+                stackedSegments(it) {
+                    if (!it) return [];
+                    return this.stackedCache[it.id] || [];
+                },
+                stackedLabelBottom(it) {
+                    const segs = this.stackedSegments(it);
+                    const totalPx = segs.length > 0
+                        ? segs.reduce((acc, s) => acc + s.px, 0)
+                        : 2;
+                    return Math.min(216, totalPx + 4);
+                },
                 refreshChartData() {
                     const list = this.computeChartItems();
-                    const barsCache = {};
-                    let maxVal = 10;
+                    const per = Math.max(1, Number(this.perPage) || 8);
+                    const maxPage = Math.max(1, Math.ceil(list.length / per));
+                    if (this.page > maxPage) this.page = maxPage;
+                    if (this.page < 1) this.page = 1;
 
-                    for (let i = 0; i < list.length; i++) {
-                        const it = list[i];
-                        const std2 = Number(it.std_day_2 || 0);
+                    const start = (this.page - 1) * per;
+                    const pageList = list.slice(start, start + per);
+
+                    const barsCache = {};
+                    let maxVal = this.scaleMode === 'days' ? 2.5 : 10;
+
+                    for (let i = 0; i < pageList.length; i++) {
+                        const it = pageList[i];
                         const mBars = this.buildMaterialBars(it);
                         barsCache[it.id] = mBars;
 
                         if (this.chartView === 'grouped') {
                             let localMax = Math.max(
-                                this.activeStock(it),
-                                Number(it.wip_active || 0),
-                                std2
+                                this.fgPlotVal(it),
+                                this.wipPlotVal(it),
+                                this.fgTargetPlotVal(it)
                             );
                             for (let j = 0; j < mBars.length; j++) {
-                                const rs = Number(mBars[j].realStock || 0);
-                                const ms = Number(mBars[j].matStd2 || 0);
-                                if (rs > localMax) localMax = rs;
-                                if (ms > localMax) localMax = ms;
+                                if (mBars[j].plotVal > localMax) localMax = mBars[j].plotVal;
+                                if (mBars[j].plotTarget > localMax) localMax = mBars[j].plotTarget;
                             }
                             if (localMax > maxVal) maxVal = localMax;
                         } else {
-                            const tot = this.totalPipeline(it);
+                            const tot = this.totalPipelinePlotVal(it);
                             if (tot > maxVal) maxVal = tot;
                         }
                     }
 
                     this.materialBarsCache = barsCache;
                     this.chartItems = list;
-                    this.yMax = list.length === 0 ? 100 : Math.ceil(maxVal * 1.15);
+                    this.pageItems = pageList;
 
-                    if (list.length > 0) {
-                        const stillExists = this.hoveredItem && list.some(x => x.id === this.hoveredItem.id);
+                    if (pageList.length === 0) {
+                        this.yMax = this.scaleMode === 'days' ? 5 : 100;
+                    } else if (this.scaleMode === 'days') {
+                        this.yMax = Math.ceil(maxVal * 1.15 * 2) / 2;
+                    } else {
+                        this.yMax = Math.ceil(maxVal * 1.15);
+                    }
+
+                    const nextStacked = {};
+                    for (let i = 0; i < pageList.length; i++) {
+                        nextStacked[pageList[i].id] = this.buildStackedSegments(pageList[i]);
+                    }
+                    this.stackedCache = nextStacked;
+
+                    if (pageList.length > 0) {
+                        const stillExists = this.hoveredItem && pageList.some(x => x.id === this.hoveredItem.id);
                         if (!stillExists) {
-                            this.hoveredItem = list[0];
+                            this.hoveredItem = pageList[0];
                         }
                     } else {
                         this.hoveredItem = null;
                     }
                 },
                 onCategoryChange() {
+                    this.page = 1;
                     if (this.fCompany !== '') {
                         const validCompany = this.availableCompanies.some(c => String(c.id) === String(this.fCompany));
                         if (!validCompany || this.computeChartItems().length === 0) {
@@ -1571,6 +1936,7 @@
                     });
                 },
                 onSharedMatChange() {
+                    this.page = 1;
                     if (this.fSharedMat !== '') {
                         this.fCompany = '';
                         this.fCategory = 'ALL_PROD';
@@ -1588,6 +1954,9 @@
                     this.fSharedMat = '';
                     this.snapshotMode = 'now';
                     this.chartView = 'grouped';
+                    this.scaleMode = 'qty';
+                    this.fShortOnly = false;
+                    this.page = 1;
                     this.refreshChartData();
                     this.$nextTick(() => {
                         if (this.$refs.stockCompanySelect) {
@@ -1641,10 +2010,21 @@
                         const isShort   = matStd2 > 0 && realStock < matStd2;
                         const val       = Number(this.snapshotMode === '07' ? (md.make_max_07 ?? md.make_max ?? 0) : (md.make_max ?? 0));
                         const days      = std1 > 0 ? Math.round((val / std1) * 100) / 100 : 0;
+                        const matDays   = this.toDaysNum(realStock, matStd1);
                         const uom       = md.uom || '';
                         const gapInfo   = matStd2 > 0
                             ? (realGap < 0 ? (', Kurang ' + Math.abs(realGap) + ' ' + uom) : (realGap > 0 ? (', Lebih +' + realGap + ' ' + uom) : ', Pas'))
                             : '';
+
+                        const plotVal = this.scaleMode === 'days'
+                            ? (matDays !== null ? matDays : 0)
+                            : realStock;
+                        const plotTarget = this.scaleMode === 'days'
+                            ? (matStd2 > 0 ? 2 : 0)
+                            : matStd2;
+                        const plotLabel = this.scaleMode === 'days'
+                            ? (matDays !== null ? (this.fmtCompactNum(matDays) + ' Hr') : '-')
+                            : String(realStock);
 
                         return {
                             id: md.id || ('m-' + idx),
@@ -1655,6 +2035,9 @@
                             matStd2: matStd2,
                             matDaysText: this.fmtDays(realStock, matStd1),
                             matTargetDaysText: matStd2 > 0 ? '2 Hr' : '-',
+                            plotVal: plotVal,
+                            plotTarget: plotTarget,
+                            plotLabel: plotLabel,
                             val: val,
                             days: days,
                             gap: realGap,
@@ -1662,6 +2045,7 @@
                             isShared: Boolean(md.is_shared),
                             tooltip: (md.name || 'Material')
                                 + ': ' + realStock + ' ' + uom
+                                + (matDays !== null ? (' (' + matDays + ' Hr)') : '')
                                 + (matStd2 > 0 ? (', Target 2 Hari ' + matStd2 + ' ' + uom) : '')
                                 + gapInfo
                                 + (md.is_shared ? ', SHARED RM' : '')
@@ -1732,16 +2116,32 @@
                 companies: companies || [],
                 exportBase: exportBase,
                 snapshotMode: 'now',
+                scaleMode: 'qty',
+                fShortOnly: false,
                 fType: '',
                 fCompany: '',
                 fItemId: '',
+                page: 1,
+                perPage: 10,
                 distItems: [],
+                pageDistItems: [],
                 selectedItem: null,
                 distYMax: 100,
+                distStackedCache: {},
                 expandedWipKeys: {},
 
                 get availableCompanies() {
                     return this.companies.filter(c => ['SUPPLIER', 'INTERNAL'].includes(c.type));
+                },
+                get totalPages() {
+                    return Math.max(1, Math.ceil(this.distItems.length / Math.max(1, Number(this.perPage) || 10)));
+                },
+                get pageStart() {
+                    if (this.distItems.length === 0) return 0;
+                    return (this.page - 1) * this.perPage + 1;
+                },
+                get pageEnd() {
+                    return Math.min(this.distItems.length, this.page * this.perPage);
                 },
                 get materialOptions() {
                     return this.items.filter(it => {
@@ -1759,6 +2159,12 @@
                 init() {
                     this.refreshDistData();
                 },
+                goPage(targetPage) {
+                    const next = Math.min(Math.max(1, Number(targetPage) || 1), this.totalPages);
+                    if (next === this.page) return;
+                    this.page = next;
+                    this.refreshDistData();
+                },
                 toggleWip(key) {
                     if (!key) return;
                     this.expandedWipKeys = {
@@ -1773,6 +2179,8 @@
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
                     params.set('snapshot_mode', this.snapshotMode);
+                    params.set('scale_mode', this.scaleMode);
+                    if (this.fShortOnly) params.set('short_only', '1');
                     if (this.fType) params.set('type', this.fType);
                     if (this.fCompany) params.set('company_id', this.fCompany);
                     if (this.fItemId) params.set('item_id', this.fItemId);
@@ -1782,6 +2190,91 @@
                     if (!it || !it.downstream) return 0;
                     const suffix = this.snapshotMode === '07' ? '_07' : '_live';
                     return Number(it.downstream[field + suffix] ?? 0);
+                },
+                dsPlotVal(it, field) {
+                    const raw = this.dsVal(it, field);
+                    if (this.scaleMode === 'days') {
+                        const s1 = Number(it?.std_day_1 || 0);
+                        if (s1 <= 0) return 0;
+                        return Math.round((raw / s1) * 100) / 100;
+                    }
+                    return raw;
+                },
+                dsTotalPlotVal(it) {
+                    if (this.scaleMode === 'days') {
+                        if (Number(it?.std_day_1 || 0) <= 0) return 0;
+                        return Math.round((
+                            this.dsPlotVal(it, 'warehouse')
+                            + this.dsPlotVal(it, 'machine')
+                            + this.dsPlotVal(it, 'komponen')
+                            + this.dsPlotVal(it, 'fg')
+                        ) * 100) / 100;
+                    }
+                    return this.dsVal(it, 'total');
+                },
+                fmtCompactNum(val) {
+                    const n = Math.round(Number(val || 0) * 10) / 10;
+                    return String(n);
+                },
+                formatDistAxisTick(val) {
+                    if (this.scaleMode === 'days') {
+                        return this.fmtCompactNum(val) + ' Hr';
+                    }
+                    return String(Math.round(Number(val || 0)));
+                },
+                distTotalLabel(it) {
+                    if (this.scaleMode === 'days') {
+                        if (Number(it?.std_day_1 || 0) <= 0) return '-';
+                        return this.fmtCompactNum(this.dsTotalPlotVal(it)) + ' Hr';
+                    }
+                    return String(this.dsVal(it, 'total'));
+                },
+                buildDistStackedSegments(it) {
+                    if (!it) return [];
+                    if (this.scaleMode === 'days' && Number(it.std_day_1 || 0) <= 0) return [];
+
+                    const layers = [
+                        { key: 'fg',        label: 'Terpasang di FG',       bg: '#0B7A6B' },
+                        { key: 'komponen',  label: 'Terpasang di Komponen', bg: '#64748B' },
+                        { key: 'machine',   label: 'WIP di Mesin',          bg: '#F59E0B' },
+                        { key: 'warehouse', label: (it.downstream?.warehouse_label || 'Gudang Asal'), bg: '#0B5CAD' }
+                    ];
+
+                    const rawSegs = [];
+                    for (let i = 0; i < layers.length; i++) {
+                        const l = layers[i];
+                        const rawVal = this.dsVal(it, l.key);
+                        const plotVal = this.dsPlotVal(it, l.key);
+                        if (plotVal > 0) {
+                            rawSegs.push({
+                                key: l.key,
+                                val: plotVal,
+                                bg: l.bg,
+                                title: l.label + ': ' + rawVal + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + this.fmtDays(rawVal, it.std_day_1) + ')') : '')
+                            });
+                        }
+                    }
+
+                    if (rawSegs.length === 0) return [];
+
+                    const segs = rawSegs.map(s => ({
+                        ...s,
+                        px: Math.max(3, this.distBarPx(s.val))
+                    }));
+
+                    const sumPx = segs.reduce((acc, s) => acc + s.px, 0);
+                    if (sumPx > 205) {
+                        const scale = 205 / sumPx;
+                        for (let i = 0; i < segs.length; i++) {
+                            segs[i].px = Math.max(2, Math.floor(segs[i].px * scale));
+                        }
+                    }
+
+                    return segs;
+                },
+                distStackedSegments(it) {
+                    if (!it) return [];
+                    return this.distStackedCache[it.id] || [];
                 },
                 traceNodeQtyText(tr) {
                     const raw = this.snapshotMode === '07' ? tr.node_qty_07 : tr.node_qty_live;
@@ -1804,34 +2297,70 @@
                             if (this.fType !== '' && it.type !== this.fType) return false;
                             if (this.fCompany !== '' && String(it.company_id) !== String(this.fCompany)) return false;
                             if (this.fItemId !== '' && String(it.id) !== String(this.fItemId)) return false;
+                            if (this.fShortOnly && !(Number(it.std_day_2 || 0) > 0 && this.warehouseGap(it) < 0)) return false;
                             return true;
                         })
                         .sort((a, b) => {
-                            const tA = this.dsVal(a, 'total');
-                            const tB = this.dsVal(b, 'total');
-                            if (tB !== tA) return tB - tA;
+                            if (this.scaleMode === 'days') {
+                                const s1A = Number(a.std_day_1 || 0);
+                                const s1B = Number(b.std_day_1 || 0);
+                                if (s1A > 0 && s1B <= 0) return -1;
+                                if (s1A <= 0 && s1B > 0) return 1;
+                                if (s1A > 0 && s1B > 0) {
+                                    const dA = this.dsTotalPlotVal(a);
+                                    const dB = this.dsTotalPlotVal(b);
+                                    if (Math.abs(dB - dA) > 0.0001) return dB - dA;
+                                }
+                            } else {
+                                const tA = this.dsVal(a, 'total');
+                                const tB = this.dsVal(b, 'total');
+                                if (tB !== tA) return tB - tA;
+                            }
                             return String(a.part_name || '').localeCompare(String(b.part_name || ''));
                         });
 
-                    let maxVal = 10;
-                    for (let i = 0; i < list.length; i++) {
-                        const tot = this.dsVal(list[i], 'total');
+                    const per = Math.max(1, Number(this.perPage) || 10);
+                    const maxPage = Math.max(1, Math.ceil(list.length / per));
+                    if (this.page > maxPage) this.page = maxPage;
+                    if (this.page < 1) this.page = 1;
+
+                    const start = (this.page - 1) * per;
+                    const pageList = list.slice(start, start + per);
+
+                    let maxVal = this.scaleMode === 'days' ? 2.5 : 10;
+                    for (let i = 0; i < pageList.length; i++) {
+                        const tot = this.dsTotalPlotVal(pageList[i]);
                         if (tot > maxVal) maxVal = tot;
                     }
 
                     this.distItems = list;
-                    this.distYMax = list.length === 0 ? 100 : Math.ceil(maxVal * 1.15);
+                    this.pageDistItems = pageList;
 
-                    if (list.length > 0) {
-                        const stillExists = this.selectedItem && list.some(x => x.id === this.selectedItem.id);
+                    if (pageList.length === 0) {
+                        this.distYMax = this.scaleMode === 'days' ? 5 : 100;
+                    } else if (this.scaleMode === 'days') {
+                        this.distYMax = Math.ceil(maxVal * 1.15 * 2) / 2;
+                    } else {
+                        this.distYMax = Math.ceil(maxVal * 1.15);
+                    }
+
+                    const nextSegs = {};
+                    for (let i = 0; i < pageList.length; i++) {
+                        nextSegs[pageList[i].id] = this.buildDistStackedSegments(pageList[i]);
+                    }
+                    this.distStackedCache = nextSegs;
+
+                    if (pageList.length > 0) {
+                        const stillExists = this.selectedItem && pageList.some(x => x.id === this.selectedItem.id);
                         if (!stillExists) {
-                            this.selectedItem = list[0];
+                            this.selectedItem = pageList[0];
                         }
                     } else {
                         this.selectedItem = null;
                     }
                 },
                 onDistTypeChange() {
+                    this.page = 1;
                     if (this.fItemId !== '' && !this.materialOptions.some(m => String(m.id) === String(this.fItemId))) {
                         this.fItemId = '';
                     }
@@ -1843,6 +2372,7 @@
                     });
                 },
                 onDistCompanyChange() {
+                    this.page = 1;
                     if (this.fItemId !== '' && !this.materialOptions.some(m => String(m.id) === String(this.fItemId))) {
                         this.fItemId = '';
                     }
@@ -1858,6 +2388,9 @@
                     this.fCompany = '';
                     this.fItemId = '';
                     this.snapshotMode = 'now';
+                    this.scaleMode = 'qty';
+                    this.fShortOnly = false;
+                    this.page = 1;
                     this.expandedWipKeys = {};
                     this.refreshDistData();
                     this.$nextTick(() => {
@@ -1900,10 +2433,12 @@
                     if (v <= 0 || this.distYMax <= 0) return 0;
                     return Math.min(205, Math.round((v / this.distYMax) * 205));
                 },
-                distLabelBottom(val) {
-                    const v = Number(val || 0);
-                    const px = v > 0 ? Math.max(3, this.distBarPx(v)) : 2;
-                    return Math.min(216, px + 4);
+                distLabelBottom(it) {
+                    const segs = this.distStackedSegments(it);
+                    const totalPx = segs.length > 0
+                        ? segs.reduce((acc, s) => acc + s.px, 0)
+                        : 2;
+                    return Math.min(216, totalPx + 4);
                 }
             };
         }

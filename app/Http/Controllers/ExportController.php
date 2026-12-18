@@ -41,6 +41,9 @@ class ExportController extends Controller
         $format       = strtolower((string) $request->query('format', 'xlsx'));
         $snapshotMode = (string) $request->query('snapshot_mode', 'now') === '07' ? '07' : 'now';
         $priorityOnly = $request->boolean('priority_only');
+        $shortOnly    = $request->boolean('short_only');
+        $chartView    = (string) $request->query('chart_view', 'grouped') === 'stacked' ? 'stacked' : 'grouped';
+        $scaleMode    = (string) $request->query('scale_mode', 'qty') === 'days' ? 'days' : 'qty';
         $group        = trim((string) $request->query('group', ''));
         $source       = trim((string) $request->query('source', ''));
 
@@ -67,8 +70,8 @@ class ExportController extends Controller
             ],
             'dashboard_detail_stock' => [
                 'DRC_Dashboard-DetailStock',
-                'Dashboard — Detail Stock',
-                'Laporan Detail Stock Produksi (Dashboard)',
+                'Dashboard — Detail Stock (Kesiapan Produk)',
+                'Laporan Detail Stock (Kesiapan Produk)',
             ],
             default                  => [
                 'DRC_InventoryStock',
@@ -88,7 +91,40 @@ class ExportController extends Controller
             'material_id'   => $request->query('material_id', ''),
             'snapshot_mode' => $snapshotMode,
             'priority_only' => $priorityOnly,
+            'short_only'    => $shortOnly,
         ]);
+
+        // Urutkan Detail Stock sama persis dengan Dashboard (stok/hari terendah di atas)
+        if ($source === 'dashboard_detail_stock') {
+            $is07   = $snapshotMode === '07';
+            $isDays = $scaleMode === 'days';
+
+            $filtered = $filtered->sort(function (array $a, array $b) use ($is07, $isDays): int {
+                $sA = (float) ($is07 ? ($a['stock_07'] ?? 0) : ($a['current_stock'] ?? 0));
+                $sB = (float) ($is07 ? ($b['stock_07'] ?? 0) : ($b['current_stock'] ?? 0));
+                if ($isDays) {
+                    $d1A = (float) ($a['std_day_1'] ?? 0);
+                    $d1B = (float) ($b['std_day_1'] ?? 0);
+                    if ($d1A > 0 && $d1B <= 0) {
+                        return -1;
+                    }
+                    if ($d1A <= 0 && $d1B > 0) {
+                        return 1;
+                    }
+                    if ($d1A > 0 && $d1B > 0) {
+                        $rA = round($sA / $d1A, 4);
+                        $rB = round($sB / $d1B, 4);
+                        if (abs($rA - $rB) > 0.0001) {
+                            return $rA <=> $rB;
+                        }
+                    }
+                }
+                if (abs($sA - $sB) > 0.0001) {
+                    return $sA <=> $sB;
+                }
+                return ((float) ($a['std_day_1'] ?? 0)) <=> ((float) ($b['std_day_1'] ?? 0));
+            })->values();
+        }
 
         $filterParts = [];
         if ($priorityOnly) {
@@ -96,7 +132,7 @@ class ExportController extends Controller
         } else {
             $filterParts[] = $snapshotMode === '07'
                 ? 'Mode: Stock 07:00 (' . $built['cutoff_label'] . ')'
-                : 'Mode: Stock Saat Ini (Real-Time)';
+                : 'Mode: Stock Saat Ini (Live)';
         }
 
         if ($request->filled('q')) {
@@ -134,9 +170,134 @@ class ExportController extends Controller
                 $filterParts[] = 'Material Pembentuk: ' . $mat->part_name;
             }
         }
+        if ($shortOnly) {
+            $filterParts[] = 'Filter: Khusus Kurang (< Target 2 Hr)';
+        }
+        if ($source === 'dashboard_detail_stock') {
+            $filterParts[] = 'Tampilan: ' . ($chartView === 'stacked' ? 'Potensi' : 'Per Item');
+            $filterParts[] = 'Skala Grafik: ' . ($scaleMode === 'days' ? 'Hari (Hr)' : 'Qty');
+        }
 
         $filterSummary = $this->buildFilterSummary($filterParts);
         $stamp         = Carbon::now()->format('d-m-Y_Hi');
+
+        if ($format === 'pdf' && $source === 'dashboard_detail_stock') {
+            $is07        = $snapshotMode === '07';
+            $isDays      = $scaleMode === 'days';
+            $isStacked   = $chartView === 'stacked';
+            $maxScaleVal = 0.0;
+            $sumFg       = 0.0;
+            $sumWip      = 0.0;
+            $sumPot      = 0.0;
+            $sumPipe     = 0.0;
+            $shortCount  = 0;
+
+            foreach ($filtered as $r) {
+                $fg   = (float) ($is07 ? ($r['stock_07'] ?? 0) : ($r['current_stock'] ?? 0));
+                $wip  = (float) ($r['wip_active'] ?? 0);
+                $pot  = (float) ($is07 ? ($r['pot_max_07'] ?? $r['pot_max'] ?? 0) : ($r['pot_max'] ?? 0));
+                $std1 = (float) ($r['std_day_1'] ?? 0);
+                $std2 = (float) ($r['std_day_2'] ?? 0);
+                $pipe = round($fg + $wip + $pot, 2);
+
+                $sumFg   = round($sumFg + $fg, 2);
+                $sumWip  = round($sumWip + $wip, 2);
+                $sumPot  = round($sumPot + $pot, 2);
+                $sumPipe = round($sumPipe + $pipe, 2);
+
+                $isShort = $std2 > 0 && round($fg - $std2, 2) < 0;
+                if (!$isShort) {
+                    foreach ($r['materials_detail'] ?? [] as $md) {
+                        $mStd2  = (float) ($md['std_day_2'] ?? 0);
+                        $mStock = (float) ($is07 ? ($md['stock_07'] ?? $md['stock'] ?? 0) : ($md['stock'] ?? 0));
+                        if ($mStd2 > 0 && round($mStock - $mStd2, 2) < 0) {
+                            $isShort = true;
+                            break;
+                        }
+                    }
+                }
+                if ($isShort) {
+                    $shortCount++;
+                }
+
+                if ($isStacked) {
+                    if ($isDays) {
+                        if ($std1 > 0) {
+                            $dPipe = round(($pot / $std1) + ($wip / $std1) + ($fg / $std1), 2);
+                            if ($dPipe > $maxScaleVal) {
+                                $maxScaleVal = $dPipe;
+                            }
+                        }
+                    } elseif ($pipe > $maxScaleVal) {
+                        $maxScaleVal = $pipe;
+                    }
+                } else {
+                    if ($isDays) {
+                        $localMax = 0.0;
+                        if ($std1 > 0) {
+                            $localMax = max($localMax, round($fg / $std1, 2), round($wip / $std1, 2));
+                            if ($std2 > 0) {
+                                $localMax = max($localMax, 2.0);
+                            }
+                        }
+                        foreach ($r['materials_detail'] ?? [] as $md) {
+                            $mStd1  = (float) ($md['std_day_1'] ?? 0);
+                            $mStd2  = (float) ($md['std_day_2'] ?? 0);
+                            $mStock = (float) ($is07 ? ($md['stock_07'] ?? $md['stock'] ?? 0) : ($md['stock'] ?? 0));
+                            if ($mStd1 > 0) {
+                                $localMax = max($localMax, round($mStock / $mStd1, 2));
+                                if ($mStd2 > 0) {
+                                    $localMax = max($localMax, 2.0);
+                                }
+                            }
+                        }
+                        if ($localMax > $maxScaleVal) {
+                            $maxScaleVal = $localMax;
+                        }
+                    } else {
+                        $localMax = max($fg, $wip, $std2);
+                        foreach ($r['materials_detail'] ?? [] as $md) {
+                            $mStock   = (float) ($is07 ? ($md['stock_07'] ?? $md['stock'] ?? 0) : ($md['stock'] ?? 0));
+                            $mStd2    = (float) ($md['std_day_2'] ?? 0);
+                            $localMax = max($localMax, $mStock, $mStd2);
+                        }
+                        if ($localMax > $maxScaleVal) {
+                            $maxScaleVal = $localMax;
+                        }
+                    }
+                }
+            }
+
+            $maxScaleVal = $isDays ? max(2.5, $maxScaleVal) : max(1.0, $maxScaleVal);
+
+            return $this->pdf->renderView(
+                'exports.pdf.detail-stock',
+                [
+                    'title'         => $docTitle,
+                    'sourceLabel'   => $sourceLabel,
+                    'filterSummary' => $filterSummary,
+                    'cutoffLabel'   => $built['cutoff_label'],
+                    'snapshotMode'  => $snapshotMode,
+                    'chartView'     => $chartView,
+                    'scaleMode'     => $scaleMode,
+                    'items'         => $filtered,
+                    'maxScaleVal'   => $maxScaleVal,
+                    'summary'       => [
+                        'count'          => $filtered->count(),
+                        'stock_fg'       => $sumFg,
+                        'wip'            => $sumWip,
+                        'pot_max'        => $sumPot,
+                        'total_pipeline' => $sumPipe,
+                        'short_count'    => $shortCount,
+                    ],
+                    'exportedAt'    => Carbon::now()->format('d M Y, H:i') . ' WIB',
+                    'exportedBy'    => $request->user()?->name ?? 'PPIC',
+                ],
+                "{$filePrefix}_{$stamp}.pdf",
+                'a4',
+                'landscape'
+            );
+        }
 
         if ($format === 'pdf') {
             $summary = [
@@ -247,6 +408,8 @@ class ExportController extends Controller
     {
         $format       = strtolower((string) $request->query('format', 'xlsx'));
         $snapshotMode = (string) $request->query('snapshot_mode', 'now') === '07' ? '07' : 'now';
+        $scaleMode    = (string) $request->query('scale_mode', 'qty') === 'days' ? 'days' : 'qty';
+        $shortOnly    = $request->boolean('short_only');
         $type         = trim((string) $request->query('type', ''));
         $companyId    = trim((string) $request->query('company_id', ''));
         $itemId       = trim((string) $request->query('item_id', ''));
@@ -259,7 +422,34 @@ class ExportController extends Controller
             'company_id'    => $companyId,
             'item_id'       => $itemId,
             'snapshot_mode' => $snapshotMode,
+            'short_only'    => $shortOnly,
         ]);
+
+        $is07   = $snapshotMode === '07';
+        $isDays = $scaleMode === 'days';
+
+        if ($isDays) {
+            $filtered = $filtered->sort(function (array $a, array $b) use ($is07): int {
+                $std1A = (float) ($a['std_day_1'] ?? 0);
+                $std1B = (float) ($b['std_day_1'] ?? 0);
+                if ($std1A > 0 && $std1B <= 0) {
+                    return -1;
+                }
+                if ($std1A <= 0 && $std1B > 0) {
+                    return 1;
+                }
+                if ($std1A > 0 && $std1B > 0) {
+                    $totA = (float) ($is07 ? ($a['downstream']['total_07'] ?? 0) : ($a['downstream']['total_live'] ?? 0));
+                    $totB = (float) ($is07 ? ($b['downstream']['total_07'] ?? 0) : ($b['downstream']['total_live'] ?? 0));
+                    $dA   = round($totA / $std1A, 4);
+                    $dB   = round($totB / $std1B, 4);
+                    if (abs($dB - $dA) > 0.0001) {
+                        return $dB <=> $dA;
+                    }
+                }
+                return strcmp((string) ($a['part_name'] ?? ''), (string) ($b['part_name'] ?? ''));
+            })->values();
+        }
 
         $filterParts = [
             $snapshotMode === '07'
@@ -283,6 +473,12 @@ class ExportController extends Controller
                 $filterParts[] = 'Material: ' . ($mat->part_no ? $mat->part_no . ' — ' : '') . $mat->part_name;
             }
         }
+        if ($shortOnly) {
+            $filterParts[] = 'Filter: Khusus Kurang (< Target 2 Hr)';
+        }
+        if ($format === 'pdf') {
+            $filterParts[] = 'Skala Grafik: ' . ($isDays ? 'Hari (Hr)' : 'Qty');
+        }
         if ($q !== '') {
             $filterParts[] = 'Pencarian: "' . $q . '"';
         }
@@ -291,15 +487,15 @@ class ExportController extends Controller
         $stamp         = Carbon::now()->format('d-m-Y_Hi');
         $sourceLabel   = 'Dashboard — Total Sebaran Material';
         $docTitle      = 'Laporan Total Sebaran Material';
-        $is07          = $snapshotMode === '07';
 
         if ($format === 'pdf') {
-            $maxTotal = 0.0;
-            $sumWh    = 0.0;
-            $sumMach  = 0.0;
-            $sumKomp  = 0.0;
-            $sumFg    = 0.0;
-            $sumAll   = 0.0;
+            $maxTotal    = 0.0;
+            $maxScaleVal = 0.0;
+            $sumWh       = 0.0;
+            $sumMach     = 0.0;
+            $sumKomp     = 0.0;
+            $sumFg       = 0.0;
+            $sumAll      = 0.0;
 
             foreach ($filtered as $r) {
                 $ds    = $r['downstream'] ?? [];
@@ -308,10 +504,22 @@ class ExportController extends Controller
                 $komp  = (float) ($is07 ? ($ds['komponen_07'] ?? 0) : ($ds['komponen_live'] ?? 0));
                 $fg    = (float) ($is07 ? ($ds['fg_07'] ?? 0) : ($ds['fg_live'] ?? 0));
                 $total = (float) ($is07 ? ($ds['total_07'] ?? 0) : ($ds['total_live'] ?? 0));
+                $std1  = (float) ($r['std_day_1'] ?? 0);
 
                 if ($total > $maxTotal) {
                     $maxTotal = $total;
                 }
+                if ($isDays) {
+                    if ($std1 > 0) {
+                        $dTot = round(($wh / $std1) + ($mach / $std1) + ($komp / $std1) + ($fg / $std1), 2);
+                        if ($dTot > $maxScaleVal) {
+                            $maxScaleVal = $dTot;
+                        }
+                    }
+                } elseif ($total > $maxScaleVal) {
+                    $maxScaleVal = $total;
+                }
+
                 $sumWh   = round($sumWh + $wh, 2);
                 $sumMach = round($sumMach + $mach, 2);
                 $sumKomp = round($sumKomp + $komp, 2);
@@ -327,8 +535,10 @@ class ExportController extends Controller
                     'filterSummary' => $filterSummary,
                     'cutoffLabel'   => $built['cutoff_label'],
                     'snapshotMode'  => $snapshotMode,
+                    'scaleMode'     => $scaleMode,
                     'items'         => $filtered,
                     'maxTotal'      => max(1.0, $maxTotal),
+                    'maxScaleVal'   => $isDays ? max(2.5, $maxScaleVal) : max(1.0, $maxScaleVal),
                     'summary'       => [
                         'count'     => $filtered->count(),
                         'warehouse' => $sumWh,
