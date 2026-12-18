@@ -241,7 +241,7 @@ class ExportController extends Controller
     }
 
     /**
-     * 1B. Export Total Sebaran Material (Hilir BOM) — .xlsx (2 sheet: Rekap + Jejak Hilir BOM) & .pdf (dengan Grafik)
+     * 1B. Export Total Sebaran Material — .xlsx (2 sheet: Rekap Sebaran + Rantai BOM) & .pdf (dengan Grafik)
      */
     public function materialDistribution(Request $request)
     {
@@ -289,8 +289,8 @@ class ExportController extends Controller
 
         $filterSummary = $this->buildFilterSummary($filterParts);
         $stamp         = Carbon::now()->format('d-m-Y_Hi');
-        $sourceLabel   = 'Dashboard — Total Sebaran Material (Hilir BOM)';
-        $docTitle      = 'Laporan Total Sebaran Material (Hilir BOM)';
+        $sourceLabel   = 'Dashboard — Total Sebaran Material';
+        $docTitle      = 'Laporan Total Sebaran Material';
         $is07          = $snapshotMode === '07';
 
         if ($format === 'pdf') {
@@ -353,12 +353,12 @@ class ExportController extends Controller
             ['label' => 'Tipe', 'type' => 'center', 'width' => 12],
             ['label' => 'UOM', 'type' => 'center', 'width' => 9],
             ['label' => 'Perusahaan', 'type' => 'text', 'width' => 15],
-            ['label' => 'Gudang Utuh', 'type' => 'number', 'width' => 14],
+            ['label' => 'Gudang Asal', 'type' => 'number', 'width' => 14],
+            ['label' => 'Target 2 Hr', 'type' => 'number', 'width' => 14],
             ['label' => 'WIP di Mesin', 'type' => 'number', 'width' => 14],
             ['label' => 'Di Komponen', 'type' => 'number', 'width' => 14],
             ['label' => 'Di FG', 'type' => 'number', 'width' => 14],
             ['label' => 'Total di Pabrik', 'type' => 'number', 'width' => 16],
-            ['label' => 'Target 2 Hr (Gudang)', 'type' => 'number', 'width' => 18],
             ['label' => 'Status Gudang', 'type' => 'center', 'width' => 15],
         ];
 
@@ -393,15 +393,37 @@ class ExportController extends Controller
                 $r['uom'],
                 $r['company_code'],
                 $wh,
+                $r['std_day_2'] > 0 ? $r['std_day_2'] : '-',
                 $mach,
                 $komp,
                 $fg,
                 $total,
-                $r['std_day_2'],
                 $is07 ? $r['status_07'] : $r['status_stock'],
             ];
 
             foreach ($ds['trace'] ?? [] as $tr) {
+                if (!empty($tr['is_wip_group']) && !empty($tr['lots'])) {
+                    foreach ($tr['lots'] as $lot) {
+                        $traceRows[] = [
+                            $traceIdx++,
+                            $r['part_no'],
+                            $r['part_name'],
+                            $r['uom'],
+                            $tr['stage_label'] ?? 'WIP di Mesin',
+                            'LOT ' . ($lot['lot_number'] ?? '-'),
+                            $lot['part_name'] ?? '-',
+                            ($tr['process_path'] ?? '-') . ' (' . ($lot['role'] ?? 'Trigger') . ')',
+                            (float) ($is07 ? ($lot['node_qty_07'] ?? 0) : ($lot['node_qty_live'] ?? 0)),
+                            $lot['item_uom'] ?? '-',
+                            $lot['ratio_text'] ?? ('1 ' . $r['uom']),
+                            (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0)),
+                            $r['uom'],
+                        ];
+                    }
+                    continue;
+                }
+
+                $nq = $is07 ? ($tr['node_qty_07'] ?? null) : ($tr['node_qty_live'] ?? null);
                 $traceRows[] = [
                     $traceIdx++,
                     $r['part_no'],
@@ -411,9 +433,9 @@ class ExportController extends Controller
                     $tr['part_no'] ?? '-',
                     $tr['part_name'] ?? '-',
                     $tr['process_path'] ?? '-',
-                    $tr['ratio_text'] ?? '1x',
-                    (float) ($is07 ? ($tr['node_qty_07'] ?? 0) : ($tr['node_qty_live'] ?? 0)),
-                    $tr['item_uom'] ?? '-',
+                    $nq !== null ? (float) $nq : '-',
+                    $tr['item_uom'] ?: '-',
+                    $tr['ratio_text'] ?? ('1 ' . $r['uom']),
                     (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0)),
                     $r['uom'],
                 ];
@@ -425,14 +447,14 @@ class ExportController extends Controller
             ['label' => 'Part No Material', 'type' => 'text', 'width' => 17],
             ['label' => 'Material / Komponen', 'type' => 'text', 'width' => 26],
             ['label' => 'UOM Mat', 'type' => 'center', 'width' => 9],
-            ['label' => 'Lokasi Sebaran', 'type' => 'center', 'width' => 17],
-            ['label' => 'Part No / Lot Lokasi', 'type' => 'text', 'width' => 18],
+            ['label' => 'Lokasi', 'type' => 'text', 'width' => 20],
+            ['label' => 'Part No / No Lot', 'type' => 'text', 'width' => 18],
             ['label' => 'Nama Part / Tujuan', 'type' => 'text', 'width' => 28],
             ['label' => 'Alur Proses', 'type' => 'text', 'width' => 24],
-            ['label' => 'Rasio BOM', 'type' => 'center', 'width' => 11],
-            ['label' => 'Qty Unit Lokasi', 'type' => 'number', 'width' => 14],
-            ['label' => 'UOM Lokasi', 'type' => 'center', 'width' => 11],
-            ['label' => 'Setara Material', 'type' => 'number', 'width' => 15],
+            ['label' => 'Qty Part', 'type' => 'number', 'width' => 13],
+            ['label' => 'UOM Part', 'type' => 'center', 'width' => 10],
+            ['label' => 'Rasio', 'type' => 'center', 'width' => 14],
+            ['label' => 'Jumlah', 'type' => 'number', 'width' => 14],
             ['label' => 'UOM', 'type' => 'center', 'width' => 9],
         ];
 
@@ -444,11 +466,11 @@ class ExportController extends Controller
                 'filter_summary' => $filterSummary,
                 'columns'        => $rekapCols,
                 'rows'           => $rekapRows,
-                'totals_row'     => ['', 'TOTAL', $filtered->count() . ' Material', '', '', '', $sumWh, $sumMach, $sumKomp, $sumFg, $sumTotal, '', ''],
+                'totals_row'     => ['', 'TOTAL', $filtered->count() . ' Material', '', '', '', $sumWh, '', $sumMach, $sumKomp, $sumFg, $sumTotal, ''],
             ],
             [
-                'sheet_title'    => 'Jejak Hilir BOM',
-                'report_title'   => 'Rincian Jejak Sebaran Material per Level Proses BOM',
+                'sheet_title'    => 'Rantai BOM',
+                'report_title'   => 'Rincian Rantai BOM Sebaran Material per Proses',
                 'source_feature' => $sourceLabel,
                 'filter_summary' => $filterSummary,
                 'columns'        => $traceCols,

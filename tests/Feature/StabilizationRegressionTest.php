@@ -739,24 +739,30 @@ class StabilizationRegressionTest extends TestCase
         $supplier = Company::create(['company_code' => 'SUP11', 'company_name' => 'PT Supplier 11', 'type_company' => 'SUPPLIER']);
         $internal = Company::create(['company_code' => 'INT11', 'company_name' => 'PT Internal 11', 'type_company' => 'INTERNAL']);
         $customer = Company::create(['company_code' => 'CUS11', 'company_name' => 'PT Customer 11', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
         $pSpot    = Process::create(['process_name' => 'WELD SPOT', 'process_code' => 'W']);
         $pAssy    = Process::create(['process_name' => 'WELD ASSY', 'process_code' => 'A']);
 
+        $coil  = Item::create(['part_no' => null, 'part_name' => 'COIL SPCC 0.2', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
         $partB = Item::create(['part_no' => 'KM-B', 'part_name' => 'PART B', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $internal->id]);
         $nutM5 = Item::create(['part_no' => 'KM-M5', 'part_name' => 'WELD NUT M5', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
         $partC = Item::create(['part_no' => 'KM-C', 'part_name' => 'PART C SPOT', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $internal->id]);
         $partD = Item::create(['part_no' => 'FG-D', 'part_name' => 'PART D ASSY', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
 
+        InventoryStock::create(['item_id' => $coil->id, 'current_stock' => 10, 'status_stock' => 'NORMAL STOCK']);
         InventoryStock::create(['item_id' => $partB->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
         InventoryStock::create(['item_id' => $nutM5->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
         InventoryStock::create(['item_id' => $partC->id, 'current_stock' => 60, 'status_stock' => 'NORMAL STOCK']);
         InventoryStock::create(['item_id' => $partD->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
 
-        // Level 1: PART B (Trigger) + NUT M5 (Pendamping, 1x) -> PART C
+        // Level 0: COIL (0.2 KG — tidak boleh berubah jadi 1/5) -> PART B (STAMPING)
+        Bom::create(['bom_group' => 'SG-11-STAMP', 'process_id' => $pStamp->id, 'output_item_id' => $partB->id, 'input_item_id' => $coil->id, 'qty_usage' => 0.2, 'qty_usage_display' => '0.2', 'is_trigger' => true]);
+
+        // Level 1: PART B (Trigger) + NUT M5 (Pendamping, 1x) -> PART C (WELD SPOT)
         Bom::create(['bom_group' => 'MI-11-SPOT', 'process_id' => $pSpot->id, 'output_item_id' => $partC->id, 'input_item_id' => $partB->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
         Bom::create(['bom_group' => 'MI-11-SPOT', 'process_id' => $pSpot->id, 'output_item_id' => $partC->id, 'input_item_id' => $nutM5->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => false]);
 
-        // Level 2: PART C (Trigger, 1x) -> PART D (FG)
+        // Level 2: PART C (Trigger, 1x) -> PART D FG (WELD ASSY)
         Bom::create(['bom_group' => 'SG-11-ASSY', 'process_id' => $pAssy->id, 'output_item_id' => $partD->id, 'input_item_id' => $partC->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
 
         // Lot aktif di Weld Spot: 50 Part B + 50 Nut M5 (pendamping) sedang di mesin, belum produksi
@@ -775,18 +781,43 @@ class StabilizationRegressionTest extends TestCase
             'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 20, 'status_lot' => 'ON PROGRESS',
         ]);
 
-        $built  = app(StockSnapshotService::class)->buildAll();
-        $nutRow = $built['items']->firstWhere('id', $nutM5->id);
-        $ds     = $nutRow['downstream'];
+        $built   = app(StockSnapshotService::class)->buildAll();
+        $nutRow  = $built['items']->firstWhere('id', $nutM5->id);
+        $partCR  = $built['items']->firstWhere('id', $partC->id);
+        $coilRow = $built['items']->firstWhere('id', $coil->id);
+        $ds      = $nutRow['downstream'];
 
-        // 50 Gudang + 50 Mesin Weld Spot + (60 Gudang Part C + 20 Mesin Weld Assy) + 100 Gudang FG = 280 (0 double count)
+        // 50 Gudang Komponen + (50 WIP di Weld Spot + 20 WIP di Weld Assy) + 60 Gudang Weld Spot + 100 Gudang Weld Assy = 280
+        $this->assertSame('Gudang Komponen', $ds['warehouse_label']);
         $this->assertEquals(50.0, (float) $ds['warehouse_live']);
-        $this->assertEquals(50.0, (float) $ds['machine_live']);
-        $this->assertEquals(80.0, (float) $ds['komponen_live']);
+        $this->assertEquals(70.0, (float) $ds['machine_live']);
+        $this->assertEquals(60.0, (float) $ds['komponen_live']);
         $this->assertEquals(100.0, (float) $ds['fg_live']);
         $this->assertEquals(280.0, (float) $ds['total_live']);
 
-        // Verifikasi Export Excel 2-sheet & PDF bergrafik
+        $labels = array_column($ds['trace'], 'stage_label');
+        $this->assertSame([
+            'Gudang Komponen',
+            'WIP di Weld Spot',
+            'Gudang Weld Spot',
+            'WIP di Weld Assy',
+            'Gudang Weld Assy',
+        ], $labels);
+
+        // Baris WIP di Weld Spot memiliki rincian Lot expandable
+        $this->assertTrue((bool) $ds['trace'][1]['is_wip_group']);
+        $this->assertSame(1, (int) $ds['trace'][1]['lot_count']);
+        $this->assertSame('26LW0011', $ds['trace'][1]['lots'][0]['lot_number']);
+        $this->assertSame('1 PCS', $ds['trace'][1]['ratio_text']);
+
+        // KOMPONEN internal ber-BOM otomatis memakai nama proses pembuatnya (Gudang Weld Spot)
+        $this->assertSame('Gudang Weld Spot', $partCR['downstream']['warehouse_label']);
+
+        // RM memakai Gudang RM & rasio desimal 0.2 KG dipertahankan apa adanya di seluruh rantai
+        $this->assertSame('Gudang RM', $coilRow['downstream']['warehouse_label']);
+        $this->assertSame('0.2 KG', $coilRow['downstream']['trace'][1]['ratio_text']);
+
+        // Verifikasi Export Excel 2-sheet (Rekap Sebaran + Rantai BOM) & PDF bergrafik
         $xlsxResp = $this->actingAs($ppic)->get(route('exports.material_distribution', [
             'format'  => 'xlsx',
             'item_id' => $nutM5->id,
@@ -797,8 +828,9 @@ class StabilizationRegressionTest extends TestCase
         try {
             $wb = IOFactory::load($tmp);
             $this->assertSame(2, $wb->getSheetCount());
+            $this->assertSame('Rantai BOM', $wb->getSheet(1)->getTitle());
             $rekap = $wb->getSheet(0);
-            $this->assertEquals(280.0, (float) $rekap->getCell('K6')->getValue());
+            $this->assertEquals(280.0, (float) $rekap->getCell('L6')->getValue());
         } finally {
             @unlink($tmp);
         }

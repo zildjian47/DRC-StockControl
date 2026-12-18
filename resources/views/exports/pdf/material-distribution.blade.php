@@ -99,13 +99,24 @@
             color: #0F1E33;
             margin-bottom: 0;
         }
+        .lot-subrow td {
+            background: #FFFBEB;
+            color: #475569;
+            font-size: 7pt;
+        }
+        .trace-total td {
+            background: #F1F5F9;
+            font-weight: 700;
+            color: #0F1E33;
+            border-top: 1.5px solid #94A3B8;
+        }
     </style>
 </head>
 <body>
     <div class="pdf-footer">
         <table style="width:100%; border-collapse:collapse;">
             <tr>
-                <td>PT. Dian Raya Cipta · {{ $sourceLabel ?? 'Total Sebaran Material (Hilir BOM)' }}</td>
+                <td>PT. Dian Raya Cipta · {{ $sourceLabel ?? 'Total Sebaran Material' }}</td>
                 <td style="text-align:right;"><span class="page-num"></span></td>
             </tr>
         </table>
@@ -117,7 +128,7 @@
                 <div class="brand">PT. Dian Raya Cipta · DRC Stock Control</div>
                 <div class="doc-title">{{ $title }}</div>
                 <div class="meta-line">
-                    Posisi keseluruhan material RM &amp; Komponen di dalam pabrik (Gudang Utuh + WIP Mesin + Terpasang di Komponen + Terpasang di FG).
+                    Posisi keseluruhan material RM &amp; Komponen di dalam pabrik (Gudang Asal + WIP di Mesin + Terpasang di Komponen + Terpasang di FG).
                 </div>
             </td>
             <td class="meta-right">
@@ -145,7 +156,7 @@
                 <div class="k-val num">{{ $summary['count'] }} item</div>
             </td>
             <td>
-                <div class="k-lbl"><span class="sw sw-wh"></span>Gudang Utuh</div>
+                <div class="k-lbl"><span class="sw sw-wh"></span>Gudang Asal</div>
                 <div class="k-val num" style="color:#0B5CAD;">{{ $fmtNum($summary['warehouse']) }}</div>
             </td>
             <td>
@@ -167,11 +178,11 @@
         </tr>
     </table>
 
-    <div class="sec-title">Grafik Sebaran Total Material (Batang Bertumpuk)</div>
+    <div class="sec-title">Grafik Total Sebaran Material (Batang Bertumpuk)</div>
     <table class="legend-tbl">
         <tr>
-            <td><span class="sw sw-wh"></span><strong>Gudang Utuh</strong> (Stok Bebas)</td>
-            <td><span class="sw sw-mach"></span><strong>WIP di Mesin</strong> (Lot Berjalan)</td>
+            <td><span class="sw sw-wh"></span><strong>Gudang Asal</strong></td>
+            <td><span class="sw sw-mach"></span><strong>WIP di Mesin</strong></td>
             <td><span class="sw sw-komp"></span><strong>Terpasang di Komponen</strong></td>
             <td><span class="sw sw-fg"></span><strong>Terpasang di FG</strong></td>
             <td style="width:100%; text-align:right; color:#64748B;">Skala maksimum grafik: {{ $fmtNum($maxTotal) }}</td>
@@ -181,13 +192,14 @@
     <table class="chart-tbl">
         <thead>
             <tr>
-                <th style="width:24%;">Material / Komponen</th>
-                <th style="width:44%;">Grafik Komposisi Sebaran di Pabrik</th>
+                <th style="width:22%;">Material / Komponen</th>
+                <th style="width:38%;">Grafik Komposisi Sebaran di Pabrik</th>
                 <th class="text-right" style="width:7%;">Gudang</th>
+                <th class="text-right" style="width:7%;">Target 2 Hr</th>
                 <th class="text-right" style="width:6%;">Mesin</th>
                 <th class="text-right" style="width:6%;">Komp</th>
                 <th class="text-right" style="width:6%;">FG</th>
-                <th class="text-right" style="width:7%;">Total</th>
+                <th class="text-right" style="width:8%;">Total</th>
             </tr>
         </thead>
         <tbody>
@@ -235,6 +247,7 @@
                         </table>
                     </td>
                     <td class="text-right num bold" style="color:#0B5CAD;">{{ $fmtNum($wh) }}</td>
+                    <td class="text-right num muted">{{ ($r['std_day_2'] ?? 0) > 0 ? $fmtNum($r['std_day_2']) : '-' }}</td>
                     <td class="text-right num" style="color:#B45309;">{{ $fmtNum($mach) }}</td>
                     <td class="text-right num" style="color:#475569;">{{ $fmtNum($komp) }}</td>
                     <td class="text-right num" style="color:#0B7A6B;">{{ $fmtNum($fg) }}</td>
@@ -242,7 +255,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="7" class="text-center muted" style="padding:14px;">
+                    <td colspan="8" class="text-center muted" style="padding:14px;">
                         Tidak ada material RM atau Komponen yang cocok dengan filter.
                     </td>
                 </tr>
@@ -251,7 +264,7 @@
     </table>
 
     @if($items->isNotEmpty())
-        <div class="sec-title">Rincian Jejak Hilir BOM per Material</div>
+        <div class="sec-title">Rincian Rantai BOM per Material</div>
         @foreach($items as $r)
             @php
                 $ds    = $r['downstream'] ?? [];
@@ -266,31 +279,54 @@
                 <table class="data-tbl" style="margin-bottom:6px;">
                     <thead>
                         <tr>
-                            <th style="width:16%;">Lokasi</th>
-                            <th style="width:16%;">Part No / Lot</th>
-                            <th style="width:25%;">Nama Part / Tujuan</th>
-                            <th style="width:19%;">Alur Proses</th>
-                            <th class="text-center" style="width:7%;">Rasio</th>
-                            <th class="text-right" style="width:8%;">Unit</th>
-                            <th class="text-right" style="width:9%;">Setara ({{ $r['uom'] }})</th>
+                            <th style="width:18%;">Lokasi</th>
+                            <th style="width:15%;">Part No / Lot</th>
+                            <th style="width:31%;">Part / Alur Proses</th>
+                            <th class="text-right" style="width:12%;">Qty Part</th>
+                            <th class="text-center" style="width:11%;">Rasio</th>
+                            <th class="text-right" style="width:13%;">Jumlah</th>
                         </tr>
                     </thead>
                     <tbody>
                         @foreach($trace as $tr)
                             @php
-                                $nq = (float) ($is07 ? ($tr['node_qty_07'] ?? 0) : ($tr['node_qty_live'] ?? 0));
+                                $nq = $is07 ? ($tr['node_qty_07'] ?? null) : ($tr['node_qty_live'] ?? null);
                                 $cq = (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0));
                             @endphp
                             <tr>
                                 <td class="bold">{{ $tr['stage_label'] ?? '-' }}</td>
                                 <td class="num">{{ $tr['part_no'] ?? '-' }}</td>
-                                <td>{{ $tr['part_name'] ?? '-' }}</td>
-                                <td class="muted">{{ $tr['process_path'] ?? '-' }}</td>
-                                <td class="text-center num">{{ $tr['ratio_text'] ?? '1x' }}</td>
-                                <td class="text-right num">{{ $fmtNum($nq) }} {{ $tr['item_uom'] ?? '' }}</td>
-                                <td class="text-right num bold">{{ $fmtNum($cq) }}</td>
+                                <td>
+                                    <div class="bold" style="color:#0F1E33;">{{ $tr['part_name'] ?? '-' }}</div>
+                                    <div class="muted" style="font-size:6.8pt;">{{ $tr['process_path'] ?? '-' }}</div>
+                                </td>
+                                <td class="text-right num">
+                                    {{ $nq !== null ? ($fmtNum($nq) . ' ' . ($tr['item_uom'] ?? '')) : '-' }}
+                                </td>
+                                <td class="text-center num">{{ $tr['ratio_text'] ?? ('1 ' . $r['uom']) }}</td>
+                                <td class="text-right num bold">{{ $fmtNum($cq) }} {{ $r['uom'] }}</td>
                             </tr>
+                            @if(!empty($tr['is_wip_group']) && !empty($tr['lots']))
+                                @foreach($tr['lots'] as $lot)
+                                    @php
+                                        $lnq = (float) ($is07 ? ($lot['node_qty_07'] ?? 0) : ($lot['node_qty_live'] ?? 0));
+                                        $lcq = (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0));
+                                    @endphp
+                                    <tr class="lot-subrow">
+                                        <td style="padding-left:14px;">Rincian Lot</td>
+                                        <td class="num bold">LOT {{ $lot['lot_number'] ?? '-' }}</td>
+                                        <td>{{ $lot['part_name'] ?? '-' }} ({{ $lot['role'] ?? 'Trigger' }})</td>
+                                        <td class="text-right num">{{ $fmtNum($lnq) }} {{ $lot['item_uom'] ?? '' }}</td>
+                                        <td class="text-center num">{{ $lot['ratio_text'] ?? '' }}</td>
+                                        <td class="text-right num">{{ $fmtNum($lcq) }} {{ $r['uom'] }}</td>
+                                    </tr>
+                                @endforeach
+                            @endif
                         @endforeach
+                        <tr class="trace-total">
+                            <td colspan="5" class="text-right">TOTAL SEBARAN DI PABRIK</td>
+                            <td class="text-right num">{{ $fmtNum($total) }} {{ $r['uom'] }}</td>
+                        </tr>
                     </tbody>
                 </table>
             </div>

@@ -376,7 +376,7 @@
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'grouped' ? 'btn-primary' : ''"
                                     @click="chartView = 'grouped'; refreshChartData()">
-                                <span>Per Material</span>
+                                <span>Per Item</span>
                             </button>
                             <button type="button" class="btn btn-sm"
                                     :class="chartView === 'stacked' ? 'btn-primary' : ''"
@@ -752,12 +752,12 @@
                 </div>
             </section>
 
-            {{-- 6. TOTAL SEBARAN MATERIAL (HILIR BOM — KHUSUS RM & KOMPONEN) --}}
+            {{-- 6. TOTAL SEBARAN MATERIAL (KHUSUS RM & KOMPONEN) --}}
             <section class="panel"
                      x-data="dashboardMaterialDistributionChart({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from(route('exports.material_distribution')) }})">
                 <div class="panel-head" style="position: static;">
                     <div class="panel-title">
-                        <span>Total Sebaran Material (Hilir BOM)</span>
+                        <span>Total Sebaran Material</span>
                         <span class="count-chip"><span x-text="distItems.length"></span><span>MATERIAL</span></span>
                     </div>
 
@@ -812,7 +812,7 @@
 
                         <span class="btn-group">
                             <button type="button" class="btn btn-sm" @click="exportDist('xlsx')"
-                                    title="Export Total Sebaran Material dan Jejak Hilir BOM ke Excel (.xlsx)">
+                                    title="Export Total Sebaran Material dan Rantai BOM ke Excel (.xlsx)">
                                 <x-icon name="download" />
                                 <span>Excel</span>
                             </button>
@@ -828,13 +828,13 @@
                 <div class="panel-body space-y-3">
                     {{-- Legenda 4 Lapisan Sebaran Fisik --}}
                     <div class="flex flex-wrap items-center text-xs font-medium text-slate-600" style="gap: 8px 20px;">
-                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Gudang Utuh (Bebas)</span>
+                        <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg"></i>Gudang Asal</span>
                         <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-wip"></i>WIP di Mesin</span>
                         <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-komp"></i>Terpasang di Komponen</span>
                         <span class="inline-flex items-center gap-1.5"><i class="dsw dsw-fg-emb"></i>Terpasang di FG</span>
                     </div>
 
-                    {{-- Kartu Rincian Material Terpilih (2 Kolom: Komposisi Sebaran & Jejak Hilir BOM) --}}
+                    {{-- Kartu Rincian Material Terpilih (2 Kolom: Komposisi Sebaran & Rantai BOM) --}}
                     <template x-if="selectedItem">
                         <div class="rounded border border-slate-200 bg-slate-50 px-3.5 py-3 text-xs space-y-2.5">
                             <div class="flex flex-wrap items-center gap-2">
@@ -849,22 +849,21 @@
                                 <span class="bdg" :class="warehouseBdgClass(selectedItem)" x-text="warehouseBadgeText(selectedItem)"></span>
                             </div>
 
-                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200">
-                                {{-- Kolom Kiri: Komposisi Total Sebaran di Pabrik --}}
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2.5 border-t border-slate-200 items-start">
+                                {{-- Kolom Kiri: Komposisi Total Sebaran di Pabrik (Gudang Asal sejajar Target 2 Hr) --}}
                                 <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
                                     <div class="mb-2 flex items-center justify-between gap-2">
                                         <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Total Sebaran di Pabrik</span>
-                                        <span class="text-[10.5px] text-slate-500">Gudang Utuh vs Target 2 Hr</span>
                                     </div>
-                                    <table class="w-full text-xs num" style="border-collapse: collapse; table-layout: fixed; min-width: 420px;">
+                                    <table class="w-full text-xs num" style="border-collapse: collapse; table-layout: fixed; min-width: 450px;">
                                         <colgroup>
-                                            <col style="width: 12%;">
+                                            <col style="width: 11%;">
+                                            <col style="width: 15%;">
                                             <col style="width: 17%;">
                                             <col style="width: 14%;">
-                                            <col style="width: 15%;">
                                             <col style="width: 14%;">
-                                            <col style="width: 15%;">
                                             <col style="width: 13%;">
+                                            <col style="width: 16%;">
                                         </colgroup>
                                         <thead>
                                             <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
@@ -872,6 +871,7 @@
                                                 <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
                                                     <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-fg"></i>Gudang</span>
                                                 </th>
+                                                <th class="text-right pb-1.5 px-2 font-medium border-r border-slate-200 whitespace-nowrap">Target 2 Hr</th>
                                                 <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
                                                     <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-wip"></i>Mesin</span>
                                                 </th>
@@ -881,80 +881,125 @@
                                                 <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">
                                                     <span class="inline-flex items-center justify-end gap-1"><i class="dsw dsw-fg-emb"></i>FG</span>
                                                 </th>
-                                                <th class="text-right pb-1.5 px-2 font-semibold text-slate-800 border-l border-slate-200 whitespace-nowrap">Total</th>
-                                                <th class="text-right pb-1.5 pl-1.5 font-medium whitespace-nowrap">Tgt 2 Hr</th>
+                                                <th class="text-right pb-1.5 pl-2 font-semibold text-slate-800 border-l border-slate-200 whitespace-nowrap">Total</th>
                                             </tr>
                                         </thead>
                                         <tbody>
                                             <tr class="border-b border-slate-100">
                                                 <td class="py-1.5 pr-1 font-sans font-semibold text-slate-500" x-text="selectedItem.uom"></td>
                                                 <td class="py-1.5 px-1.5 text-right font-bold text-accent" x-text="dsVal(selectedItem, 'warehouse')"></td>
+                                                <td class="py-1.5 px-2 text-right font-semibold text-slate-700 border-r border-slate-200" x-text="selectedItem.std_day_2 > 0 ? selectedItem.std_day_2 : '-'"></td>
                                                 <td class="py-1.5 px-1.5 text-right font-bold text-amber-700" x-text="dsVal(selectedItem, 'machine')"></td>
                                                 <td class="py-1.5 px-1.5 text-right font-bold text-slate-700" x-text="dsVal(selectedItem, 'komponen')"></td>
                                                 <td class="py-1.5 px-1.5 text-right font-bold text-emerald-700" x-text="dsVal(selectedItem, 'fg')"></td>
-                                                <td class="py-1.5 px-2 text-right font-bold text-slate-900 border-l border-slate-200" x-text="dsVal(selectedItem, 'total')"></td>
-                                                <td class="py-1.5 pl-1.5 text-right font-semibold text-slate-700" x-text="selectedItem.std_day_2 > 0 ? selectedItem.std_day_2 : '-'"></td>
+                                                <td class="py-1.5 pl-2 text-right font-bold text-slate-900 border-l border-slate-200" x-text="dsVal(selectedItem, 'total')"></td>
                                             </tr>
                                             <tr>
                                                 <td class="pt-1.5 pr-1 font-sans font-semibold text-slate-500">Hari</td>
                                                 <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'warehouse'), selectedItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-2 text-right text-slate-600 border-r border-slate-200" x-text="selectedItem.std_day_2 > 0 ? '2 Hr' : '-'"></td>
                                                 <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'machine'), selectedItem.std_day_1)"></td>
                                                 <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'komponen'), selectedItem.std_day_1)"></td>
                                                 <td class="pt-1.5 px-1.5 text-right text-slate-600" x-text="fmtDays(dsVal(selectedItem, 'fg'), selectedItem.std_day_1)"></td>
-                                                <td class="pt-1.5 px-2 text-right font-semibold text-slate-800 border-l border-slate-200" x-text="fmtDays(dsVal(selectedItem, 'total'), selectedItem.std_day_1)"></td>
-                                                <td class="pt-1.5 pl-1.5 text-right text-slate-600" x-text="selectedItem.std_day_2 > 0 ? '2 Hr' : '-'"></td>
+                                                <td class="pt-1.5 pl-2 text-right font-semibold text-slate-800 border-l border-slate-200" x-text="fmtDays(dsVal(selectedItem, 'total'), selectedItem.std_day_1)"></td>
                                             </tr>
                                         </tbody>
                                     </table>
                                 </div>
 
-                                {{-- Kolom Kanan: Rincian Jejak Hilir BOM --}}
+                                {{-- Kolom Kanan: Rantai BOM (tampil penuh tanpa scrollbar, WIP dapat dibuka per No Lot) --}}
                                 <div class="rounded border border-slate-200 bg-white px-3 py-2.5 overflow-x-auto">
                                     <div class="mb-2 flex items-center justify-between gap-2">
-                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Jejak Hilir BOM</span>
-                                        <span class="text-[10.5px] text-slate-500" x-text="(selectedTrace.length) + ' lokasi'"></span>
+                                        <span class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500">Rantai BOM</span>
+                                        <span class="text-[10.5px] text-slate-500" x-text="selectedTrace.length + ' lokasi'"></span>
                                     </div>
-                                    <div class="max-h-[168px] overflow-y-auto">
-                                        <table class="w-full text-xs" style="border-collapse: collapse; table-layout: fixed; min-width: 410px;">
-                                            <colgroup>
-                                                <col style="width: 24%;">
-                                                <col style="width: 34%;">
-                                                <col style="width: 12%;">
-                                                <col style="width: 15%;">
-                                                <col style="width: 15%;">
-                                            </colgroup>
-                                            <thead>
-                                                <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
-                                                    <th class="text-left pb-1.5 pr-2 font-medium">Lokasi</th>
-                                                    <th class="text-left pb-1.5 px-1.5 font-medium">Part / Alur Proses</th>
-                                                    <th class="text-center pb-1.5 px-1 font-medium">Rasio</th>
-                                                    <th class="text-right pb-1.5 px-1.5 font-medium">Unit</th>
-                                                    <th class="text-right pb-1.5 pl-1.5 font-semibold text-slate-700">Setara</th>
+                                    <table class="w-full text-xs" style="border-collapse: collapse; table-layout: fixed; min-width: 470px;">
+                                        <colgroup>
+                                            <col style="width: 26%;">
+                                            <col style="width: 31%;">
+                                            <col style="width: 14%;">
+                                            <col style="width: 14%;">
+                                            <col style="width: 15%;">
+                                        </colgroup>
+                                        <thead>
+                                            <tr class="text-[11px] font-medium text-slate-500 border-b border-slate-100">
+                                                <th class="text-left pb-1.5 pr-2 font-medium">Lokasi</th>
+                                                <th class="text-left pb-1.5 px-1.5 font-medium">Part / Alur Proses</th>
+                                                <th class="text-right pb-1.5 px-1.5 font-medium whitespace-nowrap">Qty Part</th>
+                                                <th class="text-center pb-1.5 px-1 font-medium whitespace-nowrap">Rasio</th>
+                                                <th class="text-right pb-1.5 pl-1.5 font-semibold text-slate-700 whitespace-nowrap">Jumlah</th>
+                                            </tr>
+                                        </thead>
+                                        <template x-for="(tr, tIdx) in selectedTrace" :key="tr.key || ('tr-' + selectedItem.id + '-' + tIdx)">
+                                            <tbody class="border-b border-slate-100">
+                                                <tr :class="tr.is_wip_group ? 'cursor-pointer hover:bg-amber-50/40' : ''"
+                                                    @click="if (tr.is_wip_group) toggleWip(tr.key)">
+                                                    <td class="py-1.5 pr-2 align-middle">
+                                                        <div class="flex items-center gap-1.5 min-w-0">
+                                                            <i class="dsw" :class="stageSwatchClass(tr.stage)"></i>
+                                                            <span class="font-semibold text-slate-800 truncate" x-text="tr.stage_label"></span>
+                                                            <template x-if="tr.is_wip_group && tr.lot_count > 0">
+                                                                <button type="button"
+                                                                        class="act-btn flex-none ml-auto"
+                                                                        :title="isWipExpanded(tr.key) ? 'Tutup rincian lot WIP' : ('Buka rincian ' + tr.lot_count + ' lot WIP')"
+                                                                        :aria-label="isWipExpanded(tr.key) ? 'Tutup rincian lot WIP' : 'Buka rincian lot WIP'"
+                                                                        :aria-expanded="isWipExpanded(tr.key)"
+                                                                        @click.stop="toggleWip(tr.key)">
+                                                                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"
+                                                                         class="w-3.5 h-3.5 transition-transform duration-150"
+                                                                         :class="isWipExpanded(tr.key) ? 'rotate-180' : ''"
+                                                                         aria-hidden="true">
+                                                                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 7.5L10 12.5L15 7.5" />
+                                                                    </svg>
+                                                                </button>
+                                                            </template>
+                                                        </div>
+                                                    </td>
+                                                    <td class="py-1.5 px-1.5 align-middle">
+                                                        <div class="flex items-center gap-1.5 min-w-0">
+                                                            <span class="font-semibold text-slate-900 truncate" x-text="tr.part_name"></span>
+                                                            <span class="bdg bdg-warn bdg-sm flex-none"
+                                                                  x-show="tr.is_wip_group && tr.lot_count > 0"
+                                                                  x-text="tr.lot_count + ' LOT'"></span>
+                                                        </div>
+                                                        <div class="text-[10.5px] text-slate-500 truncate" x-text="tr.process_path"></div>
+                                                    </td>
+                                                    <td class="py-1.5 px-1.5 text-right num text-slate-600 whitespace-nowrap align-middle"
+                                                        x-text="traceNodeQtyText(tr)"></td>
+                                                    <td class="py-1.5 px-1 text-center num text-slate-600 whitespace-nowrap align-middle"
+                                                        x-text="tr.ratio_text"></td>
+                                                    <td class="py-1.5 pl-1.5 text-right num font-bold text-slate-900 whitespace-nowrap align-middle"
+                                                        x-text="traceContrib(tr) + ' ' + selectedItem.uom"></td>
                                                 </tr>
-                                            </thead>
-                                            <tbody class="divide-y divide-slate-100">
-                                                <template x-for="(tr, tIdx) in selectedTrace" :key="'tr-' + selectedItem.id + '-' + tIdx">
-                                                    <tr>
-                                                        <td class="py-1.5 pr-2 align-middle">
-                                                            <div class="flex items-center gap-1.5 min-w-0">
-                                                                <i class="dsw" :class="stageSwatchClass(tr.stage)"></i>
-                                                                <span class="font-semibold text-slate-800 truncate" x-text="tr.stage_label"></span>
-                                                            </div>
+
+                                                {{-- Sub-baris Rincian per No Lot (saat baris WIP dibuka) --}}
+                                                <template x-for="(lot, lIdx) in (tr.is_wip_group && isWipExpanded(tr.key) ? (tr.lots || []) : [])" :key="tr.key + '-lot-' + lIdx">
+                                                    <tr class="bg-amber-50/60 border-t border-amber-100">
+                                                        <td class="py-1.5 pr-2 pl-5 align-middle">
+                                                            <div class="num text-[11px] font-semibold text-accent truncate" x-text="'LOT ' + lot.lot_number"></div>
                                                         </td>
                                                         <td class="py-1.5 px-1.5 align-middle">
-                                                            <div class="font-semibold text-slate-900 truncate" x-text="tr.part_name"></div>
-                                                            <div class="text-[10.5px] text-slate-500 truncate" x-text="tr.process_path"></div>
+                                                            <div class="text-[11px] font-medium text-slate-800 truncate" x-text="lot.part_name"></div>
+                                                            <div class="text-[10px] text-slate-500 truncate" x-text="lot.process_name + ' (' + lot.role + ')'"></div>
                                                         </td>
-                                                        <td class="py-1.5 px-1 text-center num text-slate-600 align-middle" x-text="tr.ratio_text"></td>
-                                                        <td class="py-1.5 px-1.5 text-right num text-slate-600 whitespace-nowrap align-middle"
-                                                            x-text="traceNodeQty(tr) + ' ' + tr.item_uom"></td>
-                                                        <td class="py-1.5 pl-1.5 text-right num font-bold text-slate-900 whitespace-nowrap align-middle"
-                                                            x-text="traceContrib(tr) + ' ' + selectedItem.uom"></td>
+                                                        <td class="py-1.5 px-1.5 text-right num text-[11px] text-slate-700 whitespace-nowrap align-middle"
+                                                            x-text="lotNodeQty(lot) + ' ' + lot.item_uom"></td>
+                                                        <td class="py-1.5 px-1 text-center num text-[11px] text-slate-600 whitespace-nowrap align-middle"
+                                                            x-text="lot.ratio_text"></td>
+                                                        <td class="py-1.5 pl-1.5 text-right num text-[11px] font-semibold text-amber-800 whitespace-nowrap align-middle"
+                                                            x-text="lotContrib(lot) + ' ' + selectedItem.uom"></td>
                                                     </tr>
                                                 </template>
                                             </tbody>
-                                        </table>
-                                    </div>
+                                        </template>
+                                        <tfoot>
+                                            <tr class="bg-slate-50 border-t border-slate-200">
+                                                <td colspan="4" class="py-2 pr-2 text-right text-[11px] font-semibold uppercase tracking-wide text-slate-600">Total</td>
+                                                <td class="py-2 pl-1.5 text-right num font-bold text-slate-900 whitespace-nowrap"
+                                                    x-text="dsVal(selectedItem, 'total') + ' ' + selectedItem.uom"></td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
                                 </div>
                             </div>
                         </div>
@@ -998,7 +1043,7 @@
                                                      :title="'WIP di Mesin: ' + dsVal(it, 'machine') + ' ' + it.uom"></div>
                                                 <div class="w-full transition-all duration-200" x-show="dsVal(it, 'warehouse') > 0"
                                                      :style="'height:' + Math.max(3, distBarPx(dsVal(it, 'warehouse'))) + 'px; background: #0B5CAD; border-top: 1.5px solid #fff;'"
-                                                     :title="'Gudang Utuh: ' + dsVal(it, 'warehouse') + ' ' + it.uom"></div>
+                                                     :title="(it.downstream?.warehouse_label || 'Gudang Asal') + ': ' + dsVal(it, 'warehouse') + ' ' + it.uom"></div>
                                             </div>
                                             <div class="w-full" style="height: 2px; background: #CBD5E1;" x-show="dsVal(it, 'total') <= 0"></div>
                                         </div>
@@ -1693,6 +1738,7 @@
                 distItems: [],
                 selectedItem: null,
                 distYMax: 100,
+                expandedWipKeys: {},
 
                 get availableCompanies() {
                     return this.companies.filter(c => ['SUPPLIER', 'INTERNAL'].includes(c.type));
@@ -1713,6 +1759,16 @@
                 init() {
                     this.refreshDistData();
                 },
+                toggleWip(key) {
+                    if (!key) return;
+                    this.expandedWipKeys = {
+                        ...this.expandedWipKeys,
+                        [key]: !this.expandedWipKeys[key]
+                    };
+                },
+                isWipExpanded(key) {
+                    return Boolean(key && this.expandedWipKeys[key]);
+                },
                 exportDist(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');
@@ -1727,11 +1783,20 @@
                     const suffix = this.snapshotMode === '07' ? '_07' : '_live';
                     return Number(it.downstream[field + suffix] ?? 0);
                 },
-                traceNodeQty(tr) {
-                    return Number(this.snapshotMode === '07' ? (tr.node_qty_07 ?? 0) : (tr.node_qty_live ?? 0));
+                traceNodeQtyText(tr) {
+                    const raw = this.snapshotMode === '07' ? tr.node_qty_07 : tr.node_qty_live;
+                    if (raw === null || raw === undefined) return '-';
+                    const uom = tr.item_uom ? (' ' + tr.item_uom) : '';
+                    return Number(raw) + uom;
                 },
                 traceContrib(tr) {
                     return Number(this.snapshotMode === '07' ? (tr.contrib_07 ?? 0) : (tr.contrib_live ?? 0));
+                },
+                lotNodeQty(lot) {
+                    return Number(this.snapshotMode === '07' ? (lot.node_qty_07 ?? 0) : (lot.node_qty_live ?? 0));
+                },
+                lotContrib(lot) {
+                    return Number(this.snapshotMode === '07' ? (lot.contrib_07 ?? 0) : (lot.contrib_live ?? 0));
                 },
                 refreshDistData() {
                     const list = this.items
@@ -1793,6 +1858,7 @@
                     this.fCompany = '';
                     this.fItemId = '';
                     this.snapshotMode = 'now';
+                    this.expandedWipKeys = {};
                     this.refreshDistData();
                     this.$nextTick(() => {
                         if (this.$refs.distCompanySelect) this.$refs.distCompanySelect.value = '';
@@ -1822,8 +1888,8 @@
                 warehouseBadgeText(it) {
                     if (!it || Number(it.std_day_2 || 0) <= 0) return 'TANPA TARGET';
                     const gap = this.warehouseGap(it);
-                    if (gap < 0) return 'GDG KURANG ' + Math.abs(gap);
-                    return 'GDG CUKUP';
+                    if (gap < 0) return 'KURANG ' + Math.abs(gap);
+                    return 'CUKUP';
                 },
                 warehouseBdgClass(it) {
                     if (!it || Number(it.std_day_2 || 0) <= 0) return 'bdg-neu';

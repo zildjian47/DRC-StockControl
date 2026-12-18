@@ -51,7 +51,7 @@ class StockSnapshotService
 
     /**
      * Membangun snapshot seluruh item aktif (Stock Saat Ini, Stock 07:00, WIP, Potensi Max Live & 07:00,
-     * Rincian Material per Komponen, Sebaran Total Material Hilir BOM, Std Day 1/2/3, Ratio, Status,
+     * Rincian Material per Komponen, Total Sebaran Material & Rantai BOM, Std Day 1/2/3, Ratio, Status,
      * & Penanda Shared RM) sebagai sumber tunggal untuk DashboardController dan ExportController.
      *
      * @return array{
@@ -73,7 +73,7 @@ class StockSnapshotService
             'bomsAsOutput.inputItem.inventoryStock',
         ])->orderBy('part_name')->get();
 
-        // BOM aktif dengan Input & Output aktif (mencegah kebocoran item ter-SoftDelete pada SHARED, has_bom_inputs, & Hilir BOM)
+        // BOM aktif dengan Input & Output aktif (mencegah kebocoran item ter-SoftDelete pada SHARED, has_bom_inputs, & Rantai BOM)
         $activeBomsFlat = Bom::with(['process', 'inputItem.inventoryStock', 'outputItem'])
             ->get()
             ->filter(fn (Bom $b) => $b->inputItem && !$b->inputItem->trashed() && $b->outputItem && !$b->outputItem->trashed())
@@ -91,7 +91,7 @@ class StockSnapshotService
             ->map(fn ($rows) => $rows->pluck('output_item_id')->unique()->count())
             ->all();
 
-        $allRunningLots = LotTracer::with(['process', 'targetItem'])
+        $allRunningLots = LotTracer::with(['process', 'materialItem', 'targetItem'])
             ->where('status_lot', 'ON PROGRESS')
             ->orderBy('id', 'desc')
             ->get();
@@ -105,6 +105,7 @@ class StockSnapshotService
             $firstLot        = $lotRows->first();
             $maxUsedMaterial = 0.0;
             $targetNames     = [];
+            $firstTriggerBom = null;
 
             foreach ($lotRows as $lr) {
                 $tId    = (int) $lr->target_item_id;
@@ -124,8 +125,12 @@ class StockSnapshotService
                     ];
                 }
 
-                $ctx   = $this->resolveBomContext((int) $lr->material_item_id, $tId, $allBomsWithTrashed, $lr->bom_group, (int) $lr->process_id);
-                $tb    = $ctx['trigger'];
+                $ctx = $this->resolveBomContext((int) $lr->material_item_id, $tId, $allBomsWithTrashed, $lr->bom_group, (int) $lr->process_id);
+                $tb  = $ctx['trigger'];
+                if ($firstTriggerBom === null && $tb) {
+                    $firstTriggerBom = $tb;
+                }
+
                 $usage = ($tb && (float) $tb->qty_usage > 0) ? (float) $tb->qty_usage : 1.0;
                 $used  = (float) $lr->actual_qty_prod * $usage;
                 if ($used > $maxUsedMaterial) {
@@ -161,9 +166,15 @@ class StockSnapshotService
                             $matInMachineDetailsByItem[$cId][] = [
                                 'lot_number'   => (string) $lotNo,
                                 'process_name' => $lr->process->process_name ?? '-',
+                                'target_no'    => $lr->targetItem?->part_no ?: '-',
                                 'target_name'  => $tName,
+                                'target_uom'   => $lr->targetItem?->uom ?? 'PCS',
+                                'target_qty'   => round(max(0, $wipVal), 2),
+                                'usage'        => $usageComp > 0 ? $usageComp : 1.0,
+                                'usage_disp'   => $cb->formatted_qty_usage,
                                 'role'         => 'Pendamping',
                                 'qty'          => $currVal,
+                                'is_multi_out' => false,
                             ];
                         }
                     }
@@ -176,14 +187,34 @@ class StockSnapshotService
                     2
                 );
                 if ($remTrigger > 0) {
-                    $mId = (int) $firstLot->material_item_id;
+                    $mId        = (int) $firstLot->material_item_id;
+                    $isMultiOut = $lotRows->count() > 1;
+                    $tQty       = $isMultiOut
+                        ? $remTrigger
+                        : round(max(0, (float) $firstLot->qty_wip), 2);
+                    $tUom       = $isMultiOut
+                        ? ($firstLot->materialItem?->uom ?? 'PCS')
+                        : ($firstLot->targetItem?->uom ?? 'PCS');
+                    $tUsage     = (!$isMultiOut && $firstTriggerBom && (float) $firstTriggerBom->qty_usage > 0)
+                        ? (float) $firstTriggerBom->qty_usage
+                        : 1.0;
+                    $tDisp      = (!$isMultiOut && $firstTriggerBom)
+                        ? $firstTriggerBom->formatted_qty_usage
+                        : '1';
+
                     $matInMachineByItem[$mId] = round(($matInMachineByItem[$mId] ?? 0) + $remTrigger, 2);
                     $matInMachineDetailsByItem[$mId][] = [
                         'lot_number'   => (string) $lotNo,
                         'process_name' => $firstLot->process->process_name ?? '-',
+                        'target_no'    => !$isMultiOut ? ($firstLot->targetItem?->part_no ?: '-') : '-',
                         'target_name'  => !empty($targetNames) ? implode(' / ', $targetNames) : '-',
+                        'target_uom'   => $tUom,
+                        'target_qty'   => $tQty,
+                        'usage'        => $tUsage,
+                        'usage_disp'   => $tDisp,
                         'role'         => 'Trigger',
                         'qty'          => $remTrigger,
+                        'is_multi_out' => $isMultiOut,
                     ];
                 }
             }
@@ -346,7 +377,8 @@ class StockSnapshotService
             ];
         }
 
-        $bomsByInputId = $activeBomsFlat->groupBy('input_item_id');
+        $bomsByInputId  = $activeBomsFlat->groupBy('input_item_id');
+        $bomsByOutputId = $activeBomsFlat->groupBy('output_item_id');
 
         $items = $allActiveItems->map(function ($itm) use (
             $wipByTargetItem,
@@ -358,7 +390,8 @@ class StockSnapshotService
             $stdByItemId,
             $stockBaseMap,
             $itemsById,
-            $bomsByInputId
+            $bomsByInputId,
+            $bomsByOutputId
         ) {
             $currStock = (float) ($stockBaseMap[$itm->id]['live'] ?? 0.0);
             $stock07   = (float) ($stockBaseMap[$itm->id]['s07'] ?? 0.0);
@@ -508,14 +541,14 @@ class StockSnapshotService
 
             $inputIds = $outBoms->pluck('input_item_id')->unique()->values()->all();
 
-            // Sebaran Total Material ke Hilir BOM (khusus RM & KOMPONEN)
+            // Total Sebaran Material & Rantai BOM (khusus RM & KOMPONEN)
             $downstream = in_array($itm->type, ['RM', 'KOMPONEN'], true)
                 ? $this->buildDownstreamDistribution(
                     $itm,
                     $itemsById,
                     $bomsByInputId,
+                    $bomsByOutputId,
                     $stockBaseMap,
-                    $matInMachineByItem,
                     $matInMachineDetailsByItem
                 )
                 : null;
@@ -699,7 +732,7 @@ class StockSnapshotService
     }
 
     /**
-     * Terapkan filter aktif khusus panel Total Sebaran Material (Hilir BOM) untuk Dashboard & Export.
+     * Terapkan filter aktif khusus panel Total Sebaran Material untuk Dashboard & Export.
      *
      * @param  Collection<int, array<string, mixed>>  $items
      * @param  array<string, mixed>  $filters
@@ -749,19 +782,19 @@ class StockSnapshotService
     }
 
     /**
-     * Penelusuran Sebaran Total Material ke seluruh rantai Hilir BOM (multi-level, anti-double-count):
-     * 1. Gudang Utuh (saldo bebas material itu sendiri)
-     * 2. WIP di Mesin langsung (sisa material di Lot ON PROGRESS sebagai Trigger maupun Pendamping)
-     * 3. Terpasang di Komponen / WIP Hilir (saldo gudang + sisa di mesin tahap lanjut milik KOMPONEN & FG/KOMPONEN hilir)
-     * 4. Terpasang di FG (saldo gudang + sisa di mesin milik produk FG hilir sebelum Delivery)
+     * Penelusuran Total Sebaran Material ke seluruh Rantai BOM (multi-level, kronologis, anti-double-count):
+     * 1. Gudang Asal (Gudang RM / Gudang Komponen / Gudang [Proses Pembuat])
+     * 2. WIP di [Proses] (seluruh Lot ON PROGRESS di tahap awal maupun tahap hilir, dapat dibuka per No Lot)
+     * 3. Gudang [Proses] Komponen (saldo gudang komponen & FG/KOMPONEN hilir)
+     * 4. Gudang [Proses] FG (saldo gudang produk akhir FG sebelum Delivery)
      *
      * Untuk BOM Multi-Output (MO-/CB- dengan is_trigger = true), kontribusi diambil nilai maksimum antar
      * sibling output agar 1 lembar/coil yang menghasilkan 2 part sekaligus tidak terhitung ganda.
      *
      * @param  Collection<int, Item>  $itemsById
      * @param  Collection<int, Collection<int, Bom>>  $bomsByInputId
+     * @param  Collection<int, Collection<int, Bom>>  $bomsByOutputId
      * @param  array<int, array{live: float, s07: float}>  $stockBaseMap
-     * @param  array<int, float>  $matInMachineByItem
      * @param  array<int, array<int, array<string, mixed>>>  $matInMachineDetailsByItem
      * @return array<string, mixed>
      */
@@ -769,104 +802,211 @@ class StockSnapshotService
         Item $rootItem,
         Collection $itemsById,
         Collection $bomsByInputId,
+        Collection $bomsByOutputId,
         array $stockBaseMap,
-        array $matInMachineByItem,
         array $matInMachineDetailsByItem
     ): array {
         $roundBomQty = fn (float $raw): float => abs($raw - round($raw)) < 0.001
             ? round($raw)
             : round($raw, 2);
 
-        $warehouseLive = (float) ($stockBaseMap[$rootItem->id]['live'] ?? 0.0);
-        $warehouse07   = (float) ($stockBaseMap[$rootItem->id]['s07'] ?? 0.0);
-        $machineLive   = (float) ($matInMachineByItem[$rootItem->id] ?? 0.0);
-        $machine07     = $machineLive;
+        $rootUom       = (string) ($rootItem->uom ?: 'PCS');
+        $warehouseLive = $roundBomQty((float) ($stockBaseMap[$rootItem->id]['live'] ?? 0.0));
+        $warehouse07   = $roundBomQty((float) ($stockBaseMap[$rootItem->id]['s07'] ?? 0.0));
+
+        // Penamaan Gudang Asal otomatis berdasarkan tipe item & proses BOM pembuatnya
+        $rootWarehouseLabel = $this->resolveRootWarehouseLabel($rootItem, $bomsByOutputId);
 
         $trace = [];
-
         $trace[] = [
+            'key'           => 'wh-' . $rootItem->id,
+            'is_wip_group'  => false,
             'stage'         => 'warehouse',
-            'stage_label'   => 'Gudang Utuh',
+            'stage_label'   => $rootWarehouseLabel,
             'level'         => 0,
             'item_id'       => $rootItem->id,
             'part_no'       => $rootItem->part_no ?: '-',
             'part_name'     => $rootItem->part_name,
             'item_type'     => $rootItem->type,
-            'item_uom'      => $rootItem->uom,
-            'process_path'  => 'Gudang Bebas',
+            'item_uom'      => $rootUom,
+            'process_path'  => 'Gudang Asal',
             'ratio_mult'    => 1.0,
-            'ratio_text'    => '1x',
-            'node_qty_live' => round($warehouseLive, 2),
-            'node_qty_07'   => round($warehouse07, 2),
-            'contrib_live'  => round($warehouseLive, 2),
-            'contrib_07'    => round($warehouse07, 2),
+            'ratio_text'    => $this->formatCumulativeRatio(1.0, '1', $rootUom),
+            'node_qty_live' => $warehouseLive,
+            'node_qty_07'   => $warehouse07,
+            'contrib_live'  => $warehouseLive,
+            'contrib_07'    => $warehouse07,
+            'lot_count'     => 0,
+            'lots'          => [],
             'is_mo_shared'  => false,
         ];
 
-        foreach ($matInMachineDetailsByItem[$rootItem->id] ?? [] as $md) {
-            $qVal    = round((float) ($md['qty'] ?? 0), 2);
-            $procLbl = trim((string) ($md['process_name'] ?? '-'));
-            $lotLbl  = trim((string) ($md['lot_number'] ?? ''));
-            $tgtLbl  = trim((string) ($md['target_name'] ?? '-'));
-            $trace[] = [
-                'stage'         => 'machine',
-                'stage_label'   => 'WIP di Mesin',
-                'level'         => 0,
-                'item_id'       => $rootItem->id,
-                'part_no'       => $lotLbl !== '' ? ('LOT ' . $lotLbl) : '-',
-                'part_name'     => $tgtLbl,
-                'item_type'     => $rootItem->type,
-                'item_uom'      => $rootItem->uom,
-                'process_path'  => $procLbl . ' (' . ($md['role'] ?? 'Trigger') . ')',
-                'ratio_mult'    => 1.0,
-                'ratio_text'    => '1x',
-                'node_qty_live' => $qVal,
-                'node_qty_07'   => $qVal,
-                'contrib_live'  => $qVal,
-                'contrib_07'    => $qVal,
-                'is_mo_shared'  => false,
-            ];
-        }
+        $buildWipGroupRows = function (
+            int $nodeItemId,
+            float $cumMult,
+            ?string $cumDisplay,
+            int $level,
+            array $procPath,
+            bool $isMoShared
+        ) use (
+            $rootItem,
+            $rootUom,
+            $itemsById,
+            $matInMachineDetailsByItem,
+            $roundBomQty
+        ): array {
+            $details = $matInMachineDetailsByItem[$nodeItemId] ?? [];
+            if (empty($details)) {
+                return ['mach_live' => 0.0, 'mach_07' => 0.0, 'rows' => []];
+            }
 
-        $formatMult = function (float $mult): string {
-            if (abs($mult - 1.0) < 0.0001) {
-                return '1x';
+            $byProcess = [];
+            foreach ($details as $md) {
+                $pName = trim((string) ($md['process_name'] ?? '-'));
+                $byProcess[$pName][] = $md;
             }
-            if ($mult > 1.0) {
-                $clean = rtrim(rtrim(number_format($mult, 2, '.', ''), '0'), '.');
-                return $clean . 'x';
-            }
-            if ($mult > 0) {
-                $inv     = 1.0 / $mult;
-                $nearest = round($inv);
-                if (abs($inv - $nearest) < 0.01 && $nearest >= 2) {
-                    return '1/' . (int) $nearest;
+
+            $nodeItem  = $itemsById->get($nodeItemId);
+            $nodeUom   = $nodeItem ? (string) $nodeItem->uom : $rootUom;
+            $machTotal = 0.0;
+            $rows      = [];
+
+            foreach ($byProcess as $procName => $procLots) {
+                $lots         = [];
+                $sumContrib   = 0.0;
+                $sumTargetQty = 0.0;
+                $uoms         = [];
+                $ratios       = [];
+                $targetNames  = [];
+
+                foreach ($procLots as $md) {
+                    $lotMatQty  = (float) ($md['qty'] ?? 0);
+                    $lotContrib = $roundBomQty($lotMatQty * $cumMult);
+                    if ($lotContrib <= 0) {
+                        continue;
+                    }
+
+                    $lotUsage     = (float) ($md['usage'] ?? 1.0);
+                    $lotUsageDisp = isset($md['usage_disp']) ? (string) $md['usage_disp'] : null;
+                    $lotTargetQty = (float) ($md['target_qty'] ?? 0);
+                    $lotTargetUom = (string) ($md['target_uom'] ?? $nodeUom);
+
+                    if ($lotTargetQty > 0 && empty($md['is_multi_out'])) {
+                        $lotCumMult   = $cumMult * ($lotUsage > 0 ? $lotUsage : 1.0);
+                        $lotCumDisp   = $this->combineRatioDisplay($cumDisplay, $lotUsage > 0 ? $lotUsage : 1.0, $lotUsageDisp);
+                        $lotRatioText = $this->formatCumulativeRatio($lotCumMult, $lotCumDisp, $rootUom);
+                    } else {
+                        $lotTargetQty = $roundBomQty($lotMatQty);
+                        $lotTargetUom = $nodeUom;
+                        $lotRatioText = $this->formatCumulativeRatio($cumMult, $cumDisplay, $rootUom);
+                    }
+
+                    $tName = trim((string) ($md['target_name'] ?? '-'));
+                    if ($tName !== '' && !in_array($tName, $targetNames, true)) {
+                        $targetNames[] = $tName;
+                    }
+                    if (!in_array($lotTargetUom, $uoms, true)) {
+                        $uoms[] = $lotTargetUom;
+                    }
+                    if (!in_array($lotRatioText, $ratios, true)) {
+                        $ratios[] = $lotRatioText;
+                    }
+
+                    $sumContrib   = round($sumContrib + $lotContrib, 2);
+                    $sumTargetQty = round($sumTargetQty + $lotTargetQty, 2);
+
+                    $lots[] = [
+                        'lot_number'    => (string) ($md['lot_number'] ?? '-'),
+                        'part_no'       => (string) ($md['target_no'] ?? '-'),
+                        'part_name'     => $tName,
+                        'process_name'  => $procName,
+                        'role'          => (string) ($md['role'] ?? 'Trigger'),
+                        'ratio_text'    => $lotRatioText,
+                        'node_qty_live' => $roundBomQty($lotTargetQty),
+                        'node_qty_07'   => $roundBomQty($lotTargetQty),
+                        'item_uom'      => $lotTargetUom,
+                        'contrib_live'  => $lotContrib,
+                        'contrib_07'    => $lotContrib,
+                    ];
                 }
-                return rtrim(rtrim(number_format($mult, 3, '.', ''), '0'), '.');
+
+                if (empty($lots)) {
+                    continue;
+                }
+
+                $sumContrib   = $roundBomQty($sumContrib);
+                $sumTargetQty = $roundBomQty($sumTargetQty);
+                $machTotal    = round($machTotal + $sumContrib, 2);
+                $fullPath     = array_merge($procPath, [$procName]);
+                $procNice     = $this->formatProcessLabel($procName);
+
+                $rows[] = [
+                    'key'           => 'wip-' . $rootItem->id . '-' . $level . '-' . $nodeItemId . '-' . md5($procName),
+                    'is_wip_group'  => true,
+                    'stage'         => 'machine',
+                    'stage_label'   => $procNice !== '-' ? ('WIP di ' . $procNice) : 'WIP di Mesin',
+                    'level'         => $level,
+                    'item_id'       => $nodeItemId,
+                    'part_no'       => count($lots) . ' LOT',
+                    'part_name'     => !empty($targetNames) ? implode(', ', $targetNames) : ($nodeItem?->part_name ?? '-'),
+                    'item_type'     => 'WIP',
+                    'item_uom'      => count($uoms) === 1 ? $uoms[0] : '',
+                    'process_path'  => implode(' / ', $fullPath),
+                    'ratio_mult'    => $cumMult,
+                    'ratio_text'    => count($ratios) === 1 ? $ratios[0] : 'Beragam',
+                    'node_qty_live' => count($uoms) === 1 ? $sumTargetQty : null,
+                    'node_qty_07'   => count($uoms) === 1 ? $sumTargetQty : null,
+                    'contrib_live'  => $sumContrib,
+                    'contrib_07'    => $sumContrib,
+                    'lot_count'     => count($lots),
+                    'lots'          => $lots,
+                    'is_mo_shared'  => $isMoShared,
+                ];
             }
-            return '0';
+
+            return [
+                'mach_live' => $roundBomQty($machTotal),
+                'mach_07'   => $roundBomQty($machTotal),
+                'rows'      => $rows,
+            ];
         };
+
+        // WIP langsung dari item asal (Level 0)
+        $rootWip = $buildWipGroupRows((int) $rootItem->id, 1.0, null, 0, [], false);
+        $trace   = array_merge($trace, $rootWip['rows']);
 
         $walk = function (
             int $currId,
             float $cumMult,
+            ?string $cumDisplay,
             int $level,
             array $visited,
             array $procPath
         ) use (
             &$walk,
+            $rootItem,
+            $rootUom,
             $itemsById,
             $bomsByInputId,
             $stockBaseMap,
-            $matInMachineByItem,
-            $formatMult,
+            $buildWipGroupRows,
             $roundBomQty
         ): array {
             $boms = $bomsByInputId->get($currId);
             if (!$boms || $boms->isEmpty()) {
-                return ['komp_live' => 0.0, 'komp_07' => 0.0, 'fg_live' => 0.0, 'fg_07' => 0.0, 'rows' => []];
+                return [
+                    'mach_live' => 0.0,
+                    'mach_07'   => 0.0,
+                    'komp_live' => 0.0,
+                    'komp_07'   => 0.0,
+                    'fg_live'   => 0.0,
+                    'fg_07'     => 0.0,
+                    'rows'      => [],
+                ];
             }
 
+            $machLive = 0.0;
+            $mach07   = 0.0;
             $kompLive = 0.0;
             $komp07   = 0.0;
             $fgLive   = 0.0;
@@ -887,48 +1027,71 @@ class StockSnapshotService
 
             $evalBranch = function (Bom $bom, bool $isMoShared) use (
                 &$walk,
+                $rootItem,
+                $rootUom,
                 $itemsById,
                 $stockBaseMap,
-                $matInMachineByItem,
+                $buildWipGroupRows,
                 $cumMult,
+                $cumDisplay,
                 $level,
                 $visited,
                 $procPath,
-                $formatMult,
                 $roundBomQty
             ): array {
                 $outId = (int) $bom->output_item_id;
                 $usage = (float) $bom->qty_usage;
                 if ($usage <= 0 || in_array($outId, $visited, true)) {
-                    return ['komp_live' => 0.0, 'komp_07' => 0.0, 'fg_live' => 0.0, 'fg_07' => 0.0, 'rows' => []];
+                    return [
+                        'mach_live' => 0.0,
+                        'mach_07'   => 0.0,
+                        'komp_live' => 0.0,
+                        'komp_07'   => 0.0,
+                        'fg_live'   => 0.0,
+                        'fg_07'     => 0.0,
+                        'rows'      => [],
+                    ];
                 }
 
                 $outItem = $itemsById->get($outId);
                 if (!$outItem) {
-                    return ['komp_live' => 0.0, 'komp_07' => 0.0, 'fg_live' => 0.0, 'fg_07' => 0.0, 'rows' => []];
+                    return [
+                        'mach_live' => 0.0,
+                        'mach_07'   => 0.0,
+                        'komp_live' => 0.0,
+                        'komp_07'   => 0.0,
+                        'fg_live'   => 0.0,
+                        'fg_07'     => 0.0,
+                        'rows'      => [],
+                    ];
                 }
 
                 $nextMult  = $cumMult * $usage;
-                $procName  = $bom->process?->process_name ?? '-';
+                $nextDisp  = $this->combineRatioDisplay($cumDisplay, $usage, $bom->formatted_qty_usage);
+                $procName  = trim((string) ($bom->process?->process_name ?? '-'));
+                $procNice  = $this->formatProcessLabel($procName);
                 $nextPath  = array_merge($procPath, [$procName]);
                 $pathLabel = implode(' / ', $nextPath);
-                $ratioText = $formatMult($nextMult);
+                $ratioText = $this->formatCumulativeRatio($nextMult, $nextDisp, $rootUom);
 
-                $nodeLive = (float) ($stockBaseMap[$outId]['live'] ?? 0.0);
-                $node07   = (float) ($stockBaseMap[$outId]['s07'] ?? 0.0);
-                $nodeMach = (float) ($matInMachineByItem[$outId] ?? 0.0);
+                $nodeLive = $roundBomQty((float) ($stockBaseMap[$outId]['live'] ?? 0.0));
+                $node07   = $roundBomQty((float) ($stockBaseMap[$outId]['s07'] ?? 0.0));
 
                 $isFgStage = $outItem->type === 'FG';
                 $stageKey  = $isFgStage ? 'fg' : 'komponen';
+                $whLabel   = $procNice !== '-'
+                    ? ('Gudang ' . $procNice)
+                    : ($isFgStage ? 'Gudang FG' : 'Gudang Komponen');
 
-                $contribStockLive = $nodeLive * $nextMult;
-                $contribStock07   = $node07 * $nextMult;
-                $contribMach      = $nodeMach * $nextMult;
+                $contribStockLive = $roundBomQty($nodeLive * $nextMult);
+                $contribStock07   = $roundBomQty($node07 * $nextMult);
 
                 $branchRows = [];
                 $branchRows[] = [
+                    'key'           => 'node-' . $rootItem->id . '-' . $level . '-' . $outId . '-' . $bom->id,
+                    'is_wip_group'  => false,
                     'stage'         => $stageKey,
-                    'stage_label'   => $isFgStage ? 'Gudang FG' : 'Gudang Komponen',
+                    'stage_label'   => $whLabel,
                     'level'         => $level,
                     'item_id'       => $outItem->id,
                     'part_no'       => $outItem->part_no ?: '-',
@@ -938,42 +1101,31 @@ class StockSnapshotService
                     'process_path'  => $pathLabel,
                     'ratio_mult'    => $nextMult,
                     'ratio_text'    => $ratioText,
-                    'node_qty_live' => round($nodeLive, 2),
-                    'node_qty_07'   => round($node07, 2),
-                    'contrib_live'  => $roundBomQty($contribStockLive),
-                    'contrib_07'    => $roundBomQty($contribStock07),
+                    'node_qty_live' => $nodeLive,
+                    'node_qty_07'   => $node07,
+                    'contrib_live'  => $contribStockLive,
+                    'contrib_07'    => $contribStock07,
+                    'lot_count'     => 0,
+                    'lots'          => [],
                     'is_mo_shared'  => $isMoShared,
                 ];
 
-                if ($nodeMach > 0) {
-                    $branchRows[] = [
-                        'stage'         => $stageKey,
-                        'stage_label'   => $isFgStage ? 'WIP Hilir (FG)' : 'WIP Proses Hilir',
-                        'level'         => $level,
-                        'item_id'       => $outItem->id,
-                        'part_no'       => $outItem->part_no ?: '-',
-                        'part_name'     => $outItem->part_name,
-                        'item_type'     => $outItem->type,
-                        'item_uom'      => $outItem->uom,
-                        'process_path'  => $pathLabel . ' (Di Mesin)',
-                        'ratio_mult'    => $nextMult,
-                        'ratio_text'    => $ratioText,
-                        'node_qty_live' => round($nodeMach, 2),
-                        'node_qty_07'   => round($nodeMach, 2),
-                        'contrib_live'  => $roundBomQty($contribMach),
-                        'contrib_07'    => $roundBomQty($contribMach),
-                        'is_mo_shared'  => $isMoShared,
-                    ];
-                }
+                // WIP berjalan tahap lanjut dari node ini (kronologis sebelum gudang tahap berikutnya)
+                $nodeWip    = $buildWipGroupRows($outId, $nextMult, $nextDisp, $level, $nextPath, $isMoShared);
+                $branchRows = array_merge($branchRows, $nodeWip['rows']);
 
-                $sub = $walk($outId, $nextMult, $level + 1, array_merge($visited, [$outId]), $nextPath);
+                $sub = $walk($outId, $nextMult, $nextDisp, $level + 1, array_merge($visited, [$outId]), $nextPath);
 
-                $kLive = ($isFgStage ? 0.0 : ($contribStockLive + $contribMach)) + $sub['komp_live'];
-                $k07   = ($isFgStage ? 0.0 : ($contribStock07 + $contribMach)) + $sub['komp_07'];
-                $fLive = ($isFgStage ? ($contribStockLive + $contribMach) : 0.0) + $sub['fg_live'];
-                $f07   = ($isFgStage ? ($contribStock07 + $contribMach) : 0.0) + $sub['fg_07'];
+                $mLive = round($nodeWip['mach_live'] + $sub['mach_live'], 2);
+                $m07   = round($nodeWip['mach_07'] + $sub['mach_07'], 2);
+                $kLive = round(($isFgStage ? 0.0 : $contribStockLive) + $sub['komp_live'], 2);
+                $k07   = round(($isFgStage ? 0.0 : $contribStock07) + $sub['komp_07'], 2);
+                $fLive = round(($isFgStage ? $contribStockLive : 0.0) + $sub['fg_live'], 2);
+                $f07   = round(($isFgStage ? $contribStock07 : 0.0) + $sub['fg_07'], 2);
 
                 return [
+                    'mach_live' => $mLive,
+                    'mach_07'   => $m07,
                     'komp_live' => $kLive,
                     'komp_07'   => $k07,
                     'fg_live'   => $fLive,
@@ -984,6 +1136,8 @@ class StockSnapshotService
 
             foreach ($regular as $bom) {
                 $res = $evalBranch($bom, false);
+                $machLive += $res['mach_live'];
+                $mach07   += $res['mach_07'];
                 $kompLive += $res['komp_live'];
                 $komp07   += $res['komp_07'];
                 $fgLive   += $res['fg_live'];
@@ -997,7 +1151,7 @@ class StockSnapshotService
 
                 foreach ($groupBoms as $bom) {
                     $res = $evalBranch($bom, true);
-                    $sum = $res['komp_live'] + $res['fg_live'];
+                    $sum = $res['mach_live'] + $res['komp_live'] + $res['fg_live'];
                     if ($best === null || $sum > $bestSum) {
                         $best    = $res;
                         $bestSum = $sum;
@@ -1005,6 +1159,8 @@ class StockSnapshotService
                 }
 
                 if ($best !== null) {
+                    $machLive += $best['mach_live'];
+                    $mach07   += $best['mach_07'];
                     $kompLive += $best['komp_live'];
                     $komp07   += $best['komp_07'];
                     $fgLive   += $best['fg_live'];
@@ -1014,20 +1170,22 @@ class StockSnapshotService
             }
 
             return [
-                'komp_live' => $kompLive,
-                'komp_07'   => $komp07,
-                'fg_live'   => $fgLive,
-                'fg_07'     => $fg07,
+                'mach_live' => $roundBomQty($machLive),
+                'mach_07'   => $roundBomQty($mach07),
+                'komp_live' => $roundBomQty($kompLive),
+                'komp_07'   => $roundBomQty($komp07),
+                'fg_live'   => $roundBomQty($fgLive),
+                'fg_07'     => $roundBomQty($fg07),
                 'rows'      => $rows,
             ];
         };
 
-        $down = $walk((int) $rootItem->id, 1.0, 1, [(int) $rootItem->id], []);
+        $down = $walk((int) $rootItem->id, 1.0, null, 1, [(int) $rootItem->id], []);
 
-        $wLive = $roundBomQty($warehouseLive);
-        $w07   = $roundBomQty($warehouse07);
-        $mLive = $roundBomQty($machineLive);
-        $m07   = $roundBomQty($machine07);
+        $wLive = $warehouseLive;
+        $w07   = $warehouse07;
+        $mLive = $roundBomQty($rootWip['mach_live'] + $down['mach_live']);
+        $m07   = $roundBomQty($rootWip['mach_07'] + $down['mach_07']);
         $kLive = $roundBomQty($down['komp_live']);
         $k07   = $roundBomQty($down['komp_07']);
         $fLive = $roundBomQty($down['fg_live']);
@@ -1036,19 +1194,134 @@ class StockSnapshotService
         $allTrace = array_merge($trace, $down['rows']);
 
         return [
-            'warehouse_live' => $wLive,
-            'warehouse_07'   => $w07,
-            'machine_live'   => $mLive,
-            'machine_07'     => $m07,
-            'komponen_live'  => $kLive,
-            'komponen_07'    => $k07,
-            'fg_live'        => $fLive,
-            'fg_07'          => $f07,
-            'total_live'     => $roundBomQty($wLive + $mLive + $kLive + $fLive),
-            'total_07'       => $roundBomQty($w07 + $m07 + $k07 + $f07),
-            'has_downstream' => !empty($down['rows']),
-            'trace'          => $allTrace,
+            'warehouse_label' => $rootWarehouseLabel,
+            'warehouse_live'  => $wLive,
+            'warehouse_07'    => $w07,
+            'machine_live'    => $mLive,
+            'machine_07'      => $m07,
+            'komponen_live'   => $kLive,
+            'komponen_07'     => $k07,
+            'fg_live'         => $fLive,
+            'fg_07'           => $f07,
+            'total_live'      => $roundBomQty($wLive + $mLive + $kLive + $fLive),
+            'total_07'        => $roundBomQty($w07 + $m07 + $k07 + $f07),
+            'has_downstream'  => !empty($down['rows']),
+            'trace'           => $allTrace,
         ];
+    }
+
+    /**
+     * Tentukan nama Gudang Asal baris 1 secara otomatis:
+     * - RM -> Gudang RM
+     * - KOMPONEN Internal ber-BOM pembuat -> Gudang [Nama Proses Pembuat] (mis. Gudang Stamping)
+     * - KOMPONEN Supplier / tanpa BOM pembuat -> Gudang Komponen
+     *
+     * @param  Collection<int, Collection<int, Bom>>  $bomsByOutputId
+     */
+    private function resolveRootWarehouseLabel(Item $item, Collection $bomsByOutputId): string
+    {
+        if ($item->type === 'RM') {
+            return 'Gudang RM';
+        }
+
+        $producingBoms = $bomsByOutputId->get($item->id);
+        if ($producingBoms && $producingBoms->isNotEmpty()) {
+            $firstProc = trim((string) ($producingBoms->first()?->process?->process_name ?? ''));
+            $nice      = $this->formatProcessLabel($firstProc);
+            if ($nice !== '' && $nice !== '-') {
+                return 'Gudang ' . $nice;
+            }
+        }
+
+        return 'Gudang Komponen';
+    }
+
+    private function formatProcessLabel(string $raw): string
+    {
+        $trimmed = trim((string) preg_replace('/\s+/', ' ', $raw));
+        if ($trimmed === '' || $trimmed === '-') {
+            return '-';
+        }
+
+        $keepUpper = ['CNC', 'QC', 'EDM', 'HT', 'ED', 'NC', 'WIP', 'FG', 'RM', 'MIG', 'TIG', 'CO2'];
+        $words     = explode(' ', $trimmed);
+        $formatted = array_map(function (string $w) use ($keepUpper): string {
+            $up = mb_strtoupper($w, 'UTF-8');
+            if (in_array($up, $keepUpper, true)) {
+                return $up;
+            }
+            return mb_convert_case($w, MB_CASE_TITLE, 'UTF-8');
+        }, $words);
+
+        return implode(' ', $formatted);
+    }
+
+    private function combineRatioDisplay(?string $prevDisplay, float $stepUsage, ?string $stepDisplay): ?string
+    {
+        if ($prevDisplay === null) {
+            return ($stepDisplay !== null && trim($stepDisplay) !== '') ? trim($stepDisplay) : null;
+        }
+
+        // Langkah lanjutan 1:1 mewarisi persis tampilan rasio awal dari input BOM (mis. 1/13 atau 2.5)
+        if (abs($stepUsage - 1.0) < 0.0001) {
+            return trim($prevDisplay);
+        }
+
+        // Pecahan A/B dikalikan bilangan bulat >= 2 direduksi dengan FPB
+        if (preg_match('/^\s*(\d+)\s*\/\s*(\d+)\s*$/', $prevDisplay, $m)) {
+            $num = (int) $m[1];
+            $den = (int) $m[2];
+            if ($den > 0 && abs($stepUsage - round($stepUsage)) < 0.0001 && round($stepUsage) >= 1) {
+                $newNum = $num * (int) round($stepUsage);
+                $g      = $this->gcdInt($newNum, $den);
+                $newNum = intdiv($newNum, $g);
+                $newDen = intdiv($den, $g);
+                return $newDen === 1 ? (string) $newNum : ($newNum . '/' . $newDen);
+            }
+        }
+
+        return null;
+    }
+
+    private function formatCumulativeRatio(float $mult, ?string $inheritedDisplay, string $rootUom): string
+    {
+        $uomClean = trim($rootUom);
+        $suffix   = $uomClean !== '' ? (' ' . $uomClean) : '';
+
+        if ($inheritedDisplay !== null && trim($inheritedDisplay) !== '') {
+            return trim($inheritedDisplay) . $suffix;
+        }
+
+        if ($mult <= 0) {
+            return '0' . $suffix;
+        }
+
+        $weightVolUoms = ['KG', 'LTR', 'L', 'G', 'GR', 'GRAM', 'ML'];
+        $isWeightVol   = in_array(mb_strtoupper($uomClean, 'UTF-8'), $weightVolUoms, true);
+
+        if (!$isWeightVol && $mult < 1.0) {
+            $inv     = 1.0 / $mult;
+            $nearest = round($inv);
+            if (abs($inv - $nearest) < 0.005 && $nearest >= 2) {
+                return '1/' . (int) $nearest . $suffix;
+            }
+        }
+
+        $decimals = $isWeightVol ? 4 : 3;
+        $clean    = rtrim(rtrim(number_format($mult, $decimals, '.', ''), '0'), '.');
+        return $clean . $suffix;
+    }
+
+    private function gcdInt(int $a, int $b): int
+    {
+        $a = abs($a);
+        $b = abs($b);
+        while ($b !== 0) {
+            $t = $b;
+            $b = $a % $b;
+            $a = $t;
+        }
+        return $a > 0 ? $a : 1;
     }
 
     private function resolveBomContext(
