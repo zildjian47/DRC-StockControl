@@ -3,9 +3,17 @@
 
     @php
         $isPpic = auth()->user()?->isPpic() ?? false;
+        $initialLotMeta = $lotPeriodMeta ?? [
+            'year'       => now()->format('y'),
+            'year_full'  => now()->format('Y'),
+            'month_num'  => (int) now()->month,
+            'month_code' => chr(64 + now()->month),
+            'month_name' => now()->translatedFormat('F'),
+            'period'     => now()->format('y') . chr(64 + now()->month),
+        ];
     @endphp
 
-    <div x-data="matOutScanner({{ Js::from(route('material_outs.lookup')) }}, {{ Js::from($allScansData ?? []) }}, '{{ now()->format('Y-m-d') }}')"
+    <div x-data="matOutScanner({{ Js::from(route('material_outs.lookup')) }}, {{ Js::from($allScansData ?? []) }}, '{{ now()->format('Y-m-d') }}', {{ Js::from($initialLotMeta) }})"
          x-init="initScanner()"
          @pageshow.window="isSubmitting = false"
          class="space-y-3.5">
@@ -236,15 +244,31 @@
                         <input type="hidden" name="material_item_id" :value="materialItem?.id">
                         <input type="hidden" name="target_item_id" :value="targetItem?.id">
                         <input type="hidden" name="bom_group" :value="activeGroupObj?.bom_group_raw ?? ''">
+                        <input type="hidden" name="lot_number" x-ref="lotNumberInput" :value="fullLotNumber">
 
                         <div>
-                            <label class="lbl">Nomor Lot</label>
-                            <input type="text" name="lot_number" x-model="lotNumber"
-                                   @input="lotNumber = lotNumber.toUpperCase()"
-                                   maxlength="8" required :placeholder="'Contoh: ' + sampleLotCode"
-                                   class="num uppercase w-full h-11 text-base font-bold tracking-wider">
-                            <p class="hint">
-                                8 karakter: tahun (2) + bulan A–L (1) + kode <b class="text-accent" x-text="activeProcessCode || '?'"></b> (<span x-text="activeProcessName"></span>) + urut (4).
+                            <label class="lbl" for="mo_lot_seq">Nomor Lot</label>
+                            <div class="flex items-stretch w-full">
+                                <span class="num inline-flex items-center justify-center px-3.5 h-11 bg-slate-100 border border-r-0 border-slate-300 rounded-l text-base font-bold tracking-wider text-accent select-none flex-none"
+                                      title="Prefix tahun, bulan, dan kode proses dikunci otomatis"
+                                      x-text="lotPrefix || (lotPeriod + '?')"></span>
+                                <input id="mo_lot_seq" type="text" x-model="lotSeq"
+                                       inputmode="numeric" autocomplete="off"
+                                       @input="lotSeq = lotSeq.replace(/[^0-9]/g, '').slice(0, 4)"
+                                       maxlength="4" required placeholder="0001"
+                                       :disabled="!activeProcessCode"
+                                       class="num flex-1 min-w-0 h-11 text-base font-bold tracking-widest rounded-l-none">
+                            </div>
+                            <div class="calc-err" x-show="!activeProcessCode" x-cloak>
+                                <x-icon name="alert" />
+                                <span x-text="'Proses ' + activeProcessName + ' belum memiliki Kode Proses (1 huruf).'"></span>
+                            </div>
+                            <div class="calc-err" x-show="activeProcessCode && lotSeq.length === 4 && isLotDuplicate" x-cloak>
+                                <x-icon name="alert" />
+                                <span x-text="'Nomor Lot ' + fullLotNumber + ' sudah terdaftar.'"></span>
+                            </div>
+                            <p class="hint" x-show="activeProcessCode">
+                                Prefix <b class="num text-accent" x-text="lotPrefix"></b> (<span x-text="lotMonthName + ' ' + lotYearFull"></span>, <span x-text="activeProcessName"></span>) terkunci otomatis. Isi 4 angka urut.
                             </p>
                         </div>
 
@@ -279,7 +303,7 @@
                             </div>
                         </div>
 
-                        <button type="submit" :disabled="isSubmitting" class="btn btn-primary btn-lg w-full">
+                        <button type="submit" :disabled="isSubmitting || !activeProcessCode" class="btn btn-primary btn-lg w-full">
                             <span x-text="isSubmitting ? 'Menyimpan...' : 'Simpan Material Out'"></span>
                         </button>
                     </form>
@@ -333,8 +357,9 @@
     </div>
 
     <script>
-        function matOutScanner(lookupUrl, allScans, todayStr) {
+        function matOutScanner(lookupUrl, allScans, todayStr, initialLotMeta) {
             const MAX_QTY = 99999999.99;
+            const meta = initialLotMeta || {};
             return {
                 lookupUrl: lookupUrl,
                 step: 1,
@@ -352,11 +377,20 @@
                 histDate: todayStr,
                 histSearch: '',
 
+                defaultLotMeta: {
+                    period: String(meta.period || ''),
+                    year_full: String(meta.year_full || ''),
+                    month_name: String(meta.month_name || '')
+                },
+                lotPeriod: String(meta.period || ''),
+                lotYearFull: String(meta.year_full || ''),
+                lotMonthName: String(meta.month_name || ''),
+
                 materialItem: null,
                 targetItem: null,
                 candidateGroups: [],
                 selectedBomGroup: '',
-                lotNumber: '',
+                lotSeq: '',
                 rawQty: '',
 
                 tyClass(t) {
@@ -468,10 +502,16 @@
                             if (data.material_item) {
                                 this.materialItem = data.material_item;
                             }
+                            if (data.lot_period_meta) {
+                                this.lotPeriod = String(data.lot_period_meta.period || this.lotPeriod);
+                                this.lotYearFull = String(data.lot_period_meta.year_full || this.lotYearFull);
+                                this.lotMonthName = String(data.lot_period_meta.month_name || this.lotMonthName);
+                            }
                             this.targetItem = data.item;
                             this.candidateGroups = Array.isArray(data.candidate_groups) ? data.candidate_groups : [];
                             this.existingLots = Array.isArray(data.existing_lots) ? data.existing_lots : [];
                             this.selectedBomGroup = this.candidateGroups.length > 0 ? String(this.candidateGroups[0].bom_group) : '';
+                            this.lotSeq = '';
                             this.lastCamCode = '';
                             this.lastCamAt = 0;
                             this.step = 3;
@@ -507,14 +547,19 @@
                     return this.activeGroupObj ? this.activeGroupObj.process_name : '-';
                 },
                 get activeProcessCode() {
-                    return this.activeGroupObj ? String(this.activeGroupObj.process_code || '').toUpperCase() : '';
+                    const c = this.activeGroupObj ? String(this.activeGroupObj.process_code || '').trim().toUpperCase() : '';
+                    return /^[A-Z]$/.test(c) ? c : '';
+                },
+                get lotPrefix() {
+                    if (!this.lotPeriod || !this.activeProcessCode) return '';
+                    return this.lotPeriod + this.activeProcessCode;
+                },
+                get fullLotNumber() {
+                    const seq = String(this.lotSeq || '').replace(/[^0-9]/g, '').slice(0, 4);
+                    return this.lotPrefix ? (this.lotPrefix + seq) : '';
                 },
                 get sampleLotCode() {
-                    const now = new Date();
-                    const yy = String(now.getFullYear()).slice(-2);
-                    const monthLetter = String.fromCharCode(65 + now.getMonth());
-                    const procCode = this.activeProcessCode || 'S';
-                    return `${yy}${monthLetter}${procCode}0001`;
+                    return (this.lotPrefix || ((this.lotPeriod || '26L') + 'S')) + '0001';
                 },
                 get groupTargetOutputs() {
                     const grp = this.activeGroupObj;
@@ -563,11 +608,11 @@
                     return Object.values(map);
                 },
                 get isValidLotFormat() {
-                    return /^[0-9]{2}[A-L][A-Z][0-9]{4}$/.test(this.lotNumber);
+                    return /^[0-9]{2}[A-L][A-Z][0-9]{4}$/.test(this.fullLotNumber);
                 },
                 get isLotDuplicate() {
-                    if (!this.lotNumber) return false;
-                    return this.existingLots.includes(this.lotNumber.toUpperCase());
+                    if (!this.fullLotNumber || this.lotSeq.length !== 4) return false;
+                    return this.existingLots.includes(this.fullLotNumber.toUpperCase());
                 },
                 submitForm(formEl) {
                     if (this.isSubmitting) return;
@@ -575,25 +620,22 @@
                         this.notifyError('Scan Material dan Target Output terlebih dahulu.');
                         return;
                     }
-                    const lot = String(this.lotNumber || '').trim().toUpperCase();
-                    this.lotNumber = lot;
-                    if (!lot) {
-                        this.notifyError('Nomor Lot wajib diisi.');
-                        return;
-                    }
-                    if (!this.isValidLotFormat) {
-                        this.notifyError(`Format Lot wajib 8 karakter: 2 angka tahun + 1 huruf bulan (A–L) + 1 huruf kode proses + 4 angka urut (contoh: ${this.sampleLotCode}).`);
-                        return;
-                    }
                     if (!this.activeProcessCode) {
                         this.notifyError(`Proses ${this.activeProcessName} belum memiliki Kode Proses (1 huruf). Atur di menu Manufacture Process.`);
                         return;
                     }
-                    if (lot.charAt(3) !== this.activeProcessCode) {
-                        this.notifyError(`Kode proses pada Nomor Lot (${lot.charAt(3)}) tidak sesuai dengan proses ${this.activeProcessName} (wajib huruf ${this.activeProcessCode}, contoh: ${this.sampleLotCode}).`);
+                    const seq = String(this.lotSeq || '').replace(/[^0-9]/g, '').slice(0, 4);
+                    this.lotSeq = seq;
+                    if (seq.length !== 4) {
+                        this.notifyError(`Isi 4 angka urut Nomor Lot setelah prefix ${this.lotPrefix} (contoh: 0001).`);
                         return;
                     }
-                    if (this.isLotDuplicate) {
+                    const lot = (this.lotPrefix + seq).toUpperCase();
+                    if (!/^[0-9]{2}[A-L][A-Z][0-9]{4}$/.test(lot)) {
+                        this.notifyError(`Format Nomor Lot tidak valid (contoh: ${this.sampleLotCode}).`);
+                        return;
+                    }
+                    if (this.existingLots.includes(lot)) {
                         this.notifyError(`Nomor Lot ${lot} sudah terdaftar.`);
                         return;
                     }
@@ -627,6 +669,9 @@
                         this.notifyError(`Stok pendamping ${lacking.part_name} kurang (butuh ${lacking.needed}, tersedia ${lacking.stock} ${lacking.uom}).`);
                         return;
                     }
+                    if (this.$refs.lotNumberInput) {
+                        this.$refs.lotNumberInput.value = lot;
+                    }
                     this.isSubmitting = true;
                     formEl.submit();
                 },
@@ -649,8 +694,11 @@
                     this.step2Options = [];
                     this.existingLots = [];
                     this.selectedBomGroup = '';
-                    this.lotNumber = '';
+                    this.lotSeq = '';
                     this.rawQty = '';
+                    this.lotPeriod = this.defaultLotMeta.period;
+                    this.lotYearFull = this.defaultLotMeta.year_full;
+                    this.lotMonthName = this.defaultLotMeta.month_name;
                     this.selectedStep1Code = '';
                     this.selectedStep2Code = '';
                     this.lastCamCode = '';

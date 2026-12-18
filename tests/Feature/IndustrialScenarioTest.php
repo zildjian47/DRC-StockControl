@@ -83,6 +83,14 @@ class IndustrialScenarioTest extends TestCase
     }
 
     /**
+     * Helper membangun Nomor Lot valid mengikuti tahun & bulan berjalan (YY + A-L + Kode Proses + 4 digit urut).
+     */
+    private function lotNo(string $processCode, string $seq): string
+    {
+        return now()->format('y') . chr(64 + now()->month) . strtoupper($processCode) . $seq;
+    }
+
+    /**
      * Helper membangun seluruh Master Data (Company, Process, 12 Item, 4 Tipe BOM)
      * melalui request HTTP asli tanpa seeder.
      */
@@ -287,6 +295,11 @@ class IndustrialScenarioTest extends TestCase
         $m = $this->setupIndustrialMasterViaHttp();
         $it = $m['items'];
 
+        $lotCoilNo = $this->lotNo('S', '0001');
+        $lotStayNo = $this->lotNo('W', '0002');
+        $lotMoNo   = $this->lotNo('S', '0003');
+        $lotCbNo   = $this->lotNo('A', '0004');
+
         // 1. Inbound oleh STAFF_MATERIAL pakai ekspresi kalkulator
         $this->actingAs($this->staffMaterial);
         $this->post(route('inbounds.store'), ['item_id' => $it['coil']->id,    'qty' => '4*25', 'mode' => 'scanner'])->assertSessionHas('success');
@@ -302,20 +315,20 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['coil']->id,
             'target_item_id'   => $it['brk']->id,
-            'lot_number'       => '26AS0001',
+            'lot_number'       => $lotCoilNo,
             'qty'              => '60',
             'mode'             => 'scanner',
         ])->assertSessionHas('success');
 
         $this->assertEquals(40.0, $this->stockOf($it['coil']));
-        $lotCoil = LotTracer::where('lot_number', '26AS0001')->firstOrFail();
+        $lotCoil = LotTracer::where('lot_number', $lotCoilNo)->firstOrFail();
         $this->assertEquals(120.0, (float) $lotCoil->target_qty_estimasi);
         $this->assertEquals(120.0, (float) $lotCoil->qty_wip);
 
         // 3. Production bertahap oleh STAFF_FG (60 + 40 = 100 PCS) -> sisa coil di mesin = 10 KG
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26AS0001', 'qty' => '60'])->assertSessionHas('success');
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26AS0001', 'qty' => '40'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotCoilNo, 'qty' => '60'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotCoilNo, 'qty' => '40'])->assertSessionHas('success');
 
         $this->assertEquals(100.0, $this->stockOf($it['brk']));
         $lotCoil->refresh();
@@ -337,7 +350,7 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26BW0002',
+            'lot_number'       => $lotStayNo,
             'qty'              => '40',
         ])->assertSessionHas('success');
 
@@ -346,7 +359,7 @@ class IndustrialScenarioTest extends TestCase
 
         // Production & Delivery oleh STAFF_FG
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => '26BW0002', 'qty' => '40'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => $lotStayNo, 'qty' => '40'])->assertSessionHas('success');
         $this->post(route('deliveries.store'),  ['item_id' => $it['stay']->id, 'qty' => '15'])->assertSessionHas('success');
         $this->post(route('deliveries.store'),  ['item_id' => $it['transit']->id, 'qty' => '2*15'])->assertSessionHas('success');
 
@@ -358,12 +371,12 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['sheet']->id,
             'target_item_id'   => $it['gusL']->id,
-            'lot_number'       => '26CS0003',
+            'lot_number'       => $lotMoNo,
             'qty'              => '10',
         ])->assertSessionHas('success');
 
         $this->assertEquals(40.0, $this->stockOf($it['sheet']));
-        $moLots = LotTracer::where('lot_number', '26CS0003')->get();
+        $moLots = LotTracer::where('lot_number', $lotMoNo)->get();
         $this->assertCount(2, $moLots);
         foreach ($moLots as $row) {
             $this->assertEquals(30.0, (float) $row->target_qty_estimasi);
@@ -373,7 +386,7 @@ class IndustrialScenarioTest extends TestCase
         // Tutup Lot Multi-Output oleh PPIC -> seluruh sibling ikut FINISH
         $this->actingAs($this->ppic);
         $this->patch(route('lot_tracers.set_finish', $moLots->first()->id))->assertSessionHas('success');
-        foreach (LotTracer::where('lot_number', '26CS0003')->get() as $row) {
+        foreach (LotTracer::where('lot_number', $lotMoNo)->get() as $row) {
             $this->assertSame('FINISH', $row->status_lot);
             $this->assertEquals(0.0, (float) $row->qty_wip);
             $this->assertEquals(0.0, (float) $row->material_saat_ini);
@@ -384,13 +397,13 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['pipa']->id,
             'target_item_id'   => $it['assyA']->id,
-            'lot_number'       => '26DA0004',
+            'lot_number'       => $lotCbNo,
             'qty'              => '10',
         ])->assertSessionHas('success');
 
         $this->assertEquals(40.0,  $this->stockOf($it['pipa']));
         $this->assertEquals(360.0, $this->stockOf($it['nut']));
-        $this->assertCount(2, LotTracer::where('lot_number', '26DA0004')->get());
+        $this->assertCount(2, LotTracer::where('lot_number', $lotCbNo)->get());
     }
 
     /**
@@ -401,32 +414,37 @@ class IndustrialScenarioTest extends TestCase
         $m = $this->setupIndustrialMasterViaHttp();
         $it = $m['items'];
 
+        $lot1        = $this->lotNo('S', '0001');
+        $lot2        = $this->lotNo('W', '0002');
+        $lotWrongPrc = $this->lotNo('W', '0009');
+        $lot3        = $this->lotNo('S', '0003');
+
         $this->actingAs($this->staffMaterial);
         $this->post(route('inbounds.store'), ['item_id' => $it['coil']->id, 'qty' => '35'])->assertSessionHas('success');
         $this->post(route('inbounds.store'), ['item_id' => $it['nut']->id,  'qty' => '10'])->assertSessionHas('success');
-        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => '26ES0001', 'qty' => '25'])->assertSessionHas('success');
+        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => $lot1, 'qty' => '25'])->assertSessionHas('success');
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26ES0001', 'qty' => '50'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lot1, 'qty' => '50'])->assertSessionHas('success');
 
         // 1. Material Out gagal karena pendamping kurang -> stok Trigger TIDAK ikut terpotong
         $this->actingAs($this->staffMaterial);
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26EW0002',
+            'lot_number'       => $lot2,
             'qty'              => '20',
         ])->assertSessionHas('error');
 
         $this->assertEquals(50.0, $this->stockOf($it['brk']));
         $this->assertEquals(10.0, $this->stockOf($it['nut']));
-        $this->assertDatabaseMissing('lot_tracers', ['lot_number' => '26EW0002']);
+        $this->assertDatabaseMissing('lot_tracers', ['lot_number' => $lot2]);
 
         // 2. Nomor Lot duplikat, format Lot salah, & kode proses tidak cocok ditolak
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['coil']->id,
             'target_item_id'   => $it['brk']->id,
-            'lot_number'       => '26ES0001',
+            'lot_number'       => $lot1,
             'qty'              => '5',
         ])->assertSessionHas('error');
 
@@ -440,7 +458,7 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['coil']->id,
             'target_item_id'   => $it['brk']->id,
-            'lot_number'       => '26EW0009',
+            'lot_number'       => $lotWrongPrc,
             'qty'              => '5',
         ])->assertSessionHas('error');
 
@@ -448,14 +466,14 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['coil']->id,
             'target_item_id'   => $it['brk']->id,
-            'lot_number'       => '26ES0003',
+            'lot_number'       => $lot3,
             'qty'              => '10',
         ])->assertSessionHas('success');
 
         $this->actingAs($this->staffFg);
         $this->post(route('productions.store'), [
             'item_id'    => $it['brk']->id,
-            'lot_number' => '26ES0003',
+            'lot_number' => $lot3,
             'qty'        => '25',
         ])->assertSessionHas('error');
         $this->assertEquals(50.0, $this->stockOf($it['brk']));
@@ -478,22 +496,25 @@ class IndustrialScenarioTest extends TestCase
         $it = $m['items'];
         $cusDpm = $m['companies']['cusDpm'];
 
+        $lotS1 = $this->lotNo('S', '0001');
+        $lotW1 = $this->lotNo('W', '0001');
+
         $this->actingAs($this->staffMaterial);
         $this->post(route('inbounds.store'), ['item_id' => $it['coil']->id,    'qty' => '100'])->assertSessionHas('success');
         $this->post(route('inbounds.store'), ['item_id' => $it['nut']->id,     'qty' => '300'])->assertSessionHas('success');
         $this->post(route('inbounds.store'), ['item_id' => $it['transit']->id, 'qty' => '100'])->assertSessionHas('success');
 
-        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => '26FS0001', 'qty' => '50'])->assertSessionHas('success');
+        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => $lotS1, 'qty' => '50'])->assertSessionHas('success');
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26FS0001', 'qty' => '100'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotS1, 'qty' => '100'])->assertSessionHas('success');
 
-        // Buka Lot MULTI-INPUT 26FW0001
+        // Buka Lot MULTI-INPUT
         $this->actingAs($this->staffMaterial);
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26FW0001',
+            'lot_number'       => $lotW1,
             'qty'              => '50',
         ])->assertSessionHas('success');
 
@@ -501,33 +522,33 @@ class IndustrialScenarioTest extends TestCase
         $this->assertEquals(200.0, $this->stockOf($it['nut']));
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => '26FW0001', 'qty' => '20'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => $lotW1, 'qty' => '20'])->assertSessionHas('success');
 
         // MULTI-RETURN #1 & #2 oleh STAFF_MATERIAL
         $this->actingAs($this->staffMaterial);
         $this->post(route('material_returns.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26FW0001',
+            'lot_number'       => $lotW1,
             'qty'              => '10',
         ])->assertSessionHas('success');
 
         $this->post(route('material_returns.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26FW0001',
+            'lot_number'       => $lotW1,
             'qty'              => '5',
         ])->assertSessionHas('success');
 
         $this->assertEquals(65.0,  $this->stockOf($it['brk']));
         $this->assertEquals(230.0, $this->stockOf($it['nut']));
 
-        $lotF = LotTracer::where('lot_number', '26FW0001')->firstOrFail();
+        $lotF = LotTracer::where('lot_number', $lotW1)->firstOrFail();
         $this->assertEquals(15.0, (float) $lotF->qty_material_return);
         $this->assertEquals(35.0, (float) $lotF->target_qty_estimasi);
         $this->assertEquals(15.0, (float) $lotF->qty_wip);
 
-        $mrRows = MaterialReturn::where('lot_number', '26FW0001')->orderBy('id')->get();
+        $mrRows = MaterialReturn::where('lot_number', $lotW1)->orderBy('id')->get();
         $this->assertCount(2, $mrRows);
         $this->assertNotSame($mrRows[0]->return_batch, $mrRows[1]->return_batch);
 
@@ -535,7 +556,7 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_returns.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26FW0001',
+            'lot_number'       => $lotW1,
             'qty'              => '20',
         ])->assertSessionHas('error');
 
@@ -706,6 +727,9 @@ class IndustrialScenarioTest extends TestCase
         $m = $this->setupIndustrialMasterViaHttp();
         $it = $m['items'];
 
+        $lotG1No = $this->lotNo('S', '0001');
+        $lotG2No = $this->lotNo('S', '0002');
+
         // 1. Uji Salah Scan Lintas Tipe di 8 Endpoint AJAX Lookup sesuai role masing-masing
         $this->actingAs($this->staffMaterial);
         $this->getJson(route('inbounds.lookup', ['code' => 'FG-STAY-01']))->assertOk()->assertJson(['ok' => false]);
@@ -723,7 +747,7 @@ class IndustrialScenarioTest extends TestCase
         $this->actingAs($this->ppic);
         $this->getJson(route('stock_adjustments.lookup', ['code' => 'KODE-TIDAK-ADA']))->assertOk()->assertJson(['ok' => false]);
 
-        // 2. Setup Lot 26GS0001
+        // 2. Setup Lot pertama
         $this->actingAs($this->staffMaterial);
         $this->post(route('inbounds.store'), ['item_id' => $it['coil']->id, 'qty' => '100'])->assertSessionHas('success');
         $inbRow = Inbound::firstOrFail();
@@ -731,14 +755,14 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['coil']->id,
             'target_item_id'   => $it['brk']->id,
-            'lot_number'       => '26GS0001',
+            'lot_number'       => $lotG1No,
             'qty'              => '20',
         ])->assertSessionHas('success');
-        $mo1 = MaterialOut::where('lot_number', '26GS0001')->firstOrFail();
+        $mo1 = MaterialOut::where('lot_number', $lotG1No)->firstOrFail();
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26GS0001', 'qty' => '40'])->assertSessionHas('success');
-        $prod1 = Production::where('lot_number', '26GS0001')->firstOrFail();
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotG1No, 'qty' => '40'])->assertSessionHas('success');
+        $prod1 = Production::where('lot_number', $lotG1No)->firstOrFail();
 
         // Override Over-Yield PPIC: 40 -> 45 PCS (> estimasi 40)
         $this->actingAs($this->ppic);
@@ -752,7 +776,7 @@ class IndustrialScenarioTest extends TestCase
             ],
         ])->assertSessionHas('success');
 
-        $lotG1 = LotTracer::where('lot_number', '26GS0001')->firstOrFail();
+        $lotG1 = LotTracer::where('lot_number', $lotG1No)->firstOrFail();
         $this->assertEquals(45.0, (float) $lotG1->actual_qty_prod);
         $this->assertEquals(0.0,  (float) $lotG1->qty_wip);
         $this->assertEquals(45.0, $this->stockOf($it['brk']));
@@ -798,20 +822,20 @@ class IndustrialScenarioTest extends TestCase
 
         // 4. Kunci Lot FINISH pada 4 modul
         $this->actingAs($this->staffMaterial);
-        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => '26GS0002', 'qty' => '20'])->assertSessionHas('success');
-        $this->post(route('material_returns.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => '26GS0002', 'qty' => '5'])->assertSessionHas('success');
+        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => $lotG2No, 'qty' => '20'])->assertSessionHas('success');
+        $this->post(route('material_returns.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => $lotG2No, 'qty' => '5'])->assertSessionHas('success');
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26GS0002', 'qty' => '10'])->assertSessionHas('success');
-        $lotG2 = LotTracer::where('lot_number', '26GS0002')->firstOrFail();
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotG2No, 'qty' => '10'])->assertSessionHas('success');
+        $lotG2 = LotTracer::where('lot_number', $lotG2No)->firstOrFail();
 
         $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), ['lot_tracer_id' => $lotG2->id, 'qty_ng' => '2', 'problem_reason' => 'MATERIAL'])->assertSessionHas('success');
 
-        $mo2   = MaterialOut::where('lot_number', '26GS0002')->firstOrFail();
-        $mr2   = MaterialReturn::where('lot_number', '26GS0002')->firstOrFail();
-        $prod2 = Production::where('lot_number', '26GS0002')->firstOrFail();
-        $ng2   = ProductionNg::where('lot_number', '26GS0002')->firstOrFail();
+        $mo2   = MaterialOut::where('lot_number', $lotG2No)->firstOrFail();
+        $mr2   = MaterialReturn::where('lot_number', $lotG2No)->firstOrFail();
+        $prod2 = Production::where('lot_number', $lotG2No)->firstOrFail();
+        $ng2   = ProductionNg::where('lot_number', $lotG2No)->firstOrFail();
 
         $this->actingAs($this->ppic);
         $this->patch(route('lot_tracers.set_finish', $lotG2->id))->assertSessionHas('success');
@@ -845,14 +869,17 @@ class IndustrialScenarioTest extends TestCase
         $m = $this->setupIndustrialMasterViaHttp();
         $it = $m['items'];
 
+        $lotH1 = $this->lotNo('S', '0001');
+        $lotH2 = $this->lotNo('W', '0001');
+
         // Sebelum 07:00
         $this->actingAs($this->staffMaterial);
         $this->post(route('inbounds.store'), ['item_id' => $it['coil']->id, 'qty' => '100'])->assertSessionHas('success');
         $this->post(route('inbounds.store'), ['item_id' => $it['nut']->id,  'qty' => '200'])->assertSessionHas('success');
-        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => '26HS0001', 'qty' => '50'])->assertSessionHas('success');
+        $this->post(route('material_outs.store'), ['material_item_id' => $it['coil']->id, 'target_item_id' => $it['brk']->id, 'lot_number' => $lotH1, 'qty' => '50'])->assertSessionHas('success');
 
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => '26HS0001', 'qty' => '100'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['brk']->id, 'lot_number' => $lotH1, 'qty' => '100'])->assertSessionHas('success');
 
         // Setelah 07:00: MO + 2x Multi-Return oleh STAFF_MATERIAL
         Carbon::setTestNow(Carbon::create(2026, 11, 24, 8, 30, 0, config('app.timezone')));
@@ -860,7 +887,7 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_outs.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26HW0001',
+            'lot_number'       => $lotH2,
             'qty'              => '40',
         ])->assertSessionHas('success');
 
@@ -868,7 +895,7 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_returns.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26HW0001',
+            'lot_number'       => $lotH2,
             'qty'              => '10',
         ])->assertSessionHas('success');
 
@@ -876,16 +903,16 @@ class IndustrialScenarioTest extends TestCase
         $this->post(route('material_returns.store'), [
             'material_item_id' => $it['brk']->id,
             'target_item_id'   => $it['stay']->id,
-            'lot_number'       => '26HW0001',
+            'lot_number'       => $lotH2,
             'qty'              => '5',
         ])->assertSessionHas('success');
 
         // Produksi (STAFF_FG), NG (STAFF_QC), & Delivery (STAFF_FG)
         Carbon::setTestNow(Carbon::create(2026, 11, 24, 10, 0, 0, config('app.timezone')));
         $this->actingAs($this->staffFg);
-        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => '26HW0001', 'qty' => '20'])->assertSessionHas('success');
+        $this->post(route('productions.store'), ['item_id' => $it['stay']->id, 'lot_number' => $lotH2, 'qty' => '20'])->assertSessionHas('success');
 
-        $lotH = LotTracer::where('lot_number', '26HW0001')->firstOrFail();
+        $lotH = LotTracer::where('lot_number', $lotH2)->firstOrFail();
         $this->actingAs($this->staffQc);
         $this->post(route('production_ngs.store'), ['lot_tracer_id' => $lotH->id, 'qty_ng' => '2', 'problem_reason' => 'MATERIAL'])->assertSessionHas('success');
 

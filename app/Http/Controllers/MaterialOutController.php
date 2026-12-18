@@ -16,6 +16,43 @@ use Illuminate\Validation\Rule;
 
 class MaterialOutController extends Controller
 {
+    private const MONTH_NAMES = [
+        1  => 'Januari',
+        2  => 'Februari',
+        3  => 'Maret',
+        4  => 'April',
+        5  => 'Mei',
+        6  => 'Juni',
+        7  => 'Juli',
+        8  => 'Agustus',
+        9  => 'September',
+        10 => 'Oktober',
+        11 => 'November',
+        12 => 'Desember',
+    ];
+
+    /**
+     * Metadata periode Lot berjalan berbasis waktu server (YY + huruf bulan A-L).
+     *
+     * @return array{year: string, year_full: string, month_num: int, month_code: string, month_name: string, period: string}
+     */
+    private function currentLotPeriodMeta(): array
+    {
+        $now       = now();
+        $year      = $now->format('y');
+        $monthNum  = (int) $now->month;
+        $monthCode = chr(64 + $monthNum);
+
+        return [
+            'year'       => $year,
+            'year_full'  => $now->format('Y'),
+            'month_num'  => $monthNum,
+            'month_code' => $monthCode,
+            'month_name' => self::MONTH_NAMES[$monthNum] ?? $now->format('F'),
+            'period'     => $year . $monthCode,
+        ];
+    }
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -81,7 +118,9 @@ class MaterialOutController extends Controller
                 }
             }
 
-            return view('material_outs.scanner', compact('allScansData', 'ppicOptions'));
+            $lotPeriodMeta = $this->currentLotPeriodMeta();
+
+            return view('material_outs.scanner', compact('allScansData', 'ppicOptions', 'lotPeriodMeta'));
         }
 
         // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
@@ -446,6 +485,7 @@ class MaterialOutController extends Controller
             'item'             => $formatItem($item),
             'candidate_groups' => $candidateGroups,
             'existing_lots'    => $existingLots,
+            'lot_period_meta'  => $this->currentLotPeriodMeta(),
         ]);
     }
 
@@ -509,9 +549,24 @@ class MaterialOutController extends Controller
             return back()->withInput()->with('error', "Proses {$procName} belum memiliki Kode Proses (1 huruf). Atur terlebih dahulu di menu Manufacture Process.");
         }
 
-        $lotProcCode = substr($request->lot_number, 3, 1);
+        $periodMeta        = $this->currentLotPeriodMeta();
+        $expectedYear      = $periodMeta['year'];
+        $expectedMonthCode = $periodMeta['month_code'];
+        $sampleLot         = $expectedYear . $expectedMonthCode . $expectedCode . '0001';
+
+        $lotYear      = substr($request->lot_number, 0, 2);
+        $lotMonthCode = substr($request->lot_number, 2, 1);
+        $lotProcCode  = substr($request->lot_number, 3, 1);
+
+        if ($lotYear !== $expectedYear) {
+            return back()->withInput()->with('error', "Tahun pada Nomor Lot ({$lotYear}) tidak sesuai dengan tahun berjalan ({$periodMeta['year_full']}, wajib {$expectedYear}, contoh: {$sampleLot}).");
+        }
+
+        if ($lotMonthCode !== $expectedMonthCode) {
+            return back()->withInput()->with('error', "Bulan pada Nomor Lot ({$lotMonthCode}) tidak sesuai dengan bulan berjalan ({$periodMeta['month_name']}, wajib huruf {$expectedMonthCode}, contoh: {$sampleLot}).");
+        }
+
         if ($lotProcCode !== $expectedCode) {
-            $sampleLot = now()->format('y') . chr(64 + now()->month) . $expectedCode . '0001';
             return back()->withInput()->with('error', "Kode proses pada Nomor Lot ({$lotProcCode}) tidak sesuai dengan proses {$procName} (wajib huruf {$expectedCode}, contoh: {$sampleLot}).");
         }
 

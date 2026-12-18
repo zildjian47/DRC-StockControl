@@ -7,6 +7,7 @@ use App\Models\Company;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
+use App\Models\MaterialOut;
 use App\Models\Process;
 use App\Models\User;
 use App\Services\StockSnapshotService;
@@ -133,16 +134,140 @@ class StabilizationRegressionTest extends TestCase
         ]));
         $lookup->assertOk()->assertJson(['ok' => false]);
 
-        $store = $this->actingAs($ppic)->post(route('material_outs.store'), [
+        $currentLot = now()->format('y') . chr(64 + now()->month) . 'A0901';
+        $store      = $this->actingAs($ppic)->post(route('material_outs.store'), [
             'material_item_id' => $rm->id,
             'target_item_id'   => $fg->id,
-            'lot_number'       => '26JA0901',
+            'lot_number'       => $currentLot,
             'qty'              => '10',
             'bom_group'        => 'MI-1-TEST1',
         ]);
         $store->assertSessionHas('error');
+        $this->assertStringContainsString('dinonaktifkan', (string) session('error'));
         $this->assertDatabaseCount('material_outs', 0);
         $this->assertEquals(50.0, (float) InventoryStock::where('item_id', $rm->id)->value('current_stock'));
+    }
+
+    public function test_material_out_enforces_current_year_month_and_process_code_prefix(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 18, 9, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP12', 'company_name' => 'PT Supplier 12', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS12', 'company_name' => 'PT Customer 12', 'type_company' => 'CUSTOMER']);
+            $process  = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create([
+                'part_no' => 'RM-LOT12', 'part_name' => 'SHEET LOT 12', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id,
+            ]);
+            $fg = Item::create([
+                'part_no' => 'FG-LOT12', 'part_name' => 'PART LOT 12', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+            ]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+            Bom::create([
+                'bom_group' => 'SG-12-LOT01', 'process_id' => $process->id, 'output_item_id' => $fg->id,
+                'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+            ]);
+
+            // Lookup langkah 2 wajib mengembalikan metadata periode server (26L · Desember 2026)
+            $lookup = $this->actingAs($ppic)->getJson(route('material_outs.lookup', [
+                'step'             => 2,
+                'code'             => 'ITEM:' . $fg->id,
+                'material_item_id' => $rm->id,
+            ]));
+            $lookup->assertOk()->assertJsonPath('ok', true)
+                ->assertJsonPath('lot_period_meta.year', '26')
+                ->assertJsonPath('lot_period_meta.month_code', 'L')
+                ->assertJsonPath('lot_period_meta.period', '26L')
+                ->assertJsonPath('lot_period_meta.month_name', 'Desember');
+
+            // 1. Ditolak: tahun salah (25)
+            $this->actingAs($ppic)->post(route('material_outs.store'), [
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '25LS0001',
+                'qty'              => '10',
+                'bom_group'        => 'SG-12-LOT01',
+            ])->assertSessionHas('error');
+            $this->assertDatabaseCount('material_outs', 0);
+
+            // 2. Ditolak: bulan salah (K = November, padahal berjalan L = Desember)
+            $this->actingAs($ppic)->post(route('material_outs.store'), [
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26KS0001',
+                'qty'              => '10',
+                'bom_group'        => 'SG-12-LOT01',
+            ])->assertSessionHas('error');
+            $this->assertDatabaseCount('material_outs', 0);
+
+            // 3. Ditolak: kode proses salah (W, wajib S)
+            $this->actingAs($ppic)->post(route('material_outs.store'), [
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LW0001',
+                'qty'              => '10',
+                'bom_group'        => 'SG-12-LOT01',
+            ])->assertSessionHas('error');
+            $this->assertDatabaseCount('material_outs', 0);
+
+            // 4. Diterima: prefix 26LS sesuai tahun, bulan, dan kode proses
+            $this->actingAs($ppic)->post(route('material_outs.store'), [
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LS0001',
+                'qty'              => '10',
+                'bom_group'        => 'SG-12-LOT01',
+            ])->assertSessionHas('success');
+            $this->assertDatabaseHas('lot_tracers', ['lot_number' => '26LS0001']);
+            $this->assertEquals(40.0, (float) InventoryStock::where('item_id', $rm->id)->value('current_stock'));
+
+            // 5. Koreksi verifyBatch pada Lot bulan sebelumnya (26KS0099) wajib tetap diizinkan
+            $oldOut = MaterialOut::create([
+                'date_time'        => now()->copy()->subMonth(),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26KS0099',
+                'bom_group'        => 'SG-12-LOT01',
+                'qty'              => 10,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            $oldLot = LotTracer::create([
+                'lot_number'          => '26KS0099',
+                'bom_group'           => 'SG-12-LOT01',
+                'process_id'          => $process->id,
+                'material_item_id'    => $rm->id,
+                'target_item_id'      => $fg->id,
+                'qty_material_out'    => 10,
+                'qty_material_return' => 0,
+                'target_qty_estimasi' => 10,
+                'actual_qty_prod'     => 0,
+                'qty_ng'              => 0,
+                'qty_wip'             => 10,
+                'status_lot'          => 'ON PROGRESS',
+            ]);
+
+            $this->actingAs($ppic)->post(route('material_outs.verify_batch'), [
+                'items' => [
+                    $oldOut->id => [
+                        'qty_check'        => 'DIKOREKSI',
+                        'actual_qty'       => '12',
+                        'correction_notes' => 'Koreksi lot bulan lalu',
+                    ],
+                ],
+            ])->assertSessionHas('success');
+
+            $this->assertEquals(12.0, (float) $oldOut->fresh()->qty);
+            $this->assertEquals(12.0, (float) $oldLot->fresh()->qty_material_out);
+            $this->assertEquals(38.0, (float) InventoryStock::where('item_id', $rm->id)->value('current_stock'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 
     public function test_production_ng_lookup_and_store_enforce_positive_stock_and_active_item(): void
