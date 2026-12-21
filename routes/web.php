@@ -44,7 +44,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     // Kartu Info Item Mobile (Read-Only untuk semua role aktif + Scanner Cek Info Stok)
     Route::get('/item-card/scan', [ItemCardController::class, 'scanner'])->name('item_cards.scanner');
     Route::get('/item-card/lookup', [ItemCardController::class, 'lookup'])
-        ->middleware('throttle:120,1')
+        ->middleware('throttle:120,1,lookup')
         ->name('item_cards.lookup');
     Route::get('/item-card/{item}', [ItemCardController::class, 'show'])
         ->whereNumber('item')
@@ -71,23 +71,26 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         Route::get('/items/po-import', [ItemPoImportController::class, 'index'])->name('items.po_import.index');
         Route::get('/items/po-import/template', [ItemPoImportController::class, 'template'])
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:30,1,po-import')
             ->name('items.po_import.template');
         Route::post('/items/po-import/preview', [ItemPoImportController::class, 'preview'])
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:30,1,po-import')
             ->name('items.po_import.preview');
         Route::post('/items/po-import/preview-wd', [ItemPoImportController::class, 'previewWd'])
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:30,1,po-import')
             ->name('items.po_import.preview_wd');
         Route::post('/items/po-import/commit', [ItemPoImportController::class, 'commit'])
-            ->middleware('throttle:30,1')
+            ->middleware('throttle:30,1,po-import')
             ->name('items.po_import.commit');
         Route::post('/items/po-import/cancel', [ItemPoImportController::class, 'cancel'])->name('items.po_import.cancel');
 
         Route::post('/items/{id}/restore', [ItemController::class, 'restore'])
             ->whereNumber('id')
             ->name('items.restore');
-        Route::get('/items/{item}/info', [ItemController::class, 'info'])->name('items.info');
+        Route::get('/items/{item}/info', [ItemController::class, 'info'])
+            ->whereNumber('item')
+            ->middleware('throttle:120,1,item-info')
+            ->name('items.info');
         Route::resource('items', ItemController::class)->only(['index', 'store', 'update', 'destroy']);
 
         // 4. Bill of Materials (BOM) & Arsip BOM Nonaktif (Soft Deletes)
@@ -102,28 +105,32 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // 6. Lot Tracers (Meja Kontrol WIP)
         Route::get('/lot-tracers', [LotTracerController::class, 'index'])->name('lot_tracers.index');
-        Route::patch('/lot-tracers/{lotTracer}/set-finish', [LotTracerController::class, 'finish'])->name('lot_tracers.set_finish');
-        Route::post('/lot-tracers/bulk-finish', [LotTracerController::class, 'bulkFinish'])->name('lot_tracers.bulk_finish');
+        Route::patch('/lot-tracers/{lotTracer}/set-finish', [LotTracerController::class, 'finish'])
+            ->whereNumber('lotTracer')
+            ->name('lot_tracers.set_finish');
+        Route::post('/lot-tracers/bulk-finish', [LotTracerController::class, 'bulkFinish'])
+            ->middleware('throttle:30,1,lot-bulk')
+            ->name('lot_tracers.bulk_finish');
 
         // 7. Seluruh Aksi Koreksi PPIC (verify-batch)
-        Route::post('/inbounds/verify-batch', [InboundController::class, 'verifyBatch'])->name('inbounds.verify_batch');
-        Route::post('/material-outs/verify-batch', [MaterialOutController::class, 'verifyBatch'])->name('material_outs.verify_batch');
-        Route::post('/material-returns/verify-batch', [MaterialReturnController::class, 'verifyBatch'])->name('material_returns.verify_batch');
-        Route::post('/productions/verify-batch', [ProductionController::class, 'verifyBatch'])->name('productions.verify_batch');
-        Route::post('/deliveries/verify-batch', [DeliveryController::class, 'verifyBatch'])->name('deliveries.verify_batch');
-        Route::post('/return-to-suppliers/verify-batch', [ReturnToSupplierController::class, 'verifyBatch'])->name('return_to_suppliers.verify_batch');
-        Route::post('/production-ngs/verify-batch', [ProductionNgController::class, 'verifyBatch'])->name('production_ngs.verify_batch');
+        Route::middleware('throttle:60,1,tx-verify')->group(function () {
+            Route::post('/inbounds/verify-batch', [InboundController::class, 'verifyBatch'])->name('inbounds.verify_batch');
+            Route::post('/material-outs/verify-batch', [MaterialOutController::class, 'verifyBatch'])->name('material_outs.verify_batch');
+            Route::post('/material-returns/verify-batch', [MaterialReturnController::class, 'verifyBatch'])->name('material_returns.verify_batch');
+            Route::post('/productions/verify-batch', [ProductionController::class, 'verifyBatch'])->name('productions.verify_batch');
+            Route::post('/deliveries/verify-batch', [DeliveryController::class, 'verifyBatch'])->name('deliveries.verify_batch');
+            Route::post('/return-to-suppliers/verify-batch', [ReturnToSupplierController::class, 'verifyBatch'])->name('return_to_suppliers.verify_batch');
+            Route::post('/production-ngs/verify-batch', [ProductionNgController::class, 'verifyBatch'])->name('production_ngs.verify_batch');
+        });
 
         // 8. Stock Adjustments (Desktop & Mobile Scanner khusus PPIC)
         Route::get('/stock-adjustments/lookup', [StockAdjustmentController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('stock_adjustments.lookup');
-        Route::resource('stock-adjustments', StockAdjustmentController::class)
-            ->only(['index', 'store'])
-            ->names([
-                'index' => 'stock_adjustments.index',
-                'store' => 'stock_adjustments.store',
-            ]);
+        Route::get('/stock-adjustments', [StockAdjustmentController::class, 'index'])->name('stock_adjustments.index');
+        Route::post('/stock-adjustments', [StockAdjustmentController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('stock_adjustments.store');
 
         // 9. Problem Delays / Delay Delivery (Desktop khusus PPIC)
         Route::resource('problem-delays', ProblemDelayController::class)
@@ -137,15 +144,22 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // 10. Manajemen User (ACC Pendaftar, Edit Role, Nonaktifkan, Kirim Link Reset)
         Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');
-        Route::patch('/users/{user}/approve', [UserManagementController::class, 'approve'])->name('users.approve');
-        Route::put('/users/{user}', [UserManagementController::class, 'update'])->name('users.update');
-        Route::delete('/users/{user}', [UserManagementController::class, 'destroy'])->name('users.destroy');
+        Route::patch('/users/{user}/approve', [UserManagementController::class, 'approve'])
+            ->whereNumber('user')
+            ->name('users.approve');
+        Route::put('/users/{user}', [UserManagementController::class, 'update'])
+            ->whereNumber('user')
+            ->name('users.update');
+        Route::delete('/users/{user}', [UserManagementController::class, 'destroy'])
+            ->whereNumber('user')
+            ->name('users.destroy');
         Route::post('/users/{user}/send-reset-link', [UserManagementController::class, 'sendResetLink'])
-            ->middleware('throttle:10,1')
+            ->whereNumber('user')
+            ->middleware('throttle:10,1,reset-link')
             ->name('users.send_reset_link');
 
         // 11. Export Laporan Excel (.xlsx) & PDF (Terfilter Penuh, Khusus PPIC)
-        Route::prefix('exports')->name('exports.')->middleware('throttle:60,1')->group(function () {
+        Route::prefix('exports')->name('exports.')->middleware('throttle:30,1,exports')->group(function () {
             Route::get('/stock', [ExportController::class, 'stock'])->name('stock');
             Route::get('/material-distribution', [ExportController::class, 'materialDistribution'])->name('material_distribution');
             Route::get('/lot-tracers', [ExportController::class, 'lotTracers'])->name('lot_tracers');
@@ -172,31 +186,39 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('role:PPIC,STAFF_MATERIAL')->group(function () {
         // Inbounds
         Route::get('/inbounds/lookup', [InboundController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('inbounds.lookup');
         Route::get('/inbounds', [InboundController::class, 'index'])->middleware('scanner.staff')->name('inbounds.index');
-        Route::post('/inbounds', [InboundController::class, 'store'])->name('inbounds.store');
+        Route::post('/inbounds', [InboundController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('inbounds.store');
 
         // Material Outs
         Route::get('/material-outs/lookup', [MaterialOutController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('material_outs.lookup');
         Route::get('/material-outs', [MaterialOutController::class, 'index'])->middleware('scanner.staff')->name('material_outs.index');
-        Route::post('/material-outs', [MaterialOutController::class, 'store'])->name('material_outs.store');
+        Route::post('/material-outs', [MaterialOutController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('material_outs.store');
 
         // Material Returns
         Route::get('/material-returns/lookup', [MaterialReturnController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('material_returns.lookup');
         Route::get('/material-returns', [MaterialReturnController::class, 'index'])->middleware('scanner.staff')->name('material_returns.index');
-        Route::post('/material-returns', [MaterialReturnController::class, 'store'])->name('material_returns.store');
+        Route::post('/material-returns', [MaterialReturnController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('material_returns.store');
 
         // Return to Suppliers
         Route::get('/return-to-suppliers/lookup', [ReturnToSupplierController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('return_to_suppliers.lookup');
         Route::get('/return-to-suppliers', [ReturnToSupplierController::class, 'index'])->middleware('scanner.staff')->name('return_to_suppliers.index');
-        Route::post('/return-to-suppliers', [ReturnToSupplierController::class, 'store'])->name('return_to_suppliers.store');
+        Route::post('/return-to-suppliers', [ReturnToSupplierController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('return_to_suppliers.store');
     });
 
     // =========================================================================
@@ -205,17 +227,21 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('role:PPIC,STAFF_FG')->group(function () {
         // Productions
         Route::get('/productions/lookup', [ProductionController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('productions.lookup');
         Route::get('/productions', [ProductionController::class, 'index'])->middleware('scanner.staff')->name('productions.index');
-        Route::post('/productions', [ProductionController::class, 'store'])->name('productions.store');
+        Route::post('/productions', [ProductionController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('productions.store');
 
         // Deliveries
         Route::get('/deliveries/lookup', [DeliveryController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('deliveries.lookup');
         Route::get('/deliveries', [DeliveryController::class, 'index'])->middleware('scanner.staff')->name('deliveries.index');
-        Route::post('/deliveries', [DeliveryController::class, 'store'])->name('deliveries.store');
+        Route::post('/deliveries', [DeliveryController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('deliveries.store');
     });
 
     // =========================================================================
@@ -224,10 +250,12 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::middleware('role:PPIC,STAFF_QC')->group(function () {
         // Form Production NG
         Route::get('/production-ngs/lookup', [ProductionNgController::class, 'lookup'])
-            ->middleware('throttle:120,1')
+            ->middleware('throttle:120,1,lookup')
             ->name('production_ngs.lookup');
         Route::get('/production-ngs', [ProductionNgController::class, 'index'])->middleware('scanner.staff')->name('production_ngs.index');
-        Route::post('/production-ngs', [ProductionNgController::class, 'store'])->name('production_ngs.store');
+        Route::post('/production-ngs', [ProductionNgController::class, 'store'])
+            ->middleware('throttle:60,1,tx-store')
+            ->name('production_ngs.store');
     });
 });
 

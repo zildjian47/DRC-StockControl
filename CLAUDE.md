@@ -4,6 +4,28 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 
 ---
 
+## 0. Batasan Sistem (*System Scope*) & Peta Kesiapan Produksi
+
+### Batasan Sistem (Keputusan Desain Inti — Jangan Disimpangkan)
+- **Fokus Utama — Akurasi Stok & Kontrol Produksi PPIC:** Sistem ini dirancang untuk akurasi saldo stok gudang, kontrol WIP lantai produksi, dan pelacakan rantai kebutuhan material secara *real-time* (bukan modul Purchasing, Finance, atau ERP penuh).
+- **Batasan PO & Goods Receipt (GR):** Parameter `qty_po` dan fitur `Import PO & WD` murni berfungsi sebagai dasar hitung standar stok harian (`Std Day 1 / 2 / 3`) dan ketahanan hari. Transaksi `Inbound` mencatat penerimaan fisik barang masuk ke saldo gudang, bukan *Goods Receipt* pemotong dokumen/nomor PO supplier.
+- **Batasan Nomor Lot (Level 1 — Process WIP & Stock Control):** Nomor Lot melacak proses produksi aktif (`Material Out` -> `Production` / `Material Return` / `Form NG` -> `FINISH`) agar WIP di mesin dan saldo gudang akurat. Setelah hasil produksi masuk gudang, saldonya menyatu sebagai stok agregat per Part (mengikuti FIFO fisik di rak). Sistem **tidak** memaksakan *Full Lot-to-Lot Genealogy* lintas proses karena akan membebani operator lapangan mengetik/scan banyak nomor lot sumber dan justru menurunkan akurasi stok.
+
+### Peta *Full-Stack Production Reality* (Skala Internal Pabrik — 1 Server/Subdomain + HP Scanner)
+1. **Frontend & Rendering:** Blade + Alpine.js + Tailwind lokal (font lokal tanpa CDN eksternal), paginasi grafik & rentang waktu terkelola agar DOM tetap ringan saat data ribuan baris.
+2. **APIs & Backend Logic:** Transaksi atomik (`DB::transaction` dengan retry deadlock), `lockForUpdate` urut ID, rumus BOM/kalkulator/07:00 tunggal, dan bebas N+1 / loop `O(N×M)`.
+3. **Database & Storage:** MySQL dengan indeks performa & integritas skema, anti file yatim pada `storage/app/public/items/`, dan `DB::prohibitDestructiveCommands()` aktif di produksi.
+4. **Auth, RBAC, & Permissions:** Isolasi ketat 4 role (`PPIC`, `STAFF_MATERIAL`, `STAFF_FG`, `STAFF_QC`), privasi `Qty PO`, dan auto-logout instan akun `INACTIVE`.
+5. **Hosting & Subdomain Deployment:** Document Root mengarah ke `/public`, SSL/HTTPS aktif (wajib untuk kamera QR HP), `APP_TIMEZONE=Asia/Jakarta`, `QUEUE_CONNECTION=sync` untuk email reset sandi SMTP/Gmail, serta `TRUSTED_PROXIES` terkelola via `config/security.php`.
+6. **Git & Version Control:** Pembaruan ditarik via Git (`git pull`) + `php artisan migrate --force` + `php artisan optimize`; aset Vite (`public/build`) di-build sebelum deploy bila server hosting tidak menyediakan Node.js.
+7. **Security Headers & Input Hardening:** `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy: camera=(self)`, HSTS (khusus HTTPS produksi), validasi ketat MIME/ukuran upload, dan CSRF aktif.
+8. **Rate Limiting:** Throttle terukur pada auth (`login`, `register`, reset password), AJAX `lookup`/`info`, mutasi transaksi `POST`, upload preview Excel, dan export laporan berat.
+9. **Caching & Optimasi:** `config:cache`, `route:cache`, `view:cache`, cache ringan badge pending user; saldo stok **tidak** di-cache jangka panjang agar bebas risiko data stok basi (*stale stock*).
+10. **Error Tracking & Logs:** Rotasi log `daily` (retensi 30 hari, `LOG_LEVEL=warning`), blok `catch (\Throwable)` dengan `Log::error` terstruktur (`user_id`, `error`), `APP_DEBUG=false`, dan halaman error kustom (`403`/`404`/`419`/`500`/`503`).
+11. **Availability & Recovery:** Snapshot Master Bersih sebelum mulai transaksi lapangan, command backup database harian terkompresi (`app:backup-database`), serta cadangan berkala folder `storage/app/public/items/`.
+
+---
+
 ## 1. Struktur & Komponen UI (Navy Console)
 
 ### Struktur Halaman
@@ -13,7 +35,7 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 - Pesan sukses/error halaman: `<x-flash />`.
 
 ### Komponen Baku (`resources/css/app.css` — jangan ditulis ulang dengan utility)
-`panel`, `panel-head`, `panel-title`, `panel-body`, `panel-foot`, `btn`, `btn-primary`, `btn-danger`, `btn-crit`, `btn-sm`, `btn-lg`, `btn-group`, `link-act`, `act-btn`, `lbl`, `hint`, `seg`, `tbl-wrap`, `tbl`, `num`, `empty`, `pill` (`pill-good/warn/crit/info/neu/empty`), `ty` (`ty-RM/FG/KOMPONEN/TRANSIT/FGK`), `count-chip`, `count-chip-sub`, `dlg`, `dlg-split`, `dlg-split-wide`, `dlg-side`, `dlg-main`, `dlg-k`, `dlg-list`, `opt-chips`, `sbar`, `rel`, `flow`, `fbar`, `tl-*`, `alert` (`alert-good/warn/crit/info`), `kpis`/`kpi`, `track`, `sumc`, `cons`, `plist`, `mono-tile`, `flow3`, `flow3-links`, `fcol`, `fh3`, `fmid`, `nodec`, `pnode`, `rr`, `trg`, `hasil`, `inp-calc`, `inp-calc-ic`, `calc-preview`, `calc-err`, `bom-grp-box`, `ptabs`, `ptab-n`, `bdg` (`bdg-neu/info/good/warn/crit`, `bdg-sm`), `dsw` (`dsw-mat/short/crit/wip/fg/tgt`), `dvl`, `dbk`, `dtg`.
+`panel`, `panel-head`, `panel-title`, `panel-body`, `panel-foot`, `btn`, `btn-primary`, `btn-danger`, `btn-crit`, `btn-sm`, `btn-lg`, `btn-group`, `link-act`, `act-btn`, `lbl`, `hint`, `seg`, `tbl-wrap`, `tbl`, `num`, `empty`, `pill` (`pill-good/warn/crit/info/neu/empty`), `ty` (`ty-RM/FG/KOMPONEN/TRANSIT/FGK`), `count-chip`, `count-chip-sub`, `dlg`, `dlg-split`, `dlg-split-wide`, `dlg-side`, `dlg-main`, `dlg-k`, `dlg-list`, `opt-chips`, `sbar`, `rel`, `flow`, `fbar`, `tl-*`, `alert` (`alert-good/warn/crit/info`), `kpis`/`kpi`, `track`, `sumc`, `cons`, `plist`, `mono-tile`, `flow3`, `flow3-links`, `fcol`, `fh3`, `fmid`, `nodec`, `pnode`, `rr`, `trg`, `hasil`, `inp-calc`, `inp-calc-ic`, `calc-preview`, `calc-err`, `bom-grp-box`, `ptabs`, `ptab-n`, `bdg` (`bdg-neu/info/good/warn/crit`, `bdg-sm`), `dsw` (`dsw-mat/short/crit/wip/fg/komp/fg-emb/tgt`), `dvl`, `dbk`, `dtg`.
 
 ### Aturan Tampilan, Simetri, & Standar Bahasa Profesional Industri
 - **Header aksi & `.btn-group`:** Dua atau lebih aksi bersebelahan di header halaman dibungkus `<span class="btn-group">`: aksi biasa di kiri, satu `btn-primary` di kanan. `.page-head` dan `page-header.blade.php` selalu `align-items: center`.
@@ -23,7 +45,7 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
   - `.page-head`, `.panel-head`, `.btn-group`, dan bar filter wajib turun baris (*wrap*) rapi pada layar sempit tanpa memotong tombol, input tanggal, atau dropdown.
   - Modal (`dlg` / `dlg-split`) di layar HP wajib tampil proporsional (1 kolom penuh, isi dapat di-*scroll* vertikal, tombol footer tidak terpotong).
   - Elemen interaktif di mode scanner (tombol kamera, input kalkulator, pilihan Lot, kartu riwayat, dan tombol aksi bawah) wajib nyaman ditekan satu tangan tanpa teks/badge bertumpuk.
-  - Pita `.kpis`, tab `.ptabs`, dan grafik *Detail Stock* di layar kecil wajib tetap terbaca bersih tanpa label bertabrakan.
+  - Pita `.kpis`, tab `.ptabs`, dan grafik *Detail Stock* / *Total Sebaran Material* di layar kecil wajib tetap terbaca bersih tanpa label bertabrakan.
 - **Bahasa profesional industri & anti-teks berlebih:**
   - Tampilan data dan form harus ringkas, tegas, dan langsung dipahami tanpa paragraf pengantar panjang bergaya penjelasan AI.
   - Gunakan istilah standar operasional industri/manufaktur (mis. *Terapkan Perubahan*, *Arsip*, *Posisi Stok 07:00*, *Pratinjau*, *Selisih*), bukan jargon teknis programmer (*commit*, *token*, *soft-deleted*, *snapshot*, *override*) pada teks layar pengguna.
@@ -40,15 +62,16 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 - **Pill tipe perusahaan:** `SUPPLIER` = `pill-info`, `INTERNAL` = `pill-warn`, `CUSTOMER` = `pill-good`.
 - **Input kalkulator:** Field yang mendukung ekspresi `+`, `-`, `*`, `/` dibungkus `.inp-calc` dengan `<span class="inp-calc-ic"><x-icon name="calc" /></span>`, `.calc-preview`, dan `.calc-err`.
 - **Indikator & Tipografi:** `.count-chip`, `.pill`, `.ty`, dan `.bdg` selalu huruf kapital (`uppercase`). Font utama dan angka memakai `Inter` dengan `tabular-nums`. Indikator jumlah pada tombol header memakai `.count-chip` (kotak tumpul), bukan lingkaran.
-- **Badge persegi (panel Detail Stock):** Penanda perusahaan, `SHARED RM`, `SHARED`, dan status `KURANG n`/`CUKUP` memakai `.bdg` (persegi, `border-radius: var(--pill)`, tinggi dan tipografi seragam dengan `.ty`), bukan `.pill`. Jangan menimpa `height`/`padding` `.bdg` dengan utility Tailwind.
+- **Badge persegi (panel Detail Stock & Total Sebaran Material):** Penanda perusahaan, `SHARED RM`, `SHARED`, dan status `KURANG n`/`CUKUP` memakai `.bdg` (persegi, `border-radius: var(--pill)`, tinggi dan tipografi seragam dengan `.ty`), bukan `.pill`. Jangan menimpa `height`/`padding` `.bdg` dengan utility Tailwind.
 - **Tanpa simbol karakter dekoratif:** Dilarang memakai `→ ← › » • · ✓ ✗ ▲ ▼` sebagai ornamen di `dashboard.blade.php`, teks Alpine, atau tooltip. Gunakan ikon SVG, garis pemisah, atau jarak. Pengecualian: `—` di dalam teks `<option>`. Dijaga tes di `StabilizationRegressionTest`.
-- **Grafik Detail Stock (Vertikal bersih — Real Stock per Material & Kesiapan Produk):**
-  - **Mode Produk (`Per Material`):** Batang material menampilkan murni **real stock lapangan tanpa konversi BOM** (satu batang 28px per komponen; abu `#CBD5E1` bila cukup atau merah muda `#FECDD3` + border `#E11D48` bila di bawah Target 2 Hari material tersebut), diikuti `WIP` (kuning `#F59E0B`) dan `Stock FG` (biru `#0B5CAD`). Garis target `.dtg` dipasang pada setiap batang material (sesuai `std_day_2` material) dan batang `Stock FG` (sesuai `std_day_2` produk). Angka `.dvl` diangkat otomatis bila berdekatan dengan garis target agar tidak menabrak. Tanpa label kode pendek di bawah batang; di bawah `Part No` & `Part Name` tampil badge status (`KURANG n` / `CUKUP`) serta badge `SHARED` bila memakai bahan baku *shared*.
-  - **Mode Produk (`Total`):** Batang tumpuk 3 lapis dalam satuan produk (`Stock FG` + `WIP` + kapasitas *bottleneck* `Material` hasil konversi PCS) dengan 1 garis target `.dtg`, selaras dengan kolom `Total` pada ringkasan atas.
-  - **Ringkasan item terpilih (2 kolom kiri-kanan berbasis `<table>` sejajar):** Baris atas identitas + status. Kolom kiri (`Kesiapan Produk`) memakai tabel 2 baris lurus (baris atas `Qty`, baris bawah `Hari`) untuk `Material`, `WIP`, `Stock FG`, `Total`, dan `Target`. Kolom kanan (`Material`) memakai tabel 4 kolom sejajar (`Nama Material`, `Stock`, `Target`, `Status`) yang menampilkan stok real & target dalam satuan asli + hari, status `KURANG`/`LEBIH`/`PAS`, dan badge `SHARED` (saldo *shared* tetap berdiri sendiri, tidak dibagi).
-  - **Mode `RM & Komponen (Real Stock)`:** Menampilkan 2 batang real stock dalam satuan asli bahan baku (`Stock Gudang` biru `#0B5CAD` atau merah `#E11D48` bila di bawah Target 2 Hari + garis `.dtg`, dan `WIP` kuning `#F59E0B`), dengan ringkasan tabel 2 baris lurus (`Qty` & `Hari`).
-  - **Legenda & estetika kanvas:** Tanpa kotak legenda abu; garis target legenda `.dsw-tgt` selebar `28px` agar terbaca jelas sebagai garis putus-putus. Garis bantu solid tipis (`border-slate-100`). Header panel (filter sampai Excel/PDF) tetap sinkron dengan `ExportController`.
-- **Dashboard & Grafik:** Bagian besar dibagi tab `.ptabs` memakai `x-show` (bukan `x-if`) dengan hash URL. KPI selalu satu pita `.kpis` di luar tab. Grafik batang bulanan memakai satu ramp warna biru (`monthColor`), angka di atas batang memakai `text-slate-700`, dan pengelompokan bulan lintas tahun wajib memakai kunci `YYYY-MM` (`month_key`).
+- **Grafik Detail Stock & Total Sebaran Material (Tab Stock Dashboard):**
+  - **Detail Stock (`Per Item` & `Potensi`):** Mendukung switch `Live | 07:00`, filter `Semua | Kurang`, skala `Qty | Hari`, paginasi grafik (`8 / 12 / 20` item dengan auto-scale sumbu Y per halaman), serta export Excel & PDF bergrafik (`exports/pdf/detail-stock.blade.php`). Mode `Per Item` menampilkan real stock material (abu `#CBD5E1` atau merah muda `#FECDD3` + border `#E11D48` bila di bawah Target 2 Hari), `WIP` (`#F59E0B`), `Stock FG` (`#0B5CAD`), dan garis target `.dtg`. Mode `Potensi` menampilkan batang bertumpuk 3 lapis (`Stock FG` + `WIP` + kapasitas *bottleneck* material).
+  - **Total Sebaran Material (`RM & KOMPONEN`):** Menampilkan 4 lapisan fisik (`Gudang Asal`, `WIP di Mesin`, `Terpasang di Komponen`, `Terpasang di FG`), kartu rincian 2 kolom termasuk `Rantai BOM` dengan penamaan gudang per proses pembuat & baris WIP *expandable* per No Lot, switch `Live | 07:00`, filter `Semua | Kurang`, skala `Qty | Hari`, paginasi (`10 / 15 / 25`), serta export Excel 2-sheet & PDF bergrafik (`exports/pdf/material-distribution.blade.php`).
+  - **Salin Ringkasan Pagi 07:00 (WhatsApp):** Tombol `Salin WA 07:00` di header Dashboard dan `Salin WA` di panel Prioritas Stock menyalin ringkasan berformat WhatsApp sesuai filter aktif dengan mekanisme `navigator.clipboard`, *fallback* `execCommand`, dan kotak teks manual.
+  - **Anti-bug segmen grafik Alpine:** Dilarang menggabungkan `x-show` dengan `:style="'...'"` (format string) pada segmen batang grafik karena evaluasi `:style` akan menimpa `display: none`. Wajib gunakan `<template x-if="...">` atau array segmen yang hanya berisi nilai `> 0`.
+  - **Legenda & estetika kanvas:** Tanpa kotak legenda abu; garis target legenda `.dsw-tgt` selebar `28px` agar terbaca jelas sebagai garis putus-putus. Garis bantu solid tipis (`border-slate-100`). Header panel (filter sampai Excel/PDF) wajib sinkron dengan `ExportController`.
+- **Dashboard & Grafik Delay:** Bagian besar dibagi tab `.ptabs` memakai `x-show` (bukan `x-if`) dengan hash URL. KPI selalu satu pita `.kpis` di luar tab. Grafik batang bulanan memakai satu ramp warna biru (`monthColor`), angka di atas batang memakai `text-slate-700`, dan pengelompokan bulan lintas tahun wajib memakai kunci `YYYY-MM` (`month_key`).
+- **Nomor Lot Material Out:** Prefix 4 karakter (`[YY][A–L][Kode Proses]`) dikunci otomatis berdasarkan waktu server dan proses BOM baik di UI scanner maupun validasi backend `MaterialOutController::store()`; koreksi `verifyBatch` untuk Lot bulan sebelumnya tetap diizinkan.
 - **Lot Tracer:** Istilah umur lot diseragamkan menjadi **Durasi** (`Durasi: n Hr`, filter `Semua Durasi`, kolom Excel `Durasi (Hr)`). Penutupan lot (satuan maupun `Tutup Massal` 2 tab) wajib mencatat `finished_at` dan `finished_by` (`Ditutup Oleh`); lot `0%` belum produksi diblokir dari tutup massal.
 - **Stock Adjustment & Akurasi STO:** Rumus akurasi terpusat di `StockAdjustment::calculateAccuracyPct()` (khusus kategori `STOCK OPNAME`, selisih `0` diizinkan tersimpan sebagai akurasi `100%`, non-STO bernilai `-`). Kolom akurasi tampil sebagai angka polos tanpa badge; chip `RATA STO`, filter `Akurasi < (%)`, dan pengurutan (`Terbaru`, `Akurasi Terendah`, `Akurasi Tertinggi`) wajib sinkron ke Export Excel & PDF. Form input wajib membawa `expected_qty_system` untuk mencegah bentrok saldo antar-transaksi bersamaan.
 - **Foto Visual Part & Cetak Label QR (`qr-print.blade.php`):**
@@ -88,25 +111,25 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 - **Aturan `SoftDeletes` (`Item` & `Bom`):**
   - Transaksi baru (`store`, `lookup`, dropdown aktif, refresh `InventoryStock`): wajib hanya menerima item & BOM aktif (`whereNull('deleted_at')`), termasuk memeriksa seluruh saudara output (`MO-`/`CB-`) dan komponen pendamping.
   - Histori, Lot lama/berjalan, koreksi, dan Export histori: wajib memakai `withTrashed()` dengan urutan prioritas `orderByRaw('deleted_at IS NULL DESC')->orderBy('id', 'asc')` agar BOM aktif selalu diutamakan di atas BOM arsip.
-- **Anti-Deadlock & Anti-N+1:** Kunci beberapa stok dengan `lockForUpdate()` wajib diurutkan `sort($ids, SORT_NUMERIC)` lebih dulu; koleksi `LotTracer` pada loop wajib menggunakan `LotTracer::preloadForCollection()`.
+- **Anti-Deadlock & Anti-N+1:** Kunci beberapa stok dengan `lockForUpdate()` wajib diurutkan `sort($ids, SORT_NUMERIC)` lebih dulu; transaksi mutasi stok memakai `DB::transaction(..., 3)`; koleksi `LotTracer` pada loop wajib menggunakan `LotTracer::preloadForCollection()`.
 
 ### D. Keamanan, Rate Limiting, Storage, & Logging Produksi
 - **Keamanan Input & Output:** Validasi ketat semua input (termasuk MIME & ukuran upload Excel/foto), hindari `{!! !!}` pada data mentah user, pastikan proteksi CSRF aktif di semua form mutasi, dan auto-logout instan berlaku untuk akun berstatus `INACTIVE`.
-- **Rate Limiting:** Endpoint auth (`login`, `register`, lupa password, kirim tautan reset), AJAX `lookup` scanner, upload preview Excel, dan export laporan berat wajib memiliki batas *throttle* yang wajar agar tahan *brute-force* dan spam klik tanpa mengganggu kecepatan kerja operator.
+- **Rate Limiting:** Endpoint auth (`login`, `register`, lupa password, kirim tautan reset), AJAX `lookup`/`info`, mutasi transaksi `POST`, upload preview Excel, dan export laporan berat wajib memiliki batas *throttle* yang wajar agar tahan *brute-force* dan spam klik tanpa mengganggu kecepatan kerja operator.
 - **Kebersihan Storage:** Setiap kegagalan transaksi setelah unggah file wajib menghapus file yang terlanjur disimpan (anti file yatim di `storage/app/public/items` dan file sementara upload).
-- **Error Tracking & Logging:** Blok `catch (\Throwable)` pada operasi kritis wajib mencatat `Log::error` dengan konteks terstruktur (`user_id`, `error`) tanpa membocorkan *stack trace* mentah ke layar; produksi menggunakan channel log `daily` dan halaman error kustom (`403`, `404`, `419`, `500`, `503`).
+- **Error Tracking & Logging:** Blok `catch (\Throwable)` pada operasi kritis (`store`, `verifyBatch`, `commit`) wajib mencatat `Log::error` dengan konteks terstruktur (`user_id`, `error`) tanpa membocorkan *stack trace* mentah ke layar; produksi menggunakan channel log `daily` dan halaman error kustom (`403`, `404`, `419`, `500`, `503`).
 
 ### E. Checklist Pra-Go-Live & Pemulihan Data (Backup/Recovery)
-- **Lingkungan Produksi:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL` domain permanen pabrik dengan HTTPS/SSL aktif (wajib untuk izin kamera scanner HP), jalankan `php artisan storage:link` dan `php artisan optimize`.
-- **Migrasi Aman:** Gunakan `php artisan migrate` untuk setiap pembaruan skema; **dilarang** menjalankan `migrate:fresh` pada database produksi.
-- **Backup & Recovery:** Buat **Snapshot Master Bersih** (`.sql` berisi `users`, `companies`, `processes`, `items`, `boms`) tepat sebelum mulai transaksi lapangan agar ID permanen stiker QR terjaga. Jadwalkan backup harian `.sql` database bersama folder `storage/app/public/items/`.
+- **Lingkungan Produksi:** `APP_ENV=production`, `APP_DEBUG=false`, `APP_TIMEZONE=Asia/Jakarta`, `QUEUE_CONNECTION=sync`, `SESSION_LIFETIME=480`, `SESSION_SECURE_COOKIE=true`, `APP_URL` domain permanen pabrik dengan HTTPS/SSL aktif (wajib untuk izin kamera scanner HP), jalankan `php artisan storage:link` dan `php artisan optimize`.
+- **Migrasi Aman:** Gunakan `php artisan migrate --force` untuk setiap pembaruan skema; `DB::prohibitDestructiveCommands()` memblokir `migrate:fresh`/`db:wipe` pada lingkungan produksi.
+- **Backup & Recovery:** Buat **Snapshot Master Bersih** (`.sql` berisi `users`, `companies`, `processes`, `items`, `boms`) tepat sebelum mulai transaksi lapangan agar ID permanen stiker QR terjaga. Jalankan backup harian via `php artisan app:backup-database` (terkompresi `.sql.gz`) bersama folder `storage/app/public/items/`.
 
 ### F. Regression Test & Guardrail Wajib Setiap Perbaikan
 - Setiap bug yang ditemukan saat audit atau uji lapangan wajib dikunci dengan tes baru di `tests/Feature/StabilizationRegressionTest.php` agar tidak pernah kambuh.
 - Perubahan kode belum dianggap selesai sebelum seluruh checklist berikut lulus:
   1. `php artisan optimize:clear`
   2. `npm run build` (bila ada perubahan CSS/JS atau penambahan utility Tailwind di Blade)
-  3. `php artisan test` lulus 100% (termasuk pemindaian statis Blade anti-`this.$el`, anti-`Function()`, anti-simbol dekoratif Dashboard, dan verifikasi `.bdg` Detail Stock).
+  3. `php artisan test` lulus 100% (termasuk pemindaian statis Blade anti-`this.$el`, anti-`Function()`, anti-simbol dekoratif Dashboard, anti-`x-show`+`:style` grafik, dan verifikasi `.bdg` Detail Stock).
 
 ---
 
@@ -125,24 +148,24 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
 
 ## 4. Prompt Standar Audit Menyeluruh (Full-Stack Production & UX Audit)
 
-Gunakan protokol berikut setiap kali melakukan audit menyeluruh per gelombang batch pada DRC Stock Control (mengacu pada seluruh aturan di Bagian 1–3). Jangan menebak isi file yang belum dibaca dan jangan langsung mengubah kode sebelum daftar temuan disepakati.
+Gunakan protokol berikut setiap kali melakukan audit menyeluruh per gelombang batch pada DRC Stock Control (mengacu pada seluruh aturan di Bagian 0–3). Jangan menebak isi file yang belum dibaca dan jangan langsung mengubah kode sebelum daftar temuan disepakati.
 
 ### Prinsip Audit
 1. **Berbasis Bukti Kode Aktual:** Setiap temuan wajib mencantumkan nama file, baris/method terkait, dan dampak nyatanya pada operasional pabrik.
 2. **Rapikan Tanpa Ubah Fungsi:** Perbaikan tampilan, responsivitas mobile, simetri, bahasa, dan tombol ikon tidak boleh mengubah fungsi, route, nama field input, kontrak Export, maupun karakter desain Navy Console yang sudah ada.
 3. **Standar Profesional Industri:** Sesuaikan bahasa layar dengan standar operasional manufaktur yang ringkas dan jelas; pangkas penjelasan bertele-tele bergaya AI dan ganti tombol teks buka/tutup dengan ikon rapi ber-tooltip.
-4. **Skala Realistis:** Fokus pada keandalan aplikasi internal pabrik (Laravel + MySQL + 1 server/VPS + HP scanner).
+4. **Skala Realistis:** Fokus pada keandalan aplikasi internal pabrik (Laravel + MySQL + 1 server/subdomain + HP scanner).
 
 ### 9 Dimensi Pemeriksaan Wajib
 1. **APIs & Logika Bisnis (Backend):** Transaksi atomik (`DB::transaction`, `lockForUpdate` urut ID), anti stok minus, konsistensi rumus BOM/kalkulator/akumulasi/akurasi STO, aturan `SoftDeletes`, dan sinkronisasi filter layar vs `ExportController`.
 2. **Auth, RBAC (4 Role), & Keamanan:** Isolasi akses `PPIC`, `STAFF_MATERIAL`, `STAFF_FG`, `STAFF_QC` di semua route/AJAX/export/print; privasi `Qty PO`; validasi input & file upload (MIME/ukuran/ekstensi); anti XSS (`{!! !!}`), SQLi, CSRF, mass-assignment, dan IDOR.
-3. **Rate Limiting:** Kecukupan throttle pada login, register, lupa password, kirim link reset, AJAX `lookup` scanner, upload preview Excel, dan export berat.
+3. **Rate Limiting:** Kecukupan throttle pada login, register, lupa password, kirim link reset, AJAX `lookup`/`info`, mutasi transaksi, upload preview Excel, dan export berat.
 4. **Database, Storage, & Performa:** Deteksi query N+1, query berulang dalam 1 request, kelengkapan indeks DB, anti file yatim di `storage`, efisiensi render Alpine/DOM (anti-lag), serta ketergantungan aset eksternal (font/CDN).
 5. **Error Tracking & Logs:** Blok `try/catch` yang aman (tidak membocorkan error mentah ke user), pencatatan `Log::error` terstruktur, konfigurasi rotasi log `daily`, serta konsistensi halaman error kustom (`403`/`404`/`419`/`500`/`503`).
 6. **Frontend Desktop & Simetri Navy Console:** Kepatuhan terhadap class baku `resources/css/app.css`, simetri filter bar/tombol/badge/tabel, bebas simbol dekoratif terlarang, dan bebas scrollbar horizontal di modal.
 7. **Responsivitas Mobile / POV HP (`360px–430px`):** Periksa tampilan pada layar ponsel untuk seluruh halaman (Desktop yang diakses lewat HP, Dashboard, Modal, Auth, Portal Scanner, Kartu Item, dan seluruh halaman Scanner transaksi) — pastikan bebas *overflow* horizontal, tombol & filter tidak terpotong/bertumpuk, tabel *scroll* bersih di `.tbl-wrap`, modal muat vertikal, dan kontrol nyaman disentuh di lapangan.
 8. **Copywriting & Ergonomi Kontrol:** Identifikasi halaman/modal yang terlalu ramai teks, penjelasan panjang, istilah programmer, atau tombol teks buka/tutup (seperti `Tutup Penjelasan` / `Sembunyikan Daftar`) yang lebih profesional bila diganti ikon dengan `title`/`aria-label`. Sertakan perbandingan ringkas `Sebelum -> Sesudah`.
-9. **Kesiapan Deployment & Recovery:** Evaluasi `.env.example`, `config/*`, `session`, `filesystems`, `database`, `logging`, dan cakupan automated test (`tests/Feature/*`).
+9. **Kesiapan Deployment & Recovery:** Evaluasi `.env.example`, `config/*`, `session`, `filesystems`, `database`, `logging`, backup otomatis, dan cakupan automated test (`tests/Feature/*`).
 
 ### Format Output Audit Wajib
 Kelompokkan temuan ke dalam 4 prioritas:

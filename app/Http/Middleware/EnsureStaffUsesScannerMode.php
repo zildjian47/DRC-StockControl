@@ -13,6 +13,10 @@ class EnsureStaffUsesScannerMode
         $user = $request->user();
 
         if ($user && !$user->isPpic() && $request->query('mode') !== 'scanner') {
+            if ($request->hasSession()) {
+                $request->session()->reflash();
+            }
+
             $routeName = $request->route()?->getName();
             if ($routeName) {
                 return redirect()->route($routeName, array_merge($request->query(), ['mode' => 'scanner']));

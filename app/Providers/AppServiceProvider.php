@@ -4,8 +4,10 @@ namespace App\Providers;
 
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -20,6 +22,15 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Carbon::setLocale((string) config('app.locale', 'id'));
+
+        // Cegah eksekusi tidak sengaja migrate:fresh / migrate:refresh / migrate:reset / db:wipe di produksi
+        DB::prohibitDestructiveCommands($this->app->isProduction());
+
+        // Terapkan daftar Trusted Proxies dari config (kompatibel penuh dengan php artisan config:cache)
+        $trustedProxies = config('security.trusted_proxies', ['127.0.0.1', '::1']);
+        if (!empty($trustedProxies)) {
+            TrustProxies::at($trustedProxies);
+        }
 
         View::composer('layouts.navigation', function ($view) {
             $user  = Auth::user();
