@@ -1,9 +1,30 @@
 <x-app-layout>
+    @php
+        $waSummaryMeta = [
+            'date_label'     => \Carbon\Carbon::now()->translatedFormat('l, d F Y'),
+            'very_low_count' => (int) $veryLowItems,
+            'low_count'      => (int) $lowStockItems,
+            'running_lots'   => (int) $runningLots,
+            'delay_count'    => (int) $delayCount,
+        ];
+    @endphp
+
     <x-slot name="header">
         <x-page-header title="Dashboard Produksi"
-                       subtitle="{{ \Carbon\Carbon::now()->translatedFormat('l, d F Y') }}">
+                       subtitle="{{ $waSummaryMeta['date_label'] }}">
             <x-slot name="actions">
-                <span class="btn-group">
+                <span class="btn-group"
+                      x-data="{ waCopied: false, waTimer: null }"
+                      @wa-summary-copied.window="waCopied = true; clearTimeout(waTimer); waTimer = setTimeout(() => waCopied = false, 2500)">
+                    <button type="button"
+                            class="btn"
+                            :class="waCopied ? 'btn-primary' : ''"
+                            @click="$dispatch('copy-wa-summary')"
+                            title="Salin ringkasan Stock 07:00 siap tempel ke WhatsApp">
+                        <x-icon name="copy" x-show="!waCopied" />
+                        <x-icon name="check" x-show="waCopied" x-cloak />
+                        <span x-text="waCopied ? 'Tersalin' : 'Salin WA 07:00'"></span>
+                    </button>
                     <a href="{{ route('exports.stock', ['format' => 'xlsx', 'snapshot_mode' => '07', 'source' => 'dashboard_stock_07']) }}"
                        class="btn"
                        title="Export seluruh posisi Stock 07:00 ke Excel (.xlsx)">
@@ -233,7 +254,8 @@
 
             {{-- 4. PRIORITAS STOCK --}}
             <section class="panel"
-                     x-data="morningPriorityTable({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from(route('exports.stock')) }})">
+                     x-data="morningPriorityTable({{ Js::from($dashboardItems) }}, {{ Js::from($allCompaniesList) }}, {{ Js::from(route('exports.stock')) }}, {{ Js::from($waSummaryMeta) }})"
+                     @copy-wa-summary.window="copyWaSummary()">
                 <div class="panel-head" style="position: static;">
                     <div class="panel-title">
                         <span>Prioritas Stock</span>
@@ -271,6 +293,14 @@
                         </button>
 
                         <span class="btn-group">
+                            <button type="button" class="btn btn-sm"
+                                    :class="waCopied ? 'btn-primary' : ''"
+                                    @click="copyWaSummary()"
+                                    title="Salin ringkasan Prioritas Stock 07:00 sesuai filter aktif untuk WhatsApp">
+                                <x-icon name="copy" x-show="!waCopied" />
+                                <x-icon name="check" x-show="waCopied" x-cloak />
+                                <span x-text="waCopied ? 'Tersalin' : 'Salin WA'"></span>
+                            </button>
                             <button type="button" class="btn btn-sm" @click="exportPriority('xlsx')"
                                     title="Export Prioritas Stock 07:00 sesuai filter aktif ke Excel (.xlsx)">
                                 <x-icon name="download" />
@@ -283,6 +313,18 @@
                             </button>
                         </span>
                     </div>
+                </div>
+
+                {{-- Fallback manual jika browser membatasi salin clipboard otomatis --}}
+                <div x-show="waFallbackText !== ''" x-cloak class="px-4 py-3 bg-slate-50 border-b border-slate-200 space-y-2">
+                    <div class="flex items-center justify-between gap-2 text-xs">
+                        <span class="font-semibold text-slate-700">Browser membatasi salin otomatis. Tekan Ctrl+C untuk menyalin ringkasan WhatsApp di bawah:</span>
+                        <button type="button" class="btn btn-sm" @click="waFallbackText = ''">Tutup</button>
+                    </div>
+                    <textarea x-ref="waFallbackArea" readonly rows="7"
+                              class="w-full text-xs font-mono p-2.5 rounded border border-slate-300 bg-white text-slate-800"
+                              x-model="waFallbackText"
+                              @focus="$el.select()"></textarea>
                 </div>
 
                 <div class="tbl-wrap tbl-no-freeze" style="max-height: 540px;">
@@ -1512,15 +1554,158 @@
     <x-material-info-modal />
 
     <script>
-        function morningPriorityTable(items, companies, exportBase) {
+        function morningPriorityTable(items, companies, exportBase, waMeta) {
             return {
                 items: items || [],
                 companies: companies || [],
                 exportBase: exportBase,
+                waMeta: waMeta || {},
                 q: '',
                 fGroup: 'TARGET_PROD',
                 fCompany: '',
+                waCopied: false,
+                waTimer: null,
+                waFallbackText: '',
 
+                groupLabel(code) {
+                    const map = {
+                        TARGET_PROD: 'FG + FG/KOMPONEN',
+                        MATERIAL: 'Material (RM + KOMPONEN + FG/KOMPONEN)',
+                        FG: 'FG',
+                        'FG/KOMPONEN': 'FG/KOMPONEN',
+                        KOMPONEN: 'KOMPONEN',
+                        RM: 'RM',
+                        TRANSIT: 'TRANSIT',
+                        ALL: 'Semua Tipe'
+                    };
+                    return map[code] || code;
+                },
+                companyFilterLabel() {
+                    if (!this.fCompany) return 'Semua Perusahaan';
+                    const found = this.companies.find(c => String(c.id) === String(this.fCompany));
+                    return found ? `${found.code} - ${found.name}` : 'Perusahaan Terpilih';
+                },
+                formatWaLine(row, num) {
+                    const tag = row.status_07 === 'EMPTY STOCK'
+                        ? 'EMPTY'
+                        : (row.status_07 === 'VERY LOW' ? 'VERY LOW' : 'LOW');
+                    const partIdentity = (row.part_no && row.part_no !== '-')
+                        ? `${row.part_no} - ${row.part_name}`
+                        : row.part_name;
+                    const tgtText = Number(row.std_day_2 || 0) > 0
+                        ? `${row.std_day_2} ${row.uom}`
+                        : '-';
+                    return [
+                        `${num}. [${tag}] ${partIdentity} [${row.company_code}]`,
+                        `   Stock 07:00: ${row.stock_07} ${row.uom} (${row.ratio_07} Hr) | Target 2 Hr: ${tgtText} | WIP: ${row.wip_active} ${row.uom}`
+                    ].join('\n');
+                },
+                buildWaSummaryText() {
+                    const meta = this.waMeta || {};
+                    const rows = this.priorityRows;
+                    const maxItems = 15;
+                    const shown = rows.slice(0, maxItems);
+                    const critRows = shown.filter(r => ['EMPTY STOCK', 'VERY LOW'].includes(r.status_07));
+                    const lowRows = shown.filter(r => r.status_07 === 'LOW STOCK');
+
+                    const lines = [
+                        '*RINGKASAN STOCK 07:00 WIB*',
+                        'PT. Dian Raya Cipta',
+                        meta.date_label || '',
+                        '',
+                        '*STATUS UMUM*',
+                        `- Stock Kritis (< 1 Hr): ${meta.very_low_count ?? 0} item`,
+                        `- Stock Rendah (< 2 Hr): ${meta.low_count ?? 0} item`,
+                        `- Lot WIP Aktif: ${meta.running_lots ?? 0} lot`,
+                        `- Delay Delivery Hari Ini: ${meta.delay_count ?? 0} kasus`,
+                        ''
+                    ];
+
+                    if (rows.length === 0) {
+                        lines.push('*PRIORITAS STOCK 07:00*');
+                        lines.push('Semua item pada filter ini dalam kondisi aman (>= Target 2 Hr).');
+                    } else {
+                        let seq = 1;
+                        if (critRows.length > 0) {
+                            lines.push('*PRIORITAS PRODUKSI (EMPTY & VERY LOW)*');
+                            critRows.forEach(r => {
+                                lines.push(this.formatWaLine(r, seq++));
+                            });
+                        }
+                        if (lowRows.length > 0) {
+                            if (critRows.length > 0) lines.push('');
+                            lines.push('*LOW STOCK (< TARGET 2 HR)*');
+                            lowRows.forEach(r => {
+                                lines.push(this.formatWaLine(r, seq++));
+                            });
+                        }
+                        if (rows.length > maxItems) {
+                            lines.push('');
+                            lines.push(`... dan ${rows.length - maxItems} item lainnya (lihat lengkap di Excel/PDF 07:00)`);
+                        }
+                    }
+
+                    const filterInfo = [this.groupLabel(this.fGroup), this.companyFilterLabel()];
+                    if (this.q.trim()) {
+                        filterInfo.push(`Cari: "${this.q.trim()}"`);
+                    }
+
+                    lines.push('');
+                    lines.push(`_Filter: ${filterInfo.join(' | ')}_`);
+                    lines.push('_Sumber: DRC Stock Control (07:00 WIB)_');
+
+                    return lines.join('\n');
+                },
+                async copyWaSummary() {
+                    const text = this.buildWaSummaryText();
+                    let ok = false;
+
+                    if (navigator.clipboard && window.isSecureContext) {
+                        try {
+                            await navigator.clipboard.writeText(text);
+                            ok = true;
+                        } catch (e) {
+                            ok = false;
+                        }
+                    }
+
+                    if (!ok) {
+                        const ta = document.createElement('textarea');
+                        ta.value = text;
+                        ta.setAttribute('readonly', '');
+                        ta.style.position = 'fixed';
+                        ta.style.top = '-9999px';
+                        ta.style.left = '-9999px';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        ta.setSelectionRange(0, text.length);
+                        try {
+                            ok = document.execCommand('copy');
+                        } catch (e) {
+                            ok = false;
+                        }
+                        document.body.removeChild(ta);
+                    }
+
+                    if (ok) {
+                        this.waFallbackText = '';
+                        this.waCopied = true;
+                        clearTimeout(this.waTimer);
+                        this.waTimer = setTimeout(() => { this.waCopied = false; }, 2500);
+                        window.dispatchEvent(new CustomEvent('wa-summary-copied'));
+                    } else {
+                        this.waFallbackText = text;
+                        if (location.hash !== '#stok') {
+                            location.hash = 'stok';
+                        }
+                        this.$nextTick(() => {
+                            if (this.$refs.waFallbackArea) {
+                                this.$refs.waFallbackArea.focus();
+                                this.$refs.waFallbackArea.select();
+                            }
+                        });
+                    }
+                },
                 exportPriority(format) {
                     const params = new URLSearchParams();
                     params.set('format', format || 'xlsx');

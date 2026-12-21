@@ -1043,4 +1043,37 @@ class StabilizationRegressionTest extends TestCase
         ]))->assertOk();
         $this->assertStringContainsString('application/pdf', (string) $pdfDistDays->headers->get('Content-Type'));
     }
+
+    public function test_dashboard_wa_summary_copy_controls_and_icon_are_available(): void
+    {
+        $this->withoutVite();
+
+        $ppic     = $this->createPpic();
+        $customer = Company::create(['company_code' => 'CUS-WA', 'company_name' => 'PT Customer WA', 'type_company' => 'CUSTOMER']);
+        $calc     = Item::calculatePoKanbanStd(2000, 20, 50);
+
+        $fg = Item::create([
+            'part_no'         => 'FG-WA-01',
+            'part_name'       => 'PART PRIORITAS WA',
+            'type'            => 'FG',
+            'uom'             => 'PCS',
+            'company_id'      => $customer->id,
+            'qty_po'          => 2000,
+            'working_days'    => 20,
+            'qty_kanban'      => 50,
+            'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+            'std_day_1'       => $calc['std_day_1'],
+        ]);
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        $iconBlade = file_get_contents(resource_path('views/components/icon.blade.php')) ?: '';
+        $this->assertStringContainsString("'copy'", $iconBlade, 'Ikon SVG copy wajib tersedia di components/icon.blade.php.');
+
+        $resp = $this->actingAs($ppic)->get(route('dashboard'))->assertOk();
+        $resp->assertSee('Salin WA 07:00', false);
+        $resp->assertSee('Salin WA', false);
+        $resp->assertSee('copyWaSummary()', false);
+        $resp->assertSee('buildWaSummaryText()', false);
+        $resp->assertSee('*RINGKASAN STOCK 07:00 WIB*', false);
+    }
 }

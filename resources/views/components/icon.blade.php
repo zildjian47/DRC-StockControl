@@ -20,6 +20,7 @@ $p = [
  'bell'          => '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>',
  'logout'        => '<path d="M9 4H4v16h5M16 8l4 4-4 4M20 12H9"/>',
  'check'         => '<path d="M4 12l5 5L20 6"/>',
+ 'copy'          => '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
  'plus'          => '<path d="M12 5v14M5 12h14"/>',
  'minus'         => '<path d="M5 12h14"/>',
  'menu'          => '<path d="M4 6h16M4 12h16M4 18h16"/>',
