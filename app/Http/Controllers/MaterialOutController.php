@@ -350,7 +350,7 @@ class MaterialOutController extends Controller
             ]);
         }
 
-        // STEP 2: Validasi Target Output & muat grup BOM aktif + stok pendamping + existing lots terbaru
+        // STEP 2: Validasi Target Output & muat grup BOM aktif + stok pendamping + existing lots bulan berjalan
         $materialItem = Item::with(['company', 'inventoryStock'])->find((int) $request->query('material_item_id', 0));
         if (!$materialItem) {
             return response()->json([
@@ -477,7 +477,13 @@ class MaterialOutController extends Controller
             ]);
         }
 
-        $existingLots = LotTracer::distinct()->pluck('lot_number')->values()->all();
+        // Cukup kirim Lot periode berjalan (prefix YY + bulan A-L) karena Lot baru dikunci pada periode server
+        $periodMeta   = $this->currentLotPeriodMeta();
+        $existingLots = LotTracer::where('lot_number', 'like', $periodMeta['period'] . '%')
+            ->distinct()
+            ->pluck('lot_number')
+            ->values()
+            ->all();
 
         return response()->json([
             'ok'               => true,
@@ -485,7 +491,7 @@ class MaterialOutController extends Controller
             'item'             => $formatItem($item),
             'candidate_groups' => $candidateGroups,
             'existing_lots'    => $existingLots,
-            'lot_period_meta'  => $this->currentLotPeriodMeta(),
+            'lot_period_meta'  => $periodMeta,
         ]);
     }
 
@@ -624,8 +630,11 @@ class MaterialOutController extends Controller
             }
         }
 
+        // Hitung Std Day 1 di luar kunci database agar durasi lockForUpdate() minimal
+        $stdMap = Item::computeStdDay1Map();
+
         try {
-            DB::transaction(function () use ($request, $materialItem, $triggerBomsInGroup, $groupKey, $qtyOut, $companionDeductions) {
+            DB::transaction(function () use ($request, $materialItem, $triggerBomsInGroup, $groupKey, $qtyOut, $companionDeductions, $stdMap) {
                 if (LotTracer::where('lot_number', $request->lot_number)->lockForUpdate()->exists()) {
                     throw new \RuntimeException("Nomor Lot {$request->lot_number} sudah terdaftar.");
                 }
@@ -660,14 +669,20 @@ class MaterialOutController extends Controller
                     }
                 }
 
-                $matStock->current_stock = round((float) $matStock->current_stock - $qtyOut, 2);
-                $matStock->status_stock  = $matStock->calculateDynamicStatus();
+                $nextMatStock            = round((float) $matStock->current_stock - $qtyOut, 2);
+                $matStock->current_stock = $nextMatStock;
+                $matStock->status_stock  = array_key_exists((int) $materialItem->id, $stdMap)
+                    ? InventoryStock::classifyStatus($nextMatStock, (float) $stdMap[(int) $materialItem->id])
+                    : $matStock->calculateDynamicStatus();
                 $matStock->save();
 
                 foreach ($companionDeductions as $cId => $cData) {
                     $cStock                = $lockedStocks[(int) $cId];
-                    $cStock->current_stock = round((float) $cStock->current_stock - $cData['needed'], 2);
-                    $cStock->status_stock  = $cStock->calculateDynamicStatus();
+                    $nextCompStock         = round((float) $cStock->current_stock - $cData['needed'], 2);
+                    $cStock->current_stock = $nextCompStock;
+                    $cStock->status_stock  = array_key_exists((int) $cId, $stdMap)
+                        ? InventoryStock::classifyStatus($nextCompStock, (float) $stdMap[(int) $cId])
+                        : $cStock->calculateDynamicStatus();
                     $cStock->save();
                 }
 
@@ -703,9 +718,19 @@ class MaterialOutController extends Controller
                         'status_lot'          => 'ON PROGRESS',
                     ]);
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan transaksi Material Out.', [
+                'user_id'          => Auth::id(),
+                'material_item_id' => $materialItem->id,
+                'target_item_id'   => $targetItem->id,
+                'lot_number'       => $request->lot_number,
+                'error'            => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Material Out. Silakan coba lagi.');
         }
 
         $redirectParams = $request->input('mode') === 'scanner' ? ['mode' => 'scanner'] : [];
@@ -726,10 +751,11 @@ class MaterialOutController extends Controller
             ->orderByRaw('deleted_at IS NULL DESC')
             ->orderBy('id', 'asc')
             ->get();
+        $stdMap    = Item::computeStdDay1Map();
         $processed = 0;
 
         try {
-            DB::transaction(function () use ($items, $allBoms, &$processed) {
+            DB::transaction(function () use ($items, $allBoms, $stdMap, &$processed) {
                 foreach ($items as $id => $data) {
                     $newQty = StockAdjustmentController::parseSignedCalculatorValue($data['actual_qty'] ?? null);
                     if ($newQty === null || $newQty <= 0) {
@@ -845,7 +871,9 @@ class MaterialOutController extends Controller
                         }
 
                         $matStock->current_stock = $nextMatStock;
-                        $matStock->status_stock  = $matStock->calculateDynamicStatus();
+                        $matStock->status_stock  = array_key_exists((int) $matOut->material_item_id, $stdMap)
+                            ? InventoryStock::classifyStatus($nextMatStock, (float) $stdMap[(int) $matOut->material_item_id])
+                            : $matStock->calculateDynamicStatus();
                         $matStock->save();
 
                         foreach ($companionDiffs as $cId => $diffComp) {
@@ -853,8 +881,11 @@ class MaterialOutController extends Controller
                                 continue;
                             }
                             $cStock                = $lockedStocks[(int) $cId];
-                            $cStock->current_stock = round((float) $cStock->current_stock - $diffComp, 2);
-                            $cStock->status_stock  = $cStock->calculateDynamicStatus();
+                            $nextCompStock         = round((float) $cStock->current_stock - $diffComp, 2);
+                            $cStock->current_stock = $nextCompStock;
+                            $cStock->status_stock  = array_key_exists((int) $cId, $stdMap)
+                                ? InventoryStock::classifyStatus($nextCompStock, (float) $stdMap[(int) $cId])
+                                : $cStock->calculateDynamicStatus();
                             $cStock->save();
                         }
 
@@ -904,7 +935,7 @@ class MaterialOutController extends Controller
 
                     $processed++;
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {

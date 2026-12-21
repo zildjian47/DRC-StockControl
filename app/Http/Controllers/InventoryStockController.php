@@ -14,13 +14,20 @@ class InventoryStockController extends Controller
 
     public function index(Request $request)
     {
-        $existingItemIds = InventoryStock::pluck('item_id')->all();
-        $missingItemIds  = Item::whereNotIn('id', $existingItemIds)->pluck('id');
-        foreach ($missingItemIds as $itemId) {
-            InventoryStock::firstOrCreate(
-                ['item_id' => $itemId],
-                ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
-            );
+        $missingItemIds = Item::whereDoesntHave('inventoryStock')->pluck('id')->all();
+        if (!empty($missingItemIds)) {
+            $now = now();
+            foreach (array_chunk($missingItemIds, 500) as $chunk) {
+                $rows = array_map(fn ($itemId) => [
+                    'item_id'       => (int) $itemId,
+                    'current_stock' => 0,
+                    'status_stock'  => 'EMPTY STOCK',
+                    'created_at'    => $now,
+                    'updated_at'    => $now,
+                ], $chunk);
+
+                InventoryStock::insertOrIgnore($rows);
+            }
         }
 
         // Eksplisit whereNull('deleted_at') karena relasi InventoryStock::item() memakai withTrashed()
@@ -28,9 +35,11 @@ class InventoryStockController extends Controller
             ->whereHas('item', fn ($q) => $q->whereNull('deleted_at'))
             ->get();
 
-        // Hitung Std Day 1 seluruh item aktif in-memory (0 N+1 untuk BOM multi-level)
-        $stdMap = Item::computeStdDay1Map();
+        // Hitung Std Day 1 seluruh item aktif in-memory menggunakan koleksi yang sudah dimuat (0 query ulang items)
+        $activeItems = $allStocks->pluck('item')->filter()->values();
+        $stdMap      = Item::computeStdDay1Map($activeItems);
 
+        $idsByNewStatus = [];
         foreach ($allStocks as $st) {
             $itm = $st->item;
             if (!$itm || $itm->trashed()) {
@@ -42,8 +51,20 @@ class InventoryStockController extends Controller
 
             $newStatus = InventoryStock::classifyStatus((float) $st->current_stock, $std1);
             if ($st->status_stock !== $newStatus) {
-                $st->status_stock = $newStatus;
-                $st->save();
+                $st->status_stock            = $newStatus;
+                $idsByNewStatus[$newStatus][] = (int) $st->id;
+            }
+        }
+
+        if (!empty($idsByNewStatus)) {
+            $now = now();
+            foreach ($idsByNewStatus as $newStatus => $ids) {
+                foreach (array_chunk($ids, 500) as $chunk) {
+                    InventoryStock::whereIn('id', $chunk)->update([
+                        'status_stock' => $newStatus,
+                        'updated_at'   => $now,
+                    ]);
+                }
             }
         }
 

@@ -11,7 +11,9 @@ use App\Models\MaterialReturn;
 use App\Models\Process;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
@@ -67,6 +69,7 @@ class BomController extends Controller
 
         $trashedGroupCount = Bom::onlyTrashed()
             ->select('bom_group', 'process_id', 'output_item_id')
+            ->distinct()
             ->get()
             ->groupBy(fn ($b) => !empty($b->bom_group)
                 ? $b->bom_group
@@ -278,10 +281,20 @@ class BomController extends Controller
             return back()->withInput()->with('error', 'Resep BOM ditolak karena membentuk siklus melingkar (Circular BOM) antar item.');
         }
 
-        DB::transaction(function () use ($rowsToInsert) {
-            Bom::insert($rowsToInsert);
-            InventoryStock::refreshAllActiveStatuses();
-        });
+        try {
+            DB::transaction(function () use ($rowsToInsert) {
+                Bom::insert($rowsToInsert);
+                InventoryStock::refreshAllActiveStatuses();
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan resep BOM.', [
+                'user_id'   => Auth::id(),
+                'bom_group' => $bomGroup,
+                'error'     => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan resep BOM. Silakan coba lagi.');
+        }
 
         return redirect()->route('boms.index')->with('success', "Resep BOM ({$bomGroup}) berhasil disimpan.");
     }
@@ -326,32 +339,34 @@ class BomController extends Controller
             }
         }
 
-        if ($isUsed) {
-            DB::transaction(function () use ($bom) {
-                if (!empty($bom->bom_group)) {
-                    Bom::where('bom_group', $bom->bom_group)->delete();
-                } else {
-                    Bom::where('process_id', $bom->process_id)
-                        ->where('output_item_id', $bom->output_item_id)
-                        ->delete();
-                }
-                InventoryStock::refreshAllActiveStatuses();
-            });
+        try {
+            DB::transaction(function () use ($bom, $isUsed) {
+                $query = !empty($bom->bom_group)
+                    ? Bom::where('bom_group', $bom->bom_group)
+                    : Bom::where('process_id', $bom->process_id)->where('output_item_id', $bom->output_item_id);
 
+                if ($isUsed) {
+                    $query->delete();
+                } else {
+                    $query->forceDelete();
+                }
+
+                InventoryStock::refreshAllActiveStatuses();
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menghapus/menonaktifkan resep BOM.', [
+                'user_id'   => Auth::id(),
+                'bom_group' => $groupLabel,
+                'error'     => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat memproses resep BOM. Silakan coba lagi.');
+        }
+
+        if ($isUsed) {
             return redirect()->route('boms.index')
                 ->with('success', "Kelompok resep BOM ({$groupLabel}) dinonaktifkan dan dipindahkan ke arsip BOM Nonaktif. Histori & Lot lama tetap terjaga.");
         }
-
-        DB::transaction(function () use ($bom) {
-            if (!empty($bom->bom_group)) {
-                Bom::where('bom_group', $bom->bom_group)->forceDelete();
-            } else {
-                Bom::where('process_id', $bom->process_id)
-                    ->where('output_item_id', $bom->output_item_id)
-                    ->forceDelete();
-            }
-            InventoryStock::refreshAllActiveStatuses();
-        });
 
         return redirect()->route('boms.index')
             ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil dihapus permanen.");
@@ -404,17 +419,28 @@ class BomController extends Controller
                 ->with('error', "Resep BOM ({$groupLabel}) tidak dapat diaktifkan kembali karena membentuk siklus melingkar (Circular BOM) dengan resep BOM aktif saat ini.");
         }
 
-        DB::transaction(function () use ($bom) {
-            if (!empty($bom->bom_group)) {
-                Bom::onlyTrashed()->where('bom_group', $bom->bom_group)->restore();
-            } else {
-                Bom::onlyTrashed()
-                    ->where('process_id', $bom->process_id)
-                    ->where('output_item_id', $bom->output_item_id)
-                    ->restore();
-            }
-            InventoryStock::refreshAllActiveStatuses();
-        });
+        try {
+            DB::transaction(function () use ($bom) {
+                if (!empty($bom->bom_group)) {
+                    Bom::onlyTrashed()->where('bom_group', $bom->bom_group)->restore();
+                } else {
+                    Bom::onlyTrashed()
+                        ->where('process_id', $bom->process_id)
+                        ->where('output_item_id', $bom->output_item_id)
+                        ->restore();
+                }
+                InventoryStock::refreshAllActiveStatuses();
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('Gagal mengaktifkan kembali resep BOM.', [
+                'user_id'   => Auth::id(),
+                'bom_group' => $groupLabel,
+                'error'     => $e->getMessage(),
+            ]);
+
+            return redirect()->route('boms.trashed')
+                ->with('error', 'Terjadi kesalahan sistem saat mengaktifkan kembali resep BOM. Silakan coba lagi.');
+        }
 
         return redirect()->route('boms.trashed')
             ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil diaktifkan kembali.");
@@ -443,9 +469,16 @@ class BomController extends Controller
             $bomGroups = $boms->pluck('bom_group')->filter()->unique()->values()->all();
 
             if (!empty($bomGroups)) {
-                foreach (LotTracer::whereIn('bom_group', $bomGroups)->select('bom_group', 'lot_number', 'status_lot')->get()->groupBy('bom_group') as $bg => $lRows) {
-                    $lotCountByGroup[$bg]       = $lRows->pluck('lot_number')->unique()->count();
-                    $activeLotCountByGroup[$bg] = $lRows->where('status_lot', 'ON PROGRESS')->pluck('lot_number')->unique()->count();
+                // Agregasi langsung di SQL agar tidak menarik seluruh baris lot_tracers ke memori PHP
+                $lotStats = LotTracer::whereIn('bom_group', $bomGroups)
+                    ->selectRaw("bom_group, COUNT(DISTINCT lot_number) as total_lots, COUNT(DISTINCT CASE WHEN status_lot = 'ON PROGRESS' THEN lot_number END) as active_lots")
+                    ->groupBy('bom_group')
+                    ->get();
+
+                foreach ($lotStats as $stat) {
+                    $bg                         = (string) $stat->bom_group;
+                    $lotCountByGroup[$bg]       = (int) $stat->total_lots;
+                    $activeLotCountByGroup[$bg] = (int) $stat->active_lots;
                 }
 
                 $moCountByGroup = MaterialOut::whereIn('bom_group', $bomGroups)
@@ -466,8 +499,8 @@ class BomController extends Controller
             $unresolvedTgtIds = [];
 
             foreach ($groupedRaw as $rows) {
-                $first = $rows->first();
-                $rawBg = (string) ($first->bom_group ?? '');
+                $first        = $rows->first();
+                $rawBg        = (string) ($first->bom_group ?? '');
                 $foundByGroup = $rawBg !== '' && (
                     ((int) ($lotCountByGroup[$rawBg] ?? 0)) > 0
                     || ((int) ($moCountByGroup[$rawBg] ?? 0)) > 0
@@ -490,6 +523,7 @@ class BomController extends Controller
                     LotTracer::whereIn('material_item_id', $matIds)
                         ->whereIn('target_item_id', $tgtIds)
                         ->select('process_id', 'material_item_id', 'target_item_id', 'lot_number', 'status_lot')
+                        ->distinct()
                         ->get() as $lt
                 ) {
                     $k = $lt->process_id . '|' . $lt->material_item_id . '|' . $lt->target_item_id;

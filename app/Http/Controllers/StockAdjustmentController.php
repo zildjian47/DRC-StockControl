@@ -9,6 +9,7 @@ use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class StockAdjustmentController extends Controller
@@ -281,6 +282,11 @@ class StockAdjustmentController extends Controller
         $qtyDiff      = 0.0;
         $accuracyPct  = null;
 
+        // Hitung Std Day 1 di luar kunci database agar durasi lockForUpdate() minimal
+        $std1 = in_array($item->type, ['FG', 'TRANSIT'], true)
+            ? (float) $item->calculated_std_day_1
+            : (float) (Item::computeStdDay1Map()[$item->id] ?? 0.0);
+
         try {
             // Validasi tegas sesuai mode input agar ekspresi invalid tidak jatuh diam-diam ke kolom lain
             if ($inputMode === 'diff') {
@@ -299,7 +305,7 @@ class StockAdjustmentController extends Controller
                 }
             }
 
-            DB::transaction(function () use ($item, $parsedActual, $parsedDiff, $expectedSys, $inputMode, $type, $request, &$qtyDiff, &$accuracyPct) {
+            DB::transaction(function () use ($item, $parsedActual, $parsedDiff, $expectedSys, $inputMode, $type, $request, $std1, &$qtyDiff, &$accuracyPct) {
                 InventoryStock::firstOrCreate(
                     ['item_id' => $item->id],
                     ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
@@ -362,12 +368,21 @@ class StockAdjustmentController extends Controller
                     'notes'           => $request->notes,
                 ]);
 
-                $stock->current_stock = round($qtyActual, 2);
-                $stock->status_stock  = $stock->calculateDynamicStatus();
+                $nextStock            = round($qtyActual, 2);
+                $stock->current_stock = $nextStock;
+                $stock->status_stock  = InventoryStock::classifyStatus($nextStock, $std1);
                 $stock->save();
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan Stock Adjustment.', [
+                'user_id' => Auth::id(),
+                'item_id' => $item->id,
+                'error'   => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Stock Adjustment. Silakan coba lagi.');
         }
 
         $sign   = $qtyDiff > 0 ? '+' : '';

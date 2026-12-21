@@ -9,6 +9,7 @@ use App\Models\LotTracer;
 use App\Models\MaterialReturn;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -17,6 +18,45 @@ use Illuminate\Validation\Rule;
 
 class MaterialReturnController extends Controller
 {
+    /**
+     * Muat baris BOM (termasuk arsip, prioritas BOM aktif) khusus untuk koleksi Lot terkait
+     * agar lookup scanner & transaksi tidak menarik seluruh tabel boms secara berulang.
+     *
+     * @param  Collection<int, LotTracer>  $lotRows
+     * @return Collection<int, Bom>
+     */
+    private function loadRelevantBomsForLots(Collection $lotRows, bool $withInputItem = false): Collection
+    {
+        if ($lotRows->isEmpty()) {
+            return collect();
+        }
+
+        $targetIds = $lotRows->pluck('target_item_id')->filter()->unique()->values()->all();
+        $bomGroups = $lotRows->pluck('bom_group')->filter()->unique()->values()->all();
+
+        if (empty($targetIds) && empty($bomGroups)) {
+            return collect();
+        }
+
+        $query = Bom::withTrashed()
+            ->where(function ($q) use ($targetIds, $bomGroups) {
+                if (!empty($targetIds)) {
+                    $q->whereIn('output_item_id', $targetIds);
+                }
+                if (!empty($bomGroups)) {
+                    $q->orWhereIn('bom_group', $bomGroups);
+                }
+            })
+            ->orderByRaw('deleted_at IS NULL DESC')
+            ->orderBy('id', 'asc');
+
+        if ($withInputItem) {
+            $query->with('inputItem');
+        }
+
+        return $query->get();
+    }
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -60,14 +100,11 @@ class MaterialReturnController extends Controller
                     ->all();
 
                 if (!empty($activeLotNos)) {
-                    $allBoms = Bom::withTrashed()
-                        ->orderByRaw('deleted_at IS NULL DESC')
-                        ->orderBy('id', 'asc')
-                        ->get();
-
                     $allLotRows = LotTracer::with('targetItem')
                         ->whereIn('lot_number', $activeLotNos)
                         ->get();
+
+                    $relevantBoms = $this->loadRelevantBomsForLots($allLotRows);
 
                     $returnableByMat = [];
                     foreach ($allLotRows->groupBy('lot_number') as $lotRows) {
@@ -81,7 +118,7 @@ class MaterialReturnController extends Controller
                         $first   = $lotRows->first();
                         $maxUsed = 0.0;
                         foreach ($lotRows as $lr) {
-                            $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                            $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $relevantBoms, $lr->bom_group);
                             $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                             $used  = (float) $lr->actual_qty_prod * $usage;
                             if ($used > $maxUsed) {
@@ -285,12 +322,6 @@ class MaterialReturnController extends Controller
             'stock'        => $it->inventoryStock ? (float) $it->inventoryStock->current_stock : 0.0,
         ];
 
-        // Gunakan withTrashed() agar Lot ON PROGRESS yang BOM-nya sudah diarsipkan tetap dapat diretur
-        $allBoms = Bom::withTrashed()
-            ->orderByRaw('deleted_at IS NULL DESC')
-            ->orderBy('id', 'asc')
-            ->get();
-
         if ($step === 1) {
             $candidateLotNos = LotTracer::where('material_item_id', $item->id)
                 ->where('status_lot', 'ON PROGRESS')
@@ -306,6 +337,7 @@ class MaterialReturnController extends Controller
             }
 
             $allLotRows    = LotTracer::with(['targetItem', 'process'])->whereIn('lot_number', $candidateLotNos)->get();
+            $relevantBoms  = $this->loadRelevantBomsForLots($allLotRows);
             $hasReturnable = false;
             $targetsMeta   = [];
 
@@ -316,7 +348,7 @@ class MaterialReturnController extends Controller
                 $first   = $lotRows->first();
                 $maxUsed = 0.0;
                 foreach ($lotRows as $lr) {
-                    $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                    $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $relevantBoms, $lr->bom_group);
                     $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                     $used  = (float) $lr->actual_qty_prod * $usage;
                     if ($used > $maxUsed) {
@@ -417,10 +449,11 @@ class MaterialReturnController extends Controller
             ]);
         }
 
-        $allLotRows = LotTracer::with(['materialItem', 'targetItem'])
+        $allLotRows   = LotTracer::with(['materialItem', 'targetItem'])
             ->whereIn('lot_number', $matchedLotNos)
             ->orderBy('id', 'desc')
             ->get();
+        $relevantBoms = $this->loadRelevantBomsForLots($allLotRows);
 
         $lotsPayload = [];
         foreach ($allLotRows->groupBy('lot_number') as $lotNo => $lotRows) {
@@ -430,7 +463,7 @@ class MaterialReturnController extends Controller
             $first   = $lotRows->first();
             $maxUsed = 0.0;
             foreach ($lotRows as $lr) {
-                $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $allBoms, $lr->bom_group);
+                $meta  = Bom::resolveMeta((int) $lr->material_item_id, (int) $lr->target_item_id, $relevantBoms, $lr->bom_group);
                 $usage = $meta['qty_usage'] > 0 ? (float) $meta['qty_usage'] : 1.0;
                 $used  = (float) $lr->actual_qty_prod * $usage;
                 if ($used > $maxUsed) {
@@ -494,16 +527,17 @@ class MaterialReturnController extends Controller
             return back()->withInput()->with('error', 'Qty melebihi batas maksimal 99.999.999,99.');
         }
 
-        // Gunakan withTrashed() agar retur Lot berjalan yang BOM-nya sudah diarsipkan tetap mengembalikan stok pendamping dengan tepat
-        $allBoms = Bom::withTrashed()
-            ->with('inputItem')
-            ->orderByRaw('deleted_at IS NULL DESC')
-            ->orderBy('id', 'asc')
+        // Preload hanya baris BOM (aktif + arsip) milik Lot ini & peta Std Day 1 di luar kunci transaksi
+        $preLotRows   = LotTracer::select(['target_item_id', 'bom_group'])
+            ->where('lot_number', $request->lot_number)
+            ->where('material_item_id', $request->material_item_id)
             ->get();
-        $matUom = '';
+        $relevantBoms = $this->loadRelevantBomsForLots($preLotRows, true);
+        $stdMap       = Item::computeStdDay1Map();
+        $matUom       = '';
 
         try {
-            DB::transaction(function () use ($request, $qtyReturn, $allBoms, &$matUom) {
+            DB::transaction(function () use ($request, $qtyReturn, $relevantBoms, $stdMap, &$matUom) {
                 $lotRows = LotTracer::with('materialItem')
                     ->where('lot_number', $request->lot_number)
                     ->where('material_item_id', $request->material_item_id)
@@ -523,9 +557,13 @@ class MaterialReturnController extends Controller
                     throw new \RuntimeException('Target Output tidak sesuai dengan Lot yang dipilih.');
                 }
 
+                $bomsPool = $relevantBoms->isNotEmpty()
+                    ? $relevantBoms
+                    : $this->loadRelevantBomsForLots($lotRows, true);
+
                 // Preload konteks sibling & BOM di atas baris yang sudah terkunci (anti-N+1)
                 foreach ($lotRows as $lr) {
-                    $lr->setPreloadedContext($lotRows, $allBoms);
+                    $lr->setPreloadedContext($lotRows, $bomsPool);
                 }
 
                 $matUom        = $lotRows->first()?->materialItem?->uom ?? '';
@@ -540,7 +578,7 @@ class MaterialReturnController extends Controller
                 $lotMetas           = [];
 
                 foreach ($lotRows as $lot) {
-                    $meta               = Bom::resolveMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $allBoms, $lot->bom_group);
+                    $meta               = Bom::resolveMeta((int) $lot->material_item_id, (int) $lot->target_item_id, $bomsPool, $lot->bom_group);
                     $lotMetas[$lot->id] = $meta;
                     $rawEstRet          = $meta['qty_usage'] > 0 ? ($qtyReturn / $meta['qty_usage']) : 0;
                     $estReturnedTarget  = abs($rawEstRet - round($rawEstRet)) < 0.001 ? round($rawEstRet) : round($rawEstRet, 2);
@@ -585,13 +623,18 @@ class MaterialReturnController extends Controller
                 }
 
                 $matStock->current_stock = $nextMatStock;
-                $matStock->status_stock  = $matStock->calculateDynamicStatus();
+                $matStock->status_stock  = array_key_exists((int) $request->material_item_id, $stdMap)
+                    ? InventoryStock::classifyStatus($nextMatStock, (float) $stdMap[(int) $request->material_item_id])
+                    : $matStock->calculateDynamicStatus();
                 $matStock->save();
 
                 foreach ($companionAdditions as $cId => $cAdd) {
                     $cStock                = $lockedStocks[(int) $cId];
-                    $cStock->current_stock = round((float) $cStock->current_stock + $cAdd, 2);
-                    $cStock->status_stock  = $cStock->calculateDynamicStatus();
+                    $nextCompStock         = round((float) $cStock->current_stock + $cAdd, 2);
+                    $cStock->current_stock = $nextCompStock;
+                    $cStock->status_stock  = array_key_exists((int) $cId, $stdMap)
+                        ? InventoryStock::classifyStatus($nextCompStock, (float) $stdMap[(int) $cId])
+                        : $cStock->calculateDynamicStatus();
                     $cStock->save();
                 }
 
@@ -624,9 +667,19 @@ class MaterialReturnController extends Controller
                         'qty_wip'             => $newWip,
                     ]);
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan transaksi Material Return.', [
+                'user_id'          => Auth::id(),
+                'material_item_id' => $request->material_item_id,
+                'target_item_id'   => $request->target_item_id,
+                'lot_number'       => $request->lot_number,
+                'error'            => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Material Return. Silakan coba lagi.');
         }
 
         $qtyTxt         = trim('+' . floatval($qtyReturn) . ' ' . $matUom);
@@ -648,10 +701,11 @@ class MaterialReturnController extends Controller
             ->orderByRaw('deleted_at IS NULL DESC')
             ->orderBy('id', 'asc')
             ->get();
+        $stdMap    = Item::computeStdDay1Map();
         $processed = 0;
 
         try {
-            DB::transaction(function () use ($items, $allBoms, &$processed) {
+            DB::transaction(function () use ($items, $allBoms, $stdMap, &$processed) {
                 foreach ($items as $id => $data) {
                     $newQty = StockAdjustmentController::parseSignedCalculatorValue($data['actual_qty'] ?? null);
                     if ($newQty === null || $newQty <= 0) {
@@ -765,7 +819,9 @@ class MaterialReturnController extends Controller
                         }
 
                         $matStock->current_stock = $nextMatStock;
-                        $matStock->status_stock  = $matStock->calculateDynamicStatus();
+                        $matStock->status_stock  = array_key_exists((int) $matRet->material_item_id, $stdMap)
+                            ? InventoryStock::classifyStatus($nextMatStock, (float) $stdMap[(int) $matRet->material_item_id])
+                            : $matStock->calculateDynamicStatus();
                         $matStock->save();
 
                         foreach ($companionDiffs as $cId => $diffComp) {
@@ -773,8 +829,11 @@ class MaterialReturnController extends Controller
                                 continue;
                             }
                             $cStock                = $lockedStocks[(int) $cId];
-                            $cStock->current_stock = round((float) $cStock->current_stock + $diffComp, 2);
-                            $cStock->status_stock  = $cStock->calculateDynamicStatus();
+                            $nextCompStock         = round((float) $cStock->current_stock + $diffComp, 2);
+                            $cStock->current_stock = $nextCompStock;
+                            $cStock->status_stock  = array_key_exists((int) $cId, $stdMap)
+                                ? InventoryStock::classifyStatus($nextCompStock, (float) $stdMap[(int) $cId])
+                                : $cStock->calculateDynamicStatus();
                             $cStock->save();
                         }
 
@@ -825,7 +884,7 @@ class MaterialReturnController extends Controller
 
                     $processed++;
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {

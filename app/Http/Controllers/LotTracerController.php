@@ -8,6 +8,7 @@ use App\Models\Process;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class LotTracerController extends Controller
 {
@@ -22,35 +23,41 @@ class LotTracerController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
+        $bomsIndex = Bom::buildLookupIndex($allBoms);
+
         $lotTracers = LotTracer::with(['process', 'materialItem.company', 'targetItem.company', 'finishedBy'])
             ->orderByRaw("CASE WHEN status_lot = 'ON PROGRESS' THEN 0 ELSE 1 END")
             ->orderBy('id', 'desc')
             ->get();
 
-        // Preload sibling Lot & daftar BOM sekali saja untuk sumber tunggal perhitungan material & pendamping
-        LotTracer::preloadForCollection($lotTracers, $allBoms);
+        // Preload sibling langsung dari koleksi $lotTracers (siblingsIncluded = true, tanpa query ulang tabel lot_tracers)
+        LotTracer::preloadForCollection($lotTracers, $allBoms, true);
 
-        $groupedLots = $lotTracers->groupBy('lot_number')->map(function ($rows, $lotNo) use ($allBoms) {
-            $first    = $rows->first();
-            $groupKey = $first->bom_group;
+        $groupedLots = $lotTracers->groupBy('lot_number')->map(function ($rows, $lotNo) use ($allBoms, $bomsIndex) {
+            $first     = $rows->first();
+            $groupKey  = $first->bom_group;
+            $groupBoms = [];
 
             if (!empty($groupKey)) {
-                $groupBoms = $allBoms->where('bom_group', $groupKey);
+                $groupBoms = $bomsIndex['by_group'][(string) $groupKey] ?? [];
             } else {
                 $triggerBom = $first->resolveTriggerBom($allBoms);
                 $groupKey   = $triggerBom->bom_group ?? null;
                 if (!empty($groupKey)) {
-                    $groupBoms = $allBoms->where('bom_group', $groupKey);
+                    $groupBoms = $bomsIndex['by_group'][(string) $groupKey] ?? [];
                 } elseif ($triggerBom) {
-                    $groupBoms = $allBoms->where('process_id', $triggerBom->process_id)
-                        ->where('output_item_id', $triggerBom->output_item_id);
-                } else {
-                    $groupBoms = collect();
+                    $groupBoms = $bomsIndex['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? [];
                 }
             }
 
-            $uIn  = $groupBoms->pluck('input_item_id')->unique()->count();
-            $uOut = $groupBoms->pluck('output_item_id')->unique()->count();
+            $inSet  = [];
+            $outSet = [];
+            foreach ($groupBoms as $gb) {
+                $inSet[(int) $gb->input_item_id]   = true;
+                $outSet[(int) $gb->output_item_id] = true;
+            }
+            $uIn  = count($inSet);
+            $uOut = count($outSet);
 
             if (($groupKey && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
                 $bomType = 'KOMBINASI';
@@ -164,24 +171,34 @@ class LotTracerController extends Controller
         $now    = now();
         $userId = Auth::id();
 
-        DB::transaction(function () use ($lotTracer, $now, $userId) {
-            $lockedRows = LotTracer::where('lot_number', $lotTracer->lot_number)
-                ->orderBy('id')
-                ->lockForUpdate()
-                ->get();
+        try {
+            DB::transaction(function () use ($lotTracer, $now, $userId) {
+                $lockedRows = LotTracer::where('lot_number', $lotTracer->lot_number)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
 
-            foreach ($lockedRows as $row) {
-                $row->qty_wip = 0;
-                if ($row->status_lot !== 'FINISH' || $row->finished_at === null) {
-                    $row->finished_at = $now;
+                foreach ($lockedRows as $row) {
+                    $row->qty_wip = 0;
+                    if ($row->status_lot !== 'FINISH' || $row->finished_at === null) {
+                        $row->finished_at = $now;
+                    }
+                    if ($row->status_lot !== 'FINISH' || $row->finished_by === null) {
+                        $row->finished_by = $userId;
+                    }
+                    $row->status_lot = 'FINISH';
+                    $row->save();
                 }
-                if ($row->status_lot !== 'FINISH' || $row->finished_by === null) {
-                    $row->finished_by = $userId;
-                }
-                $row->status_lot = 'FINISH';
-                $row->save();
-            }
-        });
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menutup Lot Tracer.', [
+                'user_id'    => $userId,
+                'lot_number' => $lotTracer->lot_number,
+                'error'      => $e->getMessage(),
+            ]);
+
+            return back()->with('error', "Terjadi kesalahan sistem saat menutup Lot {$lotTracer->lot_number}. Silakan coba lagi.");
+        }
 
         return redirect()->route('lot_tracers.index')
             ->with('success', "Lot {$lotTracer->lot_number} berhasil ditutup (FINISH).");
@@ -214,48 +231,59 @@ class LotTracerController extends Controller
         $closedLots   = [];
         $blockedCount = 0;
 
-        DB::transaction(function () use ($mode, $scope, $selectedLots, $now, $userId, &$closedLots, &$blockedCount) {
-            $query = LotTracer::where('status_lot', 'ON PROGRESS')
-                ->orderBy('id')
-                ->lockForUpdate();
+        try {
+            DB::transaction(function () use ($mode, $scope, $selectedLots, $now, $userId, &$closedLots, &$blockedCount) {
+                $query = LotTracer::where('status_lot', 'ON PROGRESS')
+                    ->orderBy('id')
+                    ->lockForUpdate();
 
-            if ($mode === 'overdue_wip') {
-                $query->whereIn('lot_number', $selectedLots);
-            }
-
-            $grouped = $query->get()->groupBy('lot_number');
-
-            foreach ($grouped as $lotNo => $rows) {
-                $meta = LotTracer::classifyGroup($rows);
-
-                if ($mode === 'ready') {
-                    // Hanya izinkan Lot ON PROGRESS dengan WIP = 0
-                    if (!$meta['is_ready_to_close']) {
-                        continue;
-                    }
-                    if ($scope === 'overdue_ready' && !$meta['is_overdue']) {
-                        continue;
-                    }
-                } else {
-                    // Mode checklist Overdue Masih Ada WIP: wajib Overdue > 30 hari & sudah ada produksi (> 0%)
-                    // Lot Belum Produksi (0%) diblokir keras agar wajib dicek manual
-                    if (!$meta['is_overdue'] || $meta['wip_category'] !== 'wip_progress') {
-                        $blockedCount++;
-                        continue;
-                    }
+                if ($mode === 'overdue_wip') {
+                    $query->whereIn('lot_number', $selectedLots);
                 }
 
-                foreach ($rows as $row) {
-                    $row->qty_wip     = 0;
-                    $row->status_lot  = 'FINISH';
-                    $row->finished_at = $now;
-                    $row->finished_by = $userId;
-                    $row->save();
-                }
+                $grouped = $query->get()->groupBy('lot_number');
 
-                $closedLots[] = $lotNo;
-            }
-        });
+                foreach ($grouped as $lotNo => $rows) {
+                    $meta = LotTracer::classifyGroup($rows);
+
+                    if ($mode === 'ready') {
+                        // Hanya izinkan Lot ON PROGRESS dengan WIP = 0
+                        if (!$meta['is_ready_to_close']) {
+                            continue;
+                        }
+                        if ($scope === 'overdue_ready' && !$meta['is_overdue']) {
+                            continue;
+                        }
+                    } else {
+                        // Mode checklist Overdue Masih Ada WIP: wajib Overdue > 30 hari & sudah ada produksi (> 0%)
+                        // Lot Belum Produksi (0%) diblokir keras agar wajib dicek manual
+                        if (!$meta['is_overdue'] || $meta['wip_category'] !== 'wip_progress') {
+                            $blockedCount++;
+                            continue;
+                        }
+                    }
+
+                    foreach ($rows as $row) {
+                        $row->qty_wip     = 0;
+                        $row->status_lot  = 'FINISH';
+                        $row->finished_at = $now;
+                        $row->finished_by = $userId;
+                        $row->save();
+                    }
+
+                    $closedLots[] = $lotNo;
+                }
+            }, 3);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menutup massal Lot Tracer.', [
+                'user_id' => $userId,
+                'mode'    => $mode,
+                'scope'   => $scope,
+                'error'   => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat menjalankan Tutup Massal Lot. Silakan coba lagi.');
+        }
 
         $closedCount = count($closedLots);
         if ($closedCount === 0) {

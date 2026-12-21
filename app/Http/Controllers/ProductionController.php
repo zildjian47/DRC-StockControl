@@ -196,8 +196,13 @@ class ProductionController extends Controller
 
         $lotNumber = $request->lot_number;
 
+        // Hitung Std Day 1 di luar kunci database agar durasi lockForUpdate() minimal
+        $std1 = $item->type === 'FG'
+            ? (float) $item->calculated_std_day_1
+            : (float) (Item::computeStdDay1Map()[$item->id] ?? 0.0);
+
         try {
-            DB::transaction(function () use ($item, $lotNumber, $qtyProd) {
+            DB::transaction(function () use ($item, $lotNumber, $qtyProd, $std1) {
                 $lot = LotTracer::where('lot_number', $lotNumber)
                     ->where('target_item_id', $item->id)
                     ->lockForUpdate()
@@ -241,14 +246,24 @@ class ProductionController extends Controller
                 ]);
 
                 $lot->actual_qty_prod = $newActualProd;
-                $lot->recalculateLotMetrics();
+                $lot->qty_wip         = round(max(0, (float) $lot->target_qty_estimasi - $newActualProd), 2);
+                $lot->save();
 
                 $stock->current_stock = $nextStock;
-                $stock->status_stock  = $stock->calculateDynamicStatus();
+                $stock->status_stock  = InventoryStock::classifyStatus($nextStock, $std1);
                 $stock->save();
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan transaksi Production.', [
+                'user_id'    => Auth::id(),
+                'item_id'    => $item->id,
+                'lot_number' => $lotNumber,
+                'error'      => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Production. Silakan coba lagi.');
         }
 
         $msg = "Production Lot {$lotNumber} (+" . floatval($qtyProd) . " {$item->uom}) tersimpan.";
@@ -269,9 +284,10 @@ class ProductionController extends Controller
             $items = [];
         }
         $processed = 0;
+        $stdMap    = !empty($items) ? Item::computeStdDay1Map() : [];
 
         try {
-            DB::transaction(function () use ($items, &$processed) {
+            DB::transaction(function () use ($items, $stdMap, &$processed) {
                 foreach ($items as $id => $data) {
                     $rawActual = $data['actual_qty'] ?? null;
                     $newQty    = StockAdjustmentController::parseSignedCalculatorValue($rawActual);
@@ -330,7 +346,9 @@ class ProductionController extends Controller
                     }
 
                     $stock->current_stock = $nextStock;
-                    $stock->status_stock  = $stock->calculateDynamicStatus();
+                    $stock->status_stock  = array_key_exists($prod->item_id, $stdMap)
+                        ? InventoryStock::classifyStatus($nextStock, (float) $stdMap[$prod->item_id])
+                        : $stock->calculateDynamicStatus();
                     $stock->save();
 
                     if ($prod->qty_original === null) {
@@ -344,11 +362,12 @@ class ProductionController extends Controller
                     $prod->save();
 
                     $lot->actual_qty_prod = $newActualLot;
-                    $lot->recalculateLotMetrics();
+                    $lot->qty_wip         = round(max(0, (float) $lot->target_qty_estimasi - $newActualLot), 2);
+                    $lot->save();
 
                     $processed++;
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {

@@ -128,6 +128,39 @@ class ExcelExportService
     }
 
     /**
+     * Kompres daftar nomor baris berurutan menjadi rentang (mis. [6,7,8,12] -> [[6,8],[12,12]])
+     * untuk meminimalkan jumlah panggilan getStyle() pada PhpSpreadsheet.
+     *
+     * @param  array<int, int>  $rowNums
+     * @return array<int, array{0:int, 1:int}>
+     */
+    private function compressRowRanges(array $rowNums): array
+    {
+        if (empty($rowNums)) {
+            return [];
+        }
+
+        $ranges = [];
+        $start  = $rowNums[0];
+        $prev   = $rowNums[0];
+        $count  = count($rowNums);
+
+        for ($k = 1; $k < $count; $k++) {
+            $curr = $rowNums[$k];
+            if ($curr === $prev + 1) {
+                $prev = $curr;
+            } else {
+                $ranges[] = [$start, $prev];
+                $start    = $curr;
+                $prev     = $curr;
+            }
+        }
+        $ranges[] = [$start, $prev];
+
+        return $ranges;
+    }
+
+    /**
      * @param  array<int, array{label:string, type?:string, width?:int}>  $columns
      * @param  array<int, array<int, mixed>>  $rows
      * @param  array<int, mixed>|null  $totalsRow
@@ -146,6 +179,9 @@ class ExcelExportService
     ): void {
         $cleanTitle = preg_replace('/[\\\\\/\?\*\[\]\:]/', ' ', $sheetTitle) ?: 'Data';
         $sheet->setTitle(mb_substr(trim($cleanTitle), 0, 31));
+
+        // Tinggi baris data baku (menghindari ribuan objek RowDimension di memori PHP)
+        $sheet->getDefaultRowDimension()->setRowHeight(19);
 
         $colCount = max(1, count($columns));
         $lastCol  = Coordinate::stringFromColumnIndex($colCount);
@@ -181,6 +217,7 @@ class ExcelExportService
                 'color' => ['rgb' => self::COLOR_SUB_TEXT],
             ],
         ]);
+        $sheet->getRowDimension(2)->setRowHeight(15);
 
         $sheet->setCellValueExplicit('A3', 'Filter Aktif: ' . $filterSummary, DataType::TYPE_STRING);
         $sheet->mergeCells("A3:{$lastCol}3");
@@ -191,17 +228,22 @@ class ExcelExportService
                 'color'  => ['rgb' => self::COLOR_SUB_TEXT],
             ],
         ]);
+        $sheet->getRowDimension(3)->setRowHeight(15);
 
         $sheet->getRowDimension(4)->setRowHeight(8);
 
         // Baris 5: Header Tabel
-        $headerRow = 5;
-        $maxLens   = [];
+        $headerRow  = 5;
+        $maxLens    = [];
+        $colLetters = [];
+        $colTypes   = [];
 
         foreach ($columns as $i => $col) {
-            $colLetter = Coordinate::stringFromColumnIndex($i + 1);
-            $label     = (string) ($col['label'] ?? '');
-            $type      = (string) ($col['type'] ?? 'text');
+            $colLetter      = Coordinate::stringFromColumnIndex($i + 1);
+            $colLetters[$i] = $colLetter;
+            $label          = (string) ($col['label'] ?? '');
+            $type           = (string) ($col['type'] ?? 'text');
+            $colTypes[$i]   = $type;
 
             $sheet->setCellValueExplicit("{$colLetter}{$headerRow}", $label, DataType::TYPE_STRING);
             $maxLens[$i] = mb_strlen($label, 'UTF-8') + 4;
@@ -239,7 +281,8 @@ class ExcelExportService
         $sheet->getRowDimension($headerRow)->setRowHeight(24);
 
         // Baris 6..N: Data
-        $currentRow = $headerRow + 1;
+        $firstDataRow = $headerRow + 1;
+        $currentRow   = $firstDataRow;
 
         if (empty($rows)) {
             $sheet->setCellValueExplicit("A{$currentRow}", 'Tidak ada data yang cocok dengan filter yang dipilih.', DataType::TYPE_STRING);
@@ -262,28 +305,33 @@ class ExcelExportService
             ]);
             $sheet->getRowDimension($currentRow)->setRowHeight(22);
         } else {
-            foreach ($rows as $rowIndex => $rowValues) {
+            $intRowsByCol = [];
+            $decRowsByCol = [];
+
+            foreach ($rows as $rowValues) {
                 foreach ($columns as $i => $col) {
-                    $colLetter = Coordinate::stringFromColumnIndex($i + 1);
+                    $colLetter = $colLetters[$i];
                     $coord     = "{$colLetter}{$currentRow}";
-                    $type      = (string) ($col['type'] ?? 'text');
+                    $type      = $colTypes[$i];
                     $val       = $rowValues[$i] ?? '';
 
                     if (($type === 'number' || $type === 'int') && $val !== '' && $val !== null && is_numeric($val)) {
                         $numVal = $type === 'int' ? (int) $val : (float) $val;
                         $sheet->setCellValueExplicit($coord, $numVal, DataType::TYPE_NUMERIC);
-                        $fmt = ($type === 'int' || abs($numVal - round($numVal)) < 0.0001)
-                            ? '#,##0'
-                            : '#,##0.00';
-                        $sheet->getStyle($coord)->getNumberFormat()->setFormatCode($fmt);
-                        $sheet->getStyle($coord)->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+
+                        if ($type === 'number') {
+                            if (abs($numVal - round($numVal)) < 0.0001) {
+                                $intRowsByCol[$i][] = $currentRow;
+                            } else {
+                                $decRowsByCol[$i][] = $currentRow;
+                            }
+                        }
+
                         $len = strlen((string) $numVal) + 3;
                     } else {
                         $strVal = ($val === null || $val === '') ? '-' : (string) $val;
                         // TYPE_STRING mencegah angka panjang Part No menjadi notasi ilmiah & mencegah formula injection
                         $sheet->setCellValueExplicit($coord, $strVal, DataType::TYPE_STRING);
-                        $hAlign = $type === 'center' ? Alignment::HORIZONTAL_CENTER : Alignment::HORIZONTAL_LEFT;
-                        $sheet->getStyle($coord)->getAlignment()->setHorizontal($hAlign);
                         $len = mb_strlen($strVal, 'UTF-8');
                     }
 
@@ -292,36 +340,80 @@ class ExcelExportService
                     }
                 }
 
-                $rowStyle = [
-                    'alignment' => [
-                        'vertical' => Alignment::VERTICAL_CENTER,
-                    ],
-                    'borders' => [
-                        'allBorders' => [
-                            'borderStyle' => Border::BORDER_THIN,
-                            'color'       => ['rgb' => self::COLOR_BORDER],
-                        ],
-                    ],
-                ];
-
-                if ($rowIndex % 2 === 1) {
-                    $rowStyle['fill'] = [
-                        'fillType'   => Fill::FILL_SOLID,
-                        'startColor' => ['rgb' => self::COLOR_ZEBRA],
-                    ];
-                }
-
-                $sheet->getStyle("A{$currentRow}:{$lastCol}{$currentRow}")->applyFromArray($rowStyle);
-                $sheet->getRowDimension($currentRow)->setRowHeight(19);
                 $currentRow++;
+            }
+
+            $lastDataRow = $currentRow - 1;
+
+            // Terapkan border & perataan vertikal sekali pada seluruh rentang tabel data
+            $sheet->getStyle("A{$firstDataRow}:{$lastCol}{$lastDataRow}")->applyFromArray([
+                'alignment' => [
+                    'vertical' => Alignment::VERTICAL_CENTER,
+                ],
+                'borders' => [
+                    'allBorders' => [
+                        'borderStyle' => Border::BORDER_THIN,
+                        'color'       => ['rgb' => self::COLOR_BORDER],
+                    ],
+                ],
+            ]);
+
+            // Terapkan perataan horizontal & format angka per rentang kolom (bukan per sel)
+            foreach ($columns as $i => $col) {
+                $colLetter = $colLetters[$i];
+                $type      = $colTypes[$i];
+                $colRange  = "{$colLetter}{$firstDataRow}:{$colLetter}{$lastDataRow}";
+
+                $hAlign = match ($type) {
+                    'number', 'int' => Alignment::HORIZONTAL_RIGHT,
+                    'center'        => Alignment::HORIZONTAL_CENTER,
+                    default         => Alignment::HORIZONTAL_LEFT,
+                };
+                $sheet->getStyle($colRange)->getAlignment()->setHorizontal($hAlign);
+
+                if ($type === 'int') {
+                    $sheet->getStyle($colRange)->getNumberFormat()->setFormatCode('#,##0');
+                } elseif ($type === 'number') {
+                    $intRows = $intRowsByCol[$i] ?? [];
+                    $decRows = $decRowsByCol[$i] ?? [];
+
+                    if (empty($decRows)) {
+                        $sheet->getStyle($colRange)->getNumberFormat()->setFormatCode('#,##0');
+                    } elseif (empty($intRows)) {
+                        $sheet->getStyle($colRange)->getNumberFormat()->setFormatCode('#,##0.00');
+                    } elseif (count($decRows) <= count($intRows)) {
+                        $sheet->getStyle($colRange)->getNumberFormat()->setFormatCode('#,##0');
+                        foreach ($this->compressRowRanges($decRows) as [$rStart, $rEnd]) {
+                            $rRange = $rStart === $rEnd ? "{$colLetter}{$rStart}" : "{$colLetter}{$rStart}:{$colLetter}{$rEnd}";
+                            $sheet->getStyle($rRange)->getNumberFormat()->setFormatCode('#,##0.00');
+                        }
+                    } else {
+                        $sheet->getStyle($colRange)->getNumberFormat()->setFormatCode('#,##0.00');
+                        foreach ($this->compressRowRanges($intRows) as [$rStart, $rEnd]) {
+                            $rRange = $rStart === $rEnd ? "{$colLetter}{$rStart}" : "{$colLetter}{$rStart}:{$colLetter}{$rEnd}";
+                            $sheet->getStyle($rRange)->getNumberFormat()->setFormatCode('#,##0');
+                        }
+                    }
+                }
+            }
+
+            // Terapkan latar zebra hanya pada baris selang-seling (fill saja, tanpa menulis ulang border)
+            $zebraFill = [
+                'fill' => [
+                    'fillType'   => Fill::FILL_SOLID,
+                    'startColor' => ['rgb' => self::COLOR_ZEBRA],
+                ],
+            ];
+            for ($r = $firstDataRow + 1; $r <= $lastDataRow; $r += 2) {
+                $sheet->getStyle("A{$r}:{$lastCol}{$r}")->applyFromArray($zebraFill);
             }
 
             // Opsional Baris Total / Ringkasan
             if ($totalsRow !== null) {
                 foreach ($columns as $i => $col) {
-                    $colLetter = Coordinate::stringFromColumnIndex($i + 1);
+                    $colLetter = $colLetters[$i];
                     $coord     = "{$colLetter}{$currentRow}";
-                    $type      = (string) ($col['type'] ?? 'text');
+                    $type      = $colTypes[$i];
                     $val       = $totalsRow[$i] ?? '';
 
                     if (($type === 'number' || $type === 'int') && $val !== '' && $val !== null && is_numeric($val)) {
@@ -365,7 +457,7 @@ class ExcelExportService
         // Lebar Kolom Minimum Otomatis (menjamin seluruh teks judul header terbaca utuh) + Freeze Header
         // AutoFilter bawaan sengaja dinonaktifkan agar panah filter tidak menutupi teks header
         foreach ($columns as $i => $col) {
-            $colLetter   = Coordinate::stringFromColumnIndex($i + 1);
+            $colLetter   = $colLetters[$i];
             $labelLen    = mb_strlen((string) ($col['label'] ?? ''), 'UTF-8');
             $minHdrWidth = max(7, $labelLen + 4);
             $width       = isset($col['width'])

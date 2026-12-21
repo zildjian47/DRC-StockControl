@@ -12,7 +12,9 @@ use App\Models\MaterialOut;
 use App\Models\MaterialReturn;
 use App\Models\Process;
 use App\Models\Production;
+use App\Models\ProductionNg;
 use App\Models\User;
+use App\Services\ExcelExportService;
 use App\Services\StockSnapshotService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -1317,6 +1319,241 @@ class StabilizationRegressionTest extends TestCase
             $this->assertSame(1, (int) $resp->viewData('veryLowItems07'));
         } finally {
             Carbon::setTestNow();
+        }
+    }
+
+    public function test_material_out_lookup_step2_only_returns_current_period_existing_lots(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 21, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP17', 'company_name' => 'PT Supplier 17', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS17', 'company_name' => 'PT Customer 17', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-17', 'part_name' => 'SHEET 17', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-17', 'part_name' => 'PART 17', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+            Bom::create([
+                'bom_group' => 'SG-17-01', 'process_id' => $pStamp->id, 'output_item_id' => $fg->id,
+                'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+            ]);
+
+            // Lot bulan lalu (26K) dan Lot bulan berjalan (26L)
+            LotTracer::create([
+                'lot_number' => '26KS0001', 'bom_group' => 'SG-17-01', 'process_id' => $pStamp->id,
+                'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+                'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+                'actual_qty_prod' => 10, 'qty_ng' => 0, 'qty_wip' => 0, 'status_lot' => 'FINISH',
+            ]);
+            LotTracer::create([
+                'lot_number' => '26LS0001', 'bom_group' => 'SG-17-01', 'process_id' => $pStamp->id,
+                'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+                'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+                'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 10, 'status_lot' => 'ON PROGRESS',
+            ]);
+
+            $res = $this->actingAs($ppic)->getJson(route('material_outs.lookup', [
+                'step'             => 2,
+                'code'             => 'ITEM:' . $fg->id,
+                'material_item_id' => $rm->id,
+            ]))->assertOk()->assertJsonPath('ok', true);
+
+            $existingLots = $res->json('existing_lots');
+            $this->assertContains('26LS0001', $existingLots);
+            $this->assertNotContains('26KS0001', $existingLots);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_production_and_production_ng_preserve_legacy_lot_target_estimasi_after_bom_change(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP18', 'company_name' => 'PT Supplier 18', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS18', 'company_name' => 'PT Customer 18', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+        $rm = Item::create(['part_no' => 'RM-18', 'part_name' => 'SHEET 18', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $fg = Item::create(['part_no' => 'FG-18', 'part_name' => 'PART 18', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 20, 'status_stock' => 'NORMAL STOCK']);
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        // Lot lama dibuka saat rasio BOM 1:1 (target estimasi = 10 PCS)
+        $lot = LotTracer::create([
+            'lot_number' => '26LS0018', 'bom_group' => null, 'process_id' => $pStamp->id,
+            'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+            'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+            'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 10, 'status_lot' => 'ON PROGRESS',
+        ]);
+
+        // BOM baru berubah rasio jadi 0.5 (jika recalculateLotMetrics dipanggil, estimasi akan keliru berubah jadi 20)
+        Bom::create([
+            'bom_group' => 'SG-18-NEW', 'process_id' => $pStamp->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rm->id, 'qty_usage' => 0.5, 'qty_usage_display' => '0.5', 'is_trigger' => true,
+        ]);
+
+        // 1. Production store +6 PCS -> estimasi tetap 10, WIP jadi 4, stok FG jadi 6
+        $this->actingAs($ppic)->post(route('productions.store'), [
+            'item_id'    => $fg->id,
+            'lot_number' => '26LS0018',
+            'qty'        => '6',
+        ])->assertSessionHas('success');
+
+        $lot->refresh();
+        $this->assertEquals(10.0, (float) $lot->target_qty_estimasi);
+        $this->assertEquals(6.0, (float) $lot->actual_qty_prod);
+        $this->assertEquals(4.0, (float) $lot->qty_wip);
+        $this->assertEquals(6.0, (float) InventoryStock::where('item_id', $fg->id)->value('current_stock'));
+
+        // 2. Production NG store 2 PCS -> estimasi tetap 10, WIP tetap 4, qty_ng jadi 2, stok FG jadi 4
+        $this->actingAs($ppic)->post(route('production_ngs.store'), [
+            'lot_tracer_id'  => $lot->id,
+            'qty_ng'         => '2',
+            'problem_reason' => 'MATERIAL',
+        ])->assertSessionHas('success');
+
+        $lot->refresh();
+        $this->assertEquals(10.0, (float) $lot->target_qty_estimasi);
+        $this->assertEquals(4.0, (float) $lot->qty_wip);
+        $this->assertEquals(2.0, (float) $lot->qty_ng);
+        $this->assertEquals(4.0, (float) InventoryStock::where('item_id', $fg->id)->value('current_stock'));
+
+        // 3. Koreksi Production 6 -> 8 PCS -> estimasi tetap 10, WIP jadi 2, stok FG jadi 6
+        $prod = Production::where('lot_number', '26LS0018')->firstOrFail();
+        $this->actingAs($ppic)->post(route('productions.verify_batch'), [
+            'items' => [
+                $prod->id => ['actual_qty' => '8', 'correction_notes' => 'Koreksi hasil'],
+            ],
+        ])->assertSessionHas('success');
+
+        $lot->refresh();
+        $this->assertEquals(10.0, (float) $lot->target_qty_estimasi);
+        $this->assertEquals(8.0, (float) $lot->actual_qty_prod);
+        $this->assertEquals(2.0, (float) $lot->qty_wip);
+        $this->assertEquals(6.0, (float) InventoryStock::where('item_id', $fg->id)->value('current_stock'));
+
+        // 4. Koreksi Production NG 2 -> 1 PCS -> estimasi tetap 10, WIP tetap 2, qty_ng jadi 1, stok FG jadi 7
+        $ng = ProductionNg::where('lot_number', '26LS0018')->firstOrFail();
+        $this->actingAs($ppic)->post(route('production_ngs.verify_batch'), [
+            'items' => [
+                $ng->id => ['actual_qty' => '1', 'problem_reason' => 'PROSES', 'correction_notes' => 'Koreksi NG'],
+            ],
+        ])->assertSessionHas('success');
+
+        $lot->refresh();
+        $this->assertEquals(10.0, (float) $lot->target_qty_estimasi);
+        $this->assertEquals(2.0, (float) $lot->qty_wip);
+        $this->assertEquals(1.0, (float) $lot->qty_ng);
+        $this->assertEquals(7.0, (float) InventoryStock::where('item_id', $fg->id)->value('current_stock'));
+    }
+
+    public function test_paket_c_optimizations_item_used_ids_bom_sql_agg_inventory_bulk_and_excel_range_style(): void
+    {
+        $this->withoutVite();
+
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP19', 'company_name' => 'PT Supplier 19', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS19', 'company_name' => 'PT Customer 19', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+        $calc = Item::calculatePoKanbanStd(2000, 20, 50); // std_day_1 = 100
+
+        $rmUsed   = Item::create(['part_no' => 'RM-U19', 'part_name' => 'RM USED 19', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+        $rmUnused = Item::create(['part_no' => 'RM-N19', 'part_name' => 'RM UNUSED 19', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+        $fgActive = Item::create([
+            'part_no' => 'FG-A19', 'part_name' => 'FG ACTIVE 19', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+            'qty_po' => 2000, 'working_days' => 20, 'qty_kanban' => 50,
+            'std_day_1_po_wd' => $calc['std_day_1_po_wd'], 'std_day_1' => $calc['std_day_1'],
+        ]);
+        $fgTrashedBom = Item::create(['part_no' => 'FG-T19', 'part_name' => 'FG TRASHED BOM 19', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        // BOM aktif dengan 2 Lot (1 ON PROGRESS, 1 FINISH) untuk uji agregasi SQL BomController
+        Bom::create([
+            'bom_group' => 'SG-19-ACT', 'process_id' => $pStamp->id, 'output_item_id' => $fgActive->id,
+            'input_item_id' => $rmUsed->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+        // BOM arsip untuk uji deteksi hasTransactionHistory via loadUsedItemIds()
+        $trashedBom = Bom::create([
+            'bom_group' => 'SG-19-OLD', 'process_id' => $pStamp->id, 'output_item_id' => $fgTrashedBom->id,
+            'input_item_id' => $rmUsed->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+        $trashedBom->delete();
+
+        LotTracer::create([
+            'lot_number' => '26LS0191', 'bom_group' => 'SG-19-ACT', 'process_id' => $pStamp->id,
+            'material_item_id' => $rmUsed->id, 'target_item_id' => $fgActive->id,
+            'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+            'actual_qty_prod' => 5, 'qty_ng' => 0, 'qty_wip' => 5, 'status_lot' => 'ON PROGRESS',
+        ]);
+        LotTracer::create([
+            'lot_number' => '26LS0192', 'bom_group' => 'SG-19-ACT', 'process_id' => $pStamp->id,
+            'material_item_id' => $rmUsed->id, 'target_item_id' => $fgActive->id,
+            'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+            'actual_qty_prod' => 10, 'qty_ng' => 0, 'qty_wip' => 0, 'status_lot' => 'FINISH',
+        ]);
+
+        // 1. ItemController::index -> loadUsedItemIds() akurat termasuk item yang hanya terikat BOM arsip
+        $itemResp = $this->actingAs($ppic)->get(route('items.index'))->assertOk();
+        $viewItems = $itemResp->viewData('items')->keyBy('id');
+        $this->assertTrue($viewItems->get($rmUsed->id)->hasTransactionHistory());
+        $this->assertTrue($viewItems->get($fgTrashedBom->id)->hasTransactionHistory());
+        $this->assertFalse($viewItems->get($rmUnused->id)->hasTransactionHistory());
+
+        // 2. BomController::index -> agregasi SQL menghitung tepat 2 total Lot & 1 Lot ON PROGRESS
+        $bomResp    = $this->actingAs($ppic)->get(route('boms.index'))->assertOk();
+        $bomGroup19 = $bomResp->viewData('groupedBoms')->firstWhere('group_key', 'SG-19-ACT');
+        $this->assertNotNull($bomGroup19);
+        $this->assertSame(2, (int) $bomGroup19['lot_count']);
+        $this->assertSame(1, (int) $bomGroup19['active_lot_count']);
+        $this->assertTrue((bool) $bomGroup19['has_history']);
+
+        // 3. InventoryStockController::index -> melengkapi baris stok yang belum ada & bulk update status keliru
+        InventoryStock::create(['item_id' => $fgActive->id, 'current_stock' => 150, 'status_stock' => 'OVERSTOCK']);
+        $this->actingAs($ppic)->get(route('inventory_stocks.index'))->assertOk();
+        $this->assertDatabaseHas('inventory_stocks', ['item_id' => $rmUnused->id, 'current_stock' => 0]);
+        $this->assertSame('LOW STOCK', InventoryStock::where('item_id', $fgActive->id)->value('status_stock'));
+
+        // 4. ExcelExportService -> styling per rentang kolom tetap memformat angka bulat vs desimal secara akurat
+        $this->actingAs($ppic);
+        $excelResp = app(ExcelExportService::class)->downloadSingleSheet(
+            'test-range-style.xlsx',
+            'Data',
+            'Uji Styling Rentang',
+            'Semua Data',
+            [
+                ['label' => 'Kode', 'type' => 'text'],
+                ['label' => 'Qty Campuran', 'type' => 'number'],
+                ['label' => 'Jumlah Bulat', 'type' => 'int'],
+            ],
+            [
+                ['A1', 100, 1],
+                ['A2', 12.5, 2],
+                ['A3', 250, 3],
+            ],
+            ['TOTAL', 362.5, 6]
+        );
+
+        ob_start();
+        $excelResp->sendContent();
+        $xlsxBinary = ob_get_clean();
+
+        $tmp = tempnam(sys_get_temp_dir(), 'xls_rng_');
+        file_put_contents($tmp, (string) $xlsxBinary);
+        try {
+            $sheet = IOFactory::load($tmp)->getActiveSheet();
+            $this->assertSame('#,##0', $sheet->getStyle('B6')->getNumberFormat()->getFormatCode());
+            $this->assertSame('#,##0.00', $sheet->getStyle('B7')->getNumberFormat()->getFormatCode());
+            $this->assertSame('#,##0', $sheet->getStyle('B8')->getNumberFormat()->getFormatCode());
+            $this->assertSame('#,##0', $sheet->getStyle('C6')->getNumberFormat()->getFormatCode());
+            $this->assertEquals(362.5, (float) $sheet->getCell('B9')->getValue());
+        } finally {
+            @unlink($tmp);
         }
     }
 }

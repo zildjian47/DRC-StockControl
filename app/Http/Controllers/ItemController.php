@@ -7,7 +7,9 @@ use App\Models\InventoryStock;
 use App\Models\Item;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -24,24 +26,6 @@ class ItemController extends Controller
         $query = Item::with([
             'company',
             'inventoryStock',
-        ])->withCount([
-            'inbounds',
-            'materialOutsAsMaterial',
-            'materialOutsAsTarget',
-            'materialReturnsAsMaterial',
-            'materialReturnsAsTarget',
-            'productions',
-            'productionNgs',
-            'deliveries',
-            'returnToSuppliers',
-            'stockAdjustments',
-            'problemDelays',
-            'lotTracersAsMaterial',
-            'lotTracersAsTarget',
-            'bomsAsOutput',
-            'bomsAsInput',
-            'bomsAsOutput as boms_as_output_all_count' => fn ($q) => $q->withTrashed(),
-            'bomsAsInput as boms_as_input_all_count'   => fn ($q) => $q->withTrashed(),
         ]);
 
         if ($request->filled('search')) {
@@ -58,10 +42,17 @@ class ItemController extends Controller
 
         $items = $query->orderBy('id', 'desc')->get();
 
-        // Hitung Std Day 1 seluruh item aktif sekali in-memory (0 N+1 untuk BOM multi-level)
-        $stdMap = Item::computeStdDay1Map();
-        foreach ($items as $it) {
-            $it->setCachedStdDay1((float) ($stdMap[$it->id] ?? 0.0));
+        if ($items->isNotEmpty()) {
+            $usedItemIds = $this->loadUsedItemIds();
+
+            // Kirim koleksi $items langsung hanya saat tanpa filter; saat terfilter tetap hitung dari seluruh item aktif
+            $isUnfiltered = !$request->filled('search') && !$request->filled('type');
+            $stdMap       = Item::computeStdDay1Map($isUnfiltered ? $items : null);
+
+            foreach ($items as $it) {
+                $it->setCachedStdDay1((float) ($stdMap[$it->id] ?? 0.0));
+                $it->setPreloadedHasHistory(isset($usedItemIds[(int) $it->id]));
+            }
         }
 
         $trashedCount = Item::onlyTrashed()->count();
@@ -581,10 +572,16 @@ class ItemController extends Controller
                     ['item_id' => $item->id],
                     ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
                 );
-            });
+            }, 3);
         } catch (Throwable $e) {
             $this->deleteItemImage($uploadedImagePath);
-            throw $e;
+            Log::error('Gagal menyimpan Master Item baru.', [
+                'user_id'   => Auth::id(),
+                'part_name' => $request->part_name,
+                'error'     => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Master Item. Silakan coba lagi.');
         }
 
         return redirect()->route('items.index')->with('success', 'Master Item baru berhasil didaftarkan.');
@@ -693,10 +690,16 @@ class ItemController extends Controller
                     ]);
 
                     InventoryStock::refreshAllActiveStatuses();
-                });
+                }, 3);
             } catch (Throwable $e) {
                 $this->deleteItemImage($uploadedPath);
-                throw $e;
+                Log::error('Gagal memperbarui Master Item.', [
+                    'user_id' => Auth::id(),
+                    'item_id' => $item->id,
+                    'error'   => $e->getMessage(),
+                ]);
+
+                return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui Master Item. Silakan coba lagi.');
             }
 
             if ($shouldCleanOld) {
@@ -748,10 +751,16 @@ class ItemController extends Controller
                             'image_path' => $newImagePath,
                             'qty_kanban' => $qtyKanban,
                         ]);
-                    });
+                    }, 3);
                 } catch (Throwable $e) {
                     $this->deleteItemImage($uploadedPath);
-                    throw $e;
+                    Log::error('Gagal memperbarui Master Item (RM/KOMPONEN).', [
+                        'user_id' => Auth::id(),
+                        'item_id' => $item->id,
+                        'error'   => $e->getMessage(),
+                    ]);
+
+                    return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui Master Item. Silakan coba lagi.');
                 }
 
                 if ($shouldCleanOld) {
@@ -792,10 +801,16 @@ class ItemController extends Controller
                     ]);
 
                     InventoryStock::refreshAllActiveStatuses();
-                });
+                }, 3);
             } catch (Throwable $e) {
                 $this->deleteItemImage($uploadedPath);
-                throw $e;
+                Log::error('Gagal memperbarui parameter PO/WD Master Item.', [
+                    'user_id' => Auth::id(),
+                    'item_id' => $item->id,
+                    'error'   => $e->getMessage(),
+                ]);
+
+                return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui Master Item. Silakan coba lagi.');
             }
 
             if ($shouldCleanOld) {
@@ -809,20 +824,40 @@ class ItemController extends Controller
     public function destroy(Item $item)
     {
         if ($item->hasTransactionHistory()) {
-            DB::transaction(function () use ($item) {
-                $item->delete();
-                InventoryStock::refreshAllActiveStatuses();
-            });
+            try {
+                DB::transaction(function () use ($item) {
+                    $item->delete();
+                    InventoryStock::refreshAllActiveStatuses();
+                }, 3);
+            } catch (Throwable $e) {
+                Log::error('Gagal menonaktifkan Master Item.', [
+                    'user_id' => Auth::id(),
+                    'item_id' => $item->id,
+                    'error'   => $e->getMessage(),
+                ]);
+
+                return back()->with('error', 'Terjadi kesalahan sistem saat menonaktifkan item. Silakan coba lagi.');
+            }
 
             return redirect()->route('items.index')->with('success', 'Item berhasil dinonaktifkan karena sudah memiliki riwayat transaksi.');
         }
 
         $oldImage = $item->image_path;
 
-        DB::transaction(function () use ($item) {
-            InventoryStock::where('item_id', $item->id)->delete();
-            $item->forceDelete();
-        });
+        try {
+            DB::transaction(function () use ($item) {
+                InventoryStock::where('item_id', $item->id)->delete();
+                $item->forceDelete();
+            }, 3);
+        } catch (Throwable $e) {
+            Log::error('Gagal menghapus permanen Master Item.', [
+                'user_id' => Auth::id(),
+                'item_id' => $item->id,
+                'error'   => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat menghapus item. Silakan coba lagi.');
+        }
 
         $this->deleteItemImage($oldImage);
 
@@ -841,18 +876,66 @@ class ItemController extends Controller
             return back()->with('error', "Gagal mengaktifkan kembali: Part Name {$item->part_name} sudah digunakan oleh item aktif lain.");
         }
 
-        DB::transaction(function () use ($item) {
-            $item->restore();
+        try {
+            DB::transaction(function () use ($item) {
+                $item->restore();
 
-            InventoryStock::firstOrCreate(
-                ['item_id' => $item->id],
-                ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
-            );
+                InventoryStock::firstOrCreate(
+                    ['item_id' => $item->id],
+                    ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
+                );
 
-            InventoryStock::refreshAllActiveStatuses();
-        });
+                InventoryStock::refreshAllActiveStatuses();
+            }, 3);
+        } catch (Throwable $e) {
+            Log::error('Gagal mengaktifkan kembali Master Item.', [
+                'user_id' => Auth::id(),
+                'item_id' => $item->id,
+                'error'   => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat mengaktifkan kembali item. Silakan coba lagi.');
+        }
 
         return redirect()->route('items.trashed')->with('success', 'Item berhasil diaktifkan kembali.');
+    }
+
+    /**
+     * Kumpulkan ID seluruh item yang memiliki riwayat transaksi atau resep BOM (aktif maupun arsip)
+     * menggunakan pembacaan distinct kolom foreign key tanpa 17 subquery COUNT(*) per baris.
+     *
+     * @return array<int, bool>
+     */
+    private function loadUsedItemIds(): array
+    {
+        $sources = [
+            ['inbounds', 'item_id'],
+            ['material_outs', 'material_item_id'],
+            ['material_outs', 'target_item_id'],
+            ['material_returns', 'material_item_id'],
+            ['material_returns', 'target_item_id'],
+            ['productions', 'item_id'],
+            ['production_ngs', 'item_id'],
+            ['deliveries', 'item_id'],
+            ['return_to_suppliers', 'item_id'],
+            ['stock_adjustments', 'item_id'],
+            ['problem_delays', 'item_id'],
+            ['lot_tracers', 'material_item_id'],
+            ['lot_tracers', 'target_item_id'],
+            ['boms', 'output_item_id'],
+            ['boms', 'input_item_id'],
+        ];
+
+        $used = [];
+        foreach ($sources as [$table, $column]) {
+            foreach (DB::table($table)->distinct()->pluck($column) as $itemId) {
+                if ($itemId !== null) {
+                    $used[(int) $itemId] = true;
+                }
+            }
+        }
+
+        return $used;
     }
 
     /**
@@ -867,16 +950,22 @@ class ItemController extends Controller
             if ($raw !== false) {
                 $src = @imagecreatefromstring($raw);
                 if ($src !== false) {
-                    // Perbaiki rotasi foto HP dari EXIF JPEG jika tersedia
+                    // Perbaiki rotasi foto HP dari EXIF JPEG jika tersedia (aman jika imagerotate mengembalikan false)
                     if (function_exists('exif_read_data') && str_contains(strtolower((string) $file->getMimeType()), 'jpeg')) {
-                        $exif = @exif_read_data($file->getRealPath());
-                        $ori  = (int) ($exif['Orientation'] ?? 1);
-                        if ($ori === 3) {
-                            $src = imagerotate($src, 180, 0);
-                        } elseif ($ori === 6) {
-                            $src = imagerotate($src, -90, 0);
-                        } elseif ($ori === 8) {
-                            $src = imagerotate($src, 90, 0);
+                        $exif  = @exif_read_data($file->getRealPath());
+                        $ori   = (int) ($exif['Orientation'] ?? 1);
+                        $angle = match ($ori) {
+                            3       => 180,
+                            6       => -90,
+                            8       => 90,
+                            default => 0,
+                        };
+                        if ($angle !== 0) {
+                            $rotated = @imagerotate($src, $angle, 0);
+                            if ($rotated !== false) {
+                                imagedestroy($src);
+                                $src = $rotated;
+                            }
                         }
                     }
 
@@ -893,21 +982,25 @@ class ItemController extends Controller
                         $dstH = max(1, $srcH);
                     }
 
-                    $dst   = imagecreatetruecolor($dstW, $dstH);
-                    $white = imagecolorallocate($dst, 255, 255, 255);
-                    imagefill($dst, 0, 0, $white);
-                    imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+                    $dst = imagecreatetruecolor($dstW, $dstH);
+                    if ($dst !== false) {
+                        $white = imagecolorallocate($dst, 255, 255, 255);
+                        imagefill($dst, 0, 0, $white);
+                        imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
 
-                    ob_start();
-                    imagejpeg($dst, null, 75);
-                    $binary = ob_get_clean();
+                        ob_start();
+                        imagejpeg($dst, null, 75);
+                        $binary = ob_get_clean();
 
-                    imagedestroy($src);
-                    imagedestroy($dst);
+                        imagedestroy($src);
+                        imagedestroy($dst);
 
-                    if (is_string($binary) && $binary !== '') {
-                        Storage::disk('public')->put($filename, $binary);
-                        return $filename;
+                        if (is_string($binary) && $binary !== '') {
+                            Storage::disk('public')->put($filename, $binary);
+                            return $filename;
+                        }
+                    } else {
+                        imagedestroy($src);
                     }
                 }
             }

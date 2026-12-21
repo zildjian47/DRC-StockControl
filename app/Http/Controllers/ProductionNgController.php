@@ -248,11 +248,21 @@ class ProductionNgController extends Controller
             return back()->withInput()->with('error', 'Qty NG melebihi batas maksimal 99.999.999,99.');
         }
 
+        // Hitung Std Day 1 di luar kunci database agar durasi lockForUpdate() minimal
+        $preLot  = LotTracer::with('targetItem')->find($request->lot_tracer_id);
+        $preItem = $preLot?->targetItem;
+        $std1    = null;
+        if ($preItem && !$preItem->trashed()) {
+            $std1 = $preItem->type === 'FG'
+                ? (float) $preItem->calculated_std_day_1
+                : (float) (Item::computeStdDay1Map()[$preItem->id] ?? 0.0);
+        }
+
         $lotNumber = '';
         $targetUom = '';
 
         try {
-            DB::transaction(function () use ($request, $qtyNg, &$lotNumber, &$targetUom) {
+            DB::transaction(function () use ($request, $qtyNg, $std1, &$lotNumber, &$targetUom) {
                 $lot = LotTracer::with('targetItem')->lockForUpdate()->find($request->lot_tracer_id);
                 if (!$lot) {
                     throw new \RuntimeException('Data Lot Tracer tidak ditemukan.');
@@ -293,16 +303,27 @@ class ProductionNgController extends Controller
                 ]);
 
                 $lot->qty_ng = round((float) $lot->qty_ng + $qtyNg, 2);
-                $lot->recalculateLotMetrics();
+                $lot->save();
 
-                $stock->current_stock = round((float) $stock->current_stock - $qtyNg, 2);
-                $stock->status_stock  = $stock->calculateDynamicStatus();
+                $nextStock            = round((float) $stock->current_stock - $qtyNg, 2);
+                $stock->current_stock = $nextStock;
+                $stock->status_stock  = $std1 !== null
+                    ? InventoryStock::classifyStatus($nextStock, $std1)
+                    : $stock->calculateDynamicStatus();
                 $stock->save();
 
                 $lotNumber = $lot->lot_number;
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan transaksi Production NG.', [
+                'user_id'       => Auth::id(),
+                'lot_tracer_id' => $request->lot_tracer_id,
+                'error'         => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Production NG. Silakan coba lagi.');
         }
 
         $msg = "Data NG Lot {$lotNumber} (-" . floatval($qtyNg) . " {$targetUom}) tersimpan.";
@@ -323,9 +344,10 @@ class ProductionNgController extends Controller
             $items = [];
         }
         $processed = 0;
+        $stdMap    = !empty($items) ? Item::computeStdDay1Map() : [];
 
         try {
-            DB::transaction(function () use ($items, &$processed) {
+            DB::transaction(function () use ($items, $stdMap, &$processed) {
                 foreach ($items as $id => $data) {
                     $rawActual = $data['actual_qty'] ?? null;
                     $newQty    = StockAdjustmentController::parseSignedCalculatorValue($rawActual);
@@ -388,8 +410,11 @@ class ProductionNgController extends Controller
                         throw new \RuntimeException("Stok gudang {$partName} melebihi batas maksimal 99.999.999,99.");
                     }
 
-                    $stock->current_stock = max(0, $nextStock);
-                    $stock->status_stock  = $stock->calculateDynamicStatus();
+                    $finalStock           = max(0, $nextStock);
+                    $stock->current_stock = $finalStock;
+                    $stock->status_stock  = array_key_exists($ng->item_id, $stdMap)
+                        ? InventoryStock::classifyStatus($finalStock, (float) $stdMap[$ng->item_id])
+                        : $stock->calculateDynamicStatus();
                     $stock->save();
 
                     if ($ng->qty_original === null) {
@@ -406,11 +431,11 @@ class ProductionNgController extends Controller
                     $ng->save();
 
                     $lot->qty_ng = max(0, $newLotNg);
-                    $lot->recalculateLotMetrics();
+                    $lot->save();
 
                     $processed++;
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {

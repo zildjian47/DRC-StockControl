@@ -196,8 +196,13 @@ class DeliveryController extends Controller
             return back()->with('error', 'Item TRANSIT wajib ber-perusahaan SUPPLIER atau CUSTOMER.');
         }
 
+        // Hitung Std Day 1 di luar kunci database agar durasi lockForUpdate() minimal
+        $std1 = in_array($item->type, ['FG', 'TRANSIT'], true)
+            ? (float) $item->calculated_std_day_1
+            : (float) (Item::computeStdDay1Map()[$item->id] ?? 0.0);
+
         try {
-            DB::transaction(function () use ($item, $qty) {
+            DB::transaction(function () use ($item, $qty, $std1) {
                 InventoryStock::firstOrCreate(
                     ['item_id' => $item->id],
                     ['current_stock' => 0, 'status_stock' => 'EMPTY STOCK']
@@ -216,12 +221,21 @@ class DeliveryController extends Controller
                     'qty_check' => 'TERCATAT',
                 ]);
 
-                $stock->current_stock = round((float) $stock->current_stock - $qty, 2);
-                $stock->status_stock  = $stock->calculateDynamicStatus();
+                $nextStock            = round((float) $stock->current_stock - $qty, 2);
+                $stock->current_stock = $nextStock;
+                $stock->status_stock  = InventoryStock::classifyStatus($nextStock, $std1);
                 $stock->save();
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->withInput()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan transaksi Delivery.', [
+                'user_id' => Auth::id(),
+                'item_id' => $item->id,
+                'error'   => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan Delivery. Silakan coba lagi.');
         }
 
         $msg = "Delivery {$item->part_name} (-" . floatval($qty) . " {$item->uom}) tersimpan.";
@@ -242,9 +256,10 @@ class DeliveryController extends Controller
             $items = [];
         }
         $processed = 0;
+        $stdMap    = !empty($items) ? Item::computeStdDay1Map() : [];
 
         try {
-            DB::transaction(function () use ($items, &$processed) {
+            DB::transaction(function () use ($items, $stdMap, &$processed) {
                 foreach ($items as $id => $data) {
                     $rawActual = $data['actual_qty'] ?? null;
                     $newQty    = StockAdjustmentController::parseSignedCalculatorValue($rawActual);
@@ -282,7 +297,9 @@ class DeliveryController extends Controller
                     }
 
                     $stock->current_stock = $nextStock;
-                    $stock->status_stock  = $stock->calculateDynamicStatus();
+                    $stock->status_stock  = array_key_exists($delivery->item_id, $stdMap)
+                        ? InventoryStock::classifyStatus($nextStock, (float) $stdMap[$delivery->item_id])
+                        : $stock->calculateDynamicStatus();
                     $stock->save();
 
                     if ($delivery->qty_original === null) {
@@ -297,7 +314,7 @@ class DeliveryController extends Controller
 
                     $processed++;
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
         } catch (\Throwable $e) {

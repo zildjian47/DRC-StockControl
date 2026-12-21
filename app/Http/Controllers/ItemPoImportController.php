@@ -59,6 +59,7 @@ class ItemPoImportController extends Controller
         $spreadsheet->getDefaultStyle()->getFont()->setName('Calibri')->setSize(10);
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Update Qty PO & WD');
+        $sheet->getDefaultRowDimension()->setRowHeight(20);
 
         // Judul & Panduan (Baris 1-3)
         $sheet->setCellValueExplicit('A1', 'TEMPLATE IMPORT UPDATE QTY PO & WORKING DAYS — DRC STOCK CONTROL', DataType::TYPE_STRING);
@@ -77,6 +78,7 @@ class ItemPoImportController extends Controller
         $sheet->getStyle('A2')->applyFromArray([
             'font' => ['italic' => true, 'size' => 9.5, 'color' => ['rgb' => '1E40AF']],
         ]);
+        $sheet->getRowDimension(2)->setRowHeight(15);
 
         $sheet->setCellValueExplicit(
             'A3',
@@ -87,6 +89,7 @@ class ItemPoImportController extends Controller
         $sheet->getStyle('A3')->applyFromArray([
             'font' => ['size' => 9.5, 'color' => ['rgb' => '475569']],
         ]);
+        $sheet->getRowDimension(3)->setRowHeight(15);
         $sheet->getRowDimension(4)->setRowHeight(8);
 
         // Header Baris 5
@@ -134,27 +137,29 @@ class ItemPoImportController extends Controller
             $sheet->setCellValueExplicit("H{$row}", (float) $it->qty_po, DataType::TYPE_NUMERIC);
             $sheet->setCellValue("I{$row}", null);
             $sheet->setCellValue("J{$row}", null);
+            $row++;
+        }
 
-            $sheet->getStyle("A{$row}:H{$row}")->applyFromArray([
+        // Terapkan gaya & format angka sekaligus pada rentang kolom penuh (hemat RAM)
+        $lastDataRow = $row - 1;
+        if ($lastDataRow >= 6) {
+            $sheet->getStyle("A6:H{$lastDataRow}")->applyFromArray([
                 'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F8FAFC']],
                 'alignment' => ['vertical' => Alignment::VERTICAL_CENTER],
                 'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'CBD5E1']]],
             ]);
-            $sheet->getStyle("I{$row}:J{$row}")->applyFromArray([
+            $sheet->getStyle("I6:J{$lastDataRow}")->applyFromArray([
                 'fill'      => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'F0FDF4']],
                 'alignment' => ['vertical' => Alignment::VERTICAL_CENTER, 'horizontal' => Alignment::HORIZONTAL_RIGHT],
                 'borders'   => ['allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => '86EFAC']]],
             ]);
 
-            $sheet->getStyle("A{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("D{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
-            $sheet->getStyle("F{$row}:H{$row}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
-            $sheet->getStyle("G{$row}:I{$row}")->getNumberFormat()->setFormatCode('#,##0.##');
-            $sheet->getStyle("F{$row}")->getNumberFormat()->setFormatCode('#,##0');
-            $sheet->getStyle("J{$row}")->getNumberFormat()->setFormatCode('#,##0');
-
-            $sheet->getRowDimension($row)->setRowHeight(20);
-            $row++;
+            $sheet->getStyle("A6:A{$lastDataRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("D6:D{$lastDataRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+            $sheet->getStyle("F6:H{$lastDataRow}")->getAlignment()->setHorizontal(Alignment::HORIZONTAL_RIGHT);
+            $sheet->getStyle("G6:I{$lastDataRow}")->getNumberFormat()->setFormatCode('#,##0.##');
+            $sheet->getStyle("F6:F{$lastDataRow}")->getNumberFormat()->setFormatCode('#,##0');
+            $sheet->getStyle("J6:J{$lastDataRow}")->getNumberFormat()->setFormatCode('#,##0');
         }
 
         $widths = [
@@ -204,7 +209,9 @@ class ItemPoImportController extends Controller
         $uploaded = $request->file('file');
 
         try {
-            $spreadsheet = IOFactory::load($uploaded->getRealPath());
+            $reader = IOFactory::createReader('Xlsx');
+            $reader->setReadDataOnly(true);
+            $spreadsheet = $reader->load($uploaded->getRealPath());
         } catch (Throwable $e) {
             Log::warning('Gagal membaca file Excel Import PO & WD.', [
                 'user_id'  => Auth::id(),
@@ -697,36 +704,49 @@ class ItemPoImportController extends Controller
 
         $updatedCount = 0;
 
-        DB::transaction(function () use ($orderedChanges, &$updatedCount) {
-            foreach ($orderedChanges as $row) {
-                $item = Item::lockForUpdate()->find((int) $row['item_id']);
-                if (!$item || !in_array($item->type, self::ALLOWED_TYPES, true)) {
-                    continue;
+        try {
+            DB::transaction(function () use ($orderedChanges, &$updatedCount) {
+                $updatedCount = 0;
+
+                foreach ($orderedChanges as $row) {
+                    $item = Item::lockForUpdate()->find((int) $row['item_id']);
+                    if (!$item || !in_array($item->type, self::ALLOWED_TYPES, true)) {
+                        continue;
+                    }
+
+                    $newQtyPo = min(Item::MAX_QTY, max(0, round((float) $row['new_qty_po'], 2)));
+                    $newWd    = isset($row['new_working_days'])
+                        ? max(0, min(366, (int) $row['new_working_days']))
+                        : (int) $item->working_days;
+
+                    $calc = Item::calculatePoKanbanStd(
+                        $newQtyPo,
+                        $newWd,
+                        (float) $item->qty_kanban
+                    );
+
+                    $item->update([
+                        'qty_po'          => $newQtyPo,
+                        'working_days'    => $newWd,
+                        'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                        'std_day_1'       => $calc['std_day_1'],
+                    ]);
+
+                    $updatedCount++;
                 }
 
-                $newQtyPo = min(Item::MAX_QTY, max(0, round((float) $row['new_qty_po'], 2)));
-                $newWd    = isset($row['new_working_days'])
-                    ? max(0, min(366, (int) $row['new_working_days']))
-                    : (int) $item->working_days;
+                InventoryStock::refreshAllActiveStatuses();
+            }, 3);
+        } catch (Throwable $e) {
+            Log::error('Gagal menyimpan hasil import Qty PO & WD.', [
+                'user_id'       => Auth::id(),
+                'changes_count' => count($orderedChanges),
+                'error'         => $e->getMessage(),
+            ]);
 
-                $calc = Item::calculatePoKanbanStd(
-                    $newQtyPo,
-                    $newWd,
-                    (float) $item->qty_kanban
-                );
-
-                $item->update([
-                    'qty_po'          => $newQtyPo,
-                    'working_days'    => $newWd,
-                    'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
-                    'std_day_1'       => $calc['std_day_1'],
-                ]);
-
-                $updatedCount++;
-            }
-
-            InventoryStock::refreshAllActiveStatuses();
-        });
+            return redirect()->route('items.po_import.index')
+                ->with('error', 'Terjadi kesalahan sistem saat menyimpan perubahan Qty PO & WD. Silakan coba lagi.');
+        }
 
         $request->session()->forget(self::SESSION_KEY);
 
