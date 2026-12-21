@@ -4,11 +4,14 @@ namespace Tests\Feature;
 
 use App\Models\Bom;
 use App\Models\Company;
+use App\Models\Inbound;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
 use App\Models\MaterialOut;
+use App\Models\MaterialReturn;
 use App\Models\Process;
+use App\Models\Production;
 use App\Models\User;
 use App\Services\StockSnapshotService;
 use Carbon\Carbon;
@@ -1075,5 +1078,245 @@ class StabilizationRegressionTest extends TestCase
         $resp->assertSee('copyWaSummary()', false);
         $resp->assertSee('buildWaSummaryText()', false);
         $resp->assertSee('*RINGKASAN STOCK 07:00 WIB*', false);
+    }
+
+    public function test_snapshot_07_mode_avoids_double_count_for_post_07_lot_and_restores_finished_lot(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 21, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP14', 'company_name' => 'PT Supplier 14', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS14', 'company_name' => 'PT Customer 14', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            // Skenario A: Lot baru dibuka pukul 08:30 (setelah 07:00) -> tidak boleh double-count di mode 07:00
+            $rmA = Item::create(['part_no' => 'RM-A14', 'part_name' => 'COIL BARU 0830', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+            $fgA = Item::create(['part_no' => 'FG-A14', 'part_name' => 'PART BARU 0830', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            // Posisi 07:00 = 100 KG; pukul 08:30 keluar 40 KG -> live gudang 60 KG, live mesin 40 KG
+            InventoryStock::create(['item_id' => $rmA->id, 'current_stock' => 60, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fgA->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+            Bom::create(['bom_group' => 'SG-14-A', 'process_id' => $pStamp->id, 'output_item_id' => $fgA->id, 'input_item_id' => $rmA->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+
+            MaterialOut::create([
+                'date_time'        => Carbon::create(2026, 12, 21, 8, 30, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rmA->id,
+                'target_item_id'   => $fgA->id,
+                'lot_number'       => '26LS0101',
+                'bom_group'        => 'SG-14-A',
+                'qty'              => 40,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            $lotA = LotTracer::create([
+                'lot_number'          => '26LS0101',
+                'bom_group'           => 'SG-14-A',
+                'process_id'          => $pStamp->id,
+                'material_item_id'    => $rmA->id,
+                'target_item_id'      => $fgA->id,
+                'qty_material_out'    => 40,
+                'qty_material_return' => 0,
+                'target_qty_estimasi' => 40,
+                'actual_qty_prod'     => 0,
+                'qty_ng'              => 0,
+                'qty_wip'             => 40,
+                'status_lot'          => 'ON PROGRESS',
+            ]);
+            DB::table('lot_tracers')->where('id', $lotA->id)->update([
+                'created_at' => Carbon::create(2026, 12, 21, 8, 30, 0, config('app.timezone')),
+                'updated_at' => Carbon::create(2026, 12, 21, 8, 30, 0, config('app.timezone')),
+            ]);
+
+            // Skenario B: Lot kemarin (masih di mesin pukul 07:00), selesai produksi & FINISH pukul 09:15 hari ini
+            $rmB = Item::create(['part_no' => 'RM-B14', 'part_name' => 'SHEET LAMA', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fgB = Item::create(['part_no' => 'FG-B14', 'part_name' => 'PART LAMA', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rmB->id, 'current_stock' => 10, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fgB->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+            Bom::create(['bom_group' => 'SG-14-B', 'process_id' => $pStamp->id, 'output_item_id' => $fgB->id, 'input_item_id' => $rmB->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+
+            $lotB = LotTracer::create([
+                'lot_number'          => '26LS0090',
+                'bom_group'           => 'SG-14-B',
+                'process_id'          => $pStamp->id,
+                'material_item_id'    => $rmB->id,
+                'target_item_id'      => $fgB->id,
+                'qty_material_out'    => 50,
+                'qty_material_return' => 0,
+                'target_qty_estimasi' => 50,
+                'actual_qty_prod'     => 50,
+                'qty_ng'              => 0,
+                'qty_wip'             => 0,
+                'status_lot'          => 'FINISH',
+                'finished_at'         => Carbon::create(2026, 12, 21, 9, 15, 0, config('app.timezone')),
+                'finished_by'         => $ppic->id,
+            ]);
+            DB::table('lot_tracers')->where('id', $lotB->id)->update([
+                'created_at' => Carbon::create(2026, 12, 20, 15, 0, 0, config('app.timezone')),
+                'updated_at' => Carbon::create(2026, 12, 21, 9, 15, 0, config('app.timezone')),
+            ]);
+
+            Production::create([
+                'date_time'  => Carbon::create(2026, 12, 21, 9, 0, 0, config('app.timezone')),
+                'item_id'    => $fgB->id,
+                'user_id'    => $ppic->id,
+                'lot_number' => '26LS0090',
+                'qty'        => 50,
+                'qty_check'  => 'TERCATAT',
+            ]);
+
+            $built  = app(StockSnapshotService::class)->buildAll();
+            $items  = $built['items'];
+            $rmARow = $items->firstWhere('id', $rmA->id);
+            $fgARow = $items->firstWhere('id', $fgA->id);
+            $rmBRow = $items->firstWhere('id', $rmB->id);
+            $fgBRow = $items->firstWhere('id', $fgB->id);
+
+            // Verifikasi Skenario A (bebas double-count)
+            $this->assertEquals(60.0, (float) $rmARow['downstream']['warehouse_live']);
+            $this->assertEquals(40.0, (float) $rmARow['downstream']['machine_live']);
+            $this->assertEquals(100.0, (float) $rmARow['downstream']['total_live']);
+            $this->assertEquals(100.0, (float) $rmARow['downstream']['warehouse_07']);
+            $this->assertEquals(0.0, (float) $rmARow['downstream']['machine_07']);
+            $this->assertEquals(100.0, (float) $rmARow['downstream']['total_07']);
+            $this->assertEquals(40.0, (float) $fgARow['wip_active']);
+            $this->assertEquals(0.0, (float) $fgARow['wip_07']);
+
+            // Verifikasi Skenario B (Lot FINISH hari ini tetap terpulihkan ke WIP 07:00)
+            $this->assertEquals(10.0, (float) $rmBRow['downstream']['warehouse_live']);
+            $this->assertEquals(0.0, (float) $rmBRow['downstream']['machine_live']);
+            $this->assertEquals(50.0, (float) $rmBRow['downstream']['fg_live']);
+            $this->assertEquals(60.0, (float) $rmBRow['downstream']['total_live']);
+            $this->assertEquals(10.0, (float) $rmBRow['downstream']['warehouse_07']);
+            $this->assertEquals(50.0, (float) $rmBRow['downstream']['machine_07']);
+            $this->assertEquals(0.0, (float) $rmBRow['downstream']['fg_07']);
+            $this->assertEquals(60.0, (float) $rmBRow['downstream']['total_07']);
+            $this->assertEquals(0.0, (float) $fgBRow['wip_active']);
+            $this->assertEquals(50.0, (float) $fgBRow['wip_07']);
+
+            // Verifikasi metadata running_lots_count hanya menghitung Lot ON PROGRESS (Lot A)
+            $this->assertSame(1, (int) $built['running_lots_count']);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_inventory_stock_bulk_refresh_and_item_companion_history_remain_accurate(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP15', 'company_name' => 'PT Supplier 15', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS15', 'company_name' => 'PT Customer 15', 'type_company' => 'CUSTOMER']);
+        $pAssy    = Process::create(['process_name' => 'ASSY', 'process_code' => 'A']);
+
+        $calc = Item::calculatePoKanbanStd(2000, 20, 50); // std_day_1 = 100, std_day_2 = 200, std_day_3 = 300
+
+        $rmTrig = Item::create(['part_no' => 'RM-TR15', 'part_name' => 'PLATE 15', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $comp   = Item::create(['part_no' => 'KM-CP15', 'part_name' => 'BOLT 15', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+        $fgLow  = Item::create([
+            'part_no' => 'FG-LW15', 'part_name' => 'ASSY LOW 15', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+            'qty_po' => 2000, 'working_days' => 20, 'qty_kanban' => 50,
+            'std_day_1_po_wd' => $calc['std_day_1_po_wd'], 'std_day_1' => $calc['std_day_1'],
+        ]);
+        $fgOver = Item::create([
+            'part_no' => 'FG-OV15', 'part_name' => 'ASSY OVER 15', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id,
+            'qty_po' => 2000, 'working_days' => 20, 'qty_kanban' => 50,
+            'std_day_1_po_wd' => $calc['std_day_1_po_wd'], 'std_day_1' => $calc['std_day_1'],
+        ]);
+
+        // Sengaja pasang status awal keliru untuk memastikan bulk refresh memperbarui keduanya
+        InventoryStock::create(['item_id' => $rmTrig->id, 'current_stock' => 50, 'status_stock' => 'OVERSTOCK']);
+        InventoryStock::create(['item_id' => $comp->id, 'current_stock' => 84, 'status_stock' => 'EMPTY STOCK']);
+        InventoryStock::create(['item_id' => $fgLow->id, 'current_stock' => 150, 'status_stock' => 'OVERSTOCK']);
+        InventoryStock::create(['item_id' => $fgOver->id, 'current_stock' => 500, 'status_stock' => 'EMPTY STOCK']);
+
+        Bom::create(['bom_group' => 'MI-15-01', 'process_id' => $pAssy->id, 'output_item_id' => $fgLow->id, 'input_item_id' => $rmTrig->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+        Bom::create(['bom_group' => 'MI-15-01', 'process_id' => $pAssy->id, 'output_item_id' => $fgLow->id, 'input_item_id' => $comp->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false]);
+
+        InventoryStock::refreshAllActiveStatuses();
+
+        $this->assertSame('VERY LOW', InventoryStock::where('item_id', $rmTrig->id)->value('status_stock'));
+        $this->assertSame('VERY LOW', InventoryStock::where('item_id', $comp->id)->value('status_stock'));
+        $this->assertSame('LOW STOCK', InventoryStock::where('item_id', $fgLow->id)->value('status_stock'));
+        $this->assertSame('OVERSTOCK', InventoryStock::where('item_id', $fgOver->id)->value('status_stock'));
+
+        // Uji histori komponen pendamping (batch query whereIn): keluar 10 trigger (-20 comp), retur 2 trigger (+4 comp)
+        MaterialOut::create([
+            'date_time'        => now()->subMinutes(10),
+            'user_id'          => $ppic->id,
+            'material_item_id' => $rmTrig->id,
+            'target_item_id'   => $fgLow->id,
+            'lot_number'       => '26LA0015',
+            'bom_group'        => 'MI-15-01',
+            'qty'              => 10,
+            'qty_check'        => 'TERCATAT',
+        ]);
+        MaterialReturn::create([
+            'date_time'        => now()->subMinutes(5),
+            'user_id'          => $ppic->id,
+            'material_item_id' => $rmTrig->id,
+            'target_item_id'   => $fgLow->id,
+            'lot_number'       => '26LA0015',
+            'return_batch'     => 'MR-15-01',
+            'bom_group'        => 'MI-15-01',
+            'qty'              => 2,
+            'qty_check'        => 'TERCATAT',
+        ]);
+
+        $history = $comp->fresh()->getStockMutationHistory();
+        $this->assertCount(2, $history);
+        $this->assertSame('Material Return (Pendamping)', $history[0]['type_label']);
+        $this->assertEquals(4.0, (float) $history[0]['qty_change']);
+        $this->assertEquals(84.0, (float) $history[0]['running_balance']);
+        $this->assertSame('Material Out (Pendamping)', $history[1]['type_label']);
+        $this->assertEquals(-20.0, (float) $history[1]['qty_change']);
+        $this->assertEquals(80.0, (float) $history[1]['running_balance']);
+
+        // Uji pencarian scan case-insensitive ramah indeks & tolak item arsip
+        $this->assertSame($comp->id, Item::findActiveByScanCode('km-cp15')?->id);
+        $this->assertSame($comp->id, Item::findActiveByScanCode('bolt 15')?->id);
+        $comp->delete();
+        $this->assertNull(Item::findActiveByScanCode('km-cp15'));
+    }
+
+    public function test_dashboard_wa_summary_uses_07_status_counts(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 21, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP16', 'company_name' => 'PT Supplier 16', 'type_company' => 'SUPPLIER']);
+            $calc     = Item::calculatePoKanbanStd(2000, 20, 50); // std_day_1 = 100
+
+            $transit = Item::create([
+                'part_no'         => 'TR-WA16',
+                'part_name'       => 'PART TRANSIT WA16',
+                'type'            => 'TRANSIT',
+                'uom'             => 'PCS',
+                'company_id'      => $supplier->id,
+                'qty_po'          => 2000,
+                'working_days'    => 20,
+                'qty_kanban'      => 50,
+                'std_day_1_po_wd' => $calc['std_day_1_po_wd'],
+                'std_day_1'       => $calc['std_day_1'],
+            ]);
+
+            // Pukul 07:00 stok = 0 (EMPTY STOCK), lalu pukul 09:00 Inbound +250 -> Live menjadi NORMAL STOCK
+            InventoryStock::create(['item_id' => $transit->id, 'current_stock' => 250, 'status_stock' => 'NORMAL STOCK']);
+            Inbound::create([
+                'date_time' => Carbon::create(2026, 12, 21, 9, 0, 0, config('app.timezone')),
+                'item_id'   => $transit->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 250,
+                'qty_check' => 'TERCATAT',
+            ]);
+
+            $resp = $this->actingAs($ppic)->get(route('dashboard'))->assertOk();
+            $this->assertSame(0, (int) $resp->viewData('veryLowItems'));
+            $this->assertSame(1, (int) $resp->viewData('veryLowItems07'));
+        } finally {
+            Carbon::setTestNow();
+        }
     }
 }

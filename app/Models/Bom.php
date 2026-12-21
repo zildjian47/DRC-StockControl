@@ -11,6 +11,13 @@ class Bom extends Model
 {
     use HasFactory, SoftDeletes;
 
+    /**
+     * Cache indeks pencarian O(1) yang otomatis dilepas oleh GC saat objek Collection selesai dipakai.
+     *
+     * @var \WeakMap<Collection, array<string, mixed>>|null
+     */
+    private static ?\WeakMap $lookupIndexCache = null;
+
     protected $fillable = [
         'bom_group',
         'process_id',
@@ -42,6 +49,90 @@ class Bom extends Model
     }
 
     /**
+     * Bangun peta indeks O(1) sekali jalan untuk sebuah koleksi BOM (mempertahankan urutan prioritas
+     * BOM aktif sebelum arsip sebagaimana urutan asli koleksi).
+     *
+     * @param  Collection<int, Bom>  $allBoms
+     * @return array{
+     *     count: int,
+     *     by_group: array<string, array<int, Bom>>,
+     *     by_proc_out: array<string, array<int, Bom>>,
+     *     by_group_in_out: array<string, array{trigger: ?Bom, any: ?Bom}>,
+     *     by_proc_in_out: array<string, array{trigger: ?Bom, any: ?Bom}>,
+     *     by_in_out: array<string, array{trigger: ?Bom, any: ?Bom}>
+     * }
+     */
+    public static function buildLookupIndex(Collection $allBoms): array
+    {
+        if (self::$lookupIndexCache === null) {
+            self::$lookupIndexCache = new \WeakMap();
+        }
+
+        $count = $allBoms->count();
+        if (isset(self::$lookupIndexCache[$allBoms]) && self::$lookupIndexCache[$allBoms]['count'] === $count) {
+            return self::$lookupIndexCache[$allBoms];
+        }
+
+        $byGroup      = [];
+        $byProcOut    = [];
+        $byGroupInOut = [];
+        $byProcInOut  = [];
+        $byInOut      = [];
+
+        foreach ($allBoms as $bom) {
+            $grp       = (string) ($bom->bom_group ?? '');
+            $procId    = (int) $bom->process_id;
+            $inId      = (int) $bom->input_item_id;
+            $outId     = (int) $bom->output_item_id;
+            $isTrigger = (bool) $bom->is_trigger;
+
+            if ($grp !== '') {
+                $byGroup[$grp][] = $bom;
+
+                $kGrp = $grp . '|' . $inId . '|' . $outId;
+                if (!isset($byGroupInOut[$kGrp])) {
+                    $byGroupInOut[$kGrp] = ['trigger' => null, 'any' => $bom];
+                }
+                if ($isTrigger && $byGroupInOut[$kGrp]['trigger'] === null) {
+                    $byGroupInOut[$kGrp]['trigger'] = $bom;
+                }
+            }
+
+            $kProcOut = $procId . '|' . $outId;
+            $byProcOut[$kProcOut][] = $bom;
+
+            $kProc = $procId . '|' . $inId . '|' . $outId;
+            if (!isset($byProcInOut[$kProc])) {
+                $byProcInOut[$kProc] = ['trigger' => null, 'any' => $bom];
+            }
+            if ($isTrigger && $byProcInOut[$kProc]['trigger'] === null) {
+                $byProcInOut[$kProc]['trigger'] = $bom;
+            }
+
+            $kIo = $inId . '|' . $outId;
+            if (!isset($byInOut[$kIo])) {
+                $byInOut[$kIo] = ['trigger' => null, 'any' => $bom];
+            }
+            if ($isTrigger && $byInOut[$kIo]['trigger'] === null) {
+                $byInOut[$kIo]['trigger'] = $bom;
+            }
+        }
+
+        $index = [
+            'count'           => $count,
+            'by_group'        => $byGroup,
+            'by_proc_out'     => $byProcOut,
+            'by_group_in_out' => $byGroupInOut,
+            'by_proc_in_out'  => $byProcInOut,
+            'by_in_out'       => $byInOut,
+        ];
+
+        self::$lookupIndexCache[$allBoms] = $index;
+
+        return $index;
+    }
+
+    /**
      * Sumber tunggal resolusi metadata kelompok BOM (trigger, group, bom_type, qty_usage, & komponen pendamping)
      * untuk MaterialOutController dan MaterialReturnController.
      *
@@ -54,30 +145,19 @@ class Bom extends Model
         Collection $allBoms,
         ?string $bomGroup = null
     ): array {
+        $index      = self::buildLookupIndex($allBoms);
         $triggerBom = null;
 
         if (!empty($bomGroup)) {
-            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
-                return (string) $b->bom_group === $bomGroup
-                    && (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId
-                    && (bool) $b->is_trigger === true;
-            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId, $bomGroup) {
-                return (string) $b->bom_group === $bomGroup
-                    && (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId;
-            });
+            $kGrp       = $bomGroup . '|' . $materialItemId . '|' . $targetItemId;
+            $entry      = $index['by_group_in_out'][$kGrp] ?? null;
+            $triggerBom = $entry ? ($entry['trigger'] ?? $entry['any']) : null;
         }
 
         if (!$triggerBom) {
-            $triggerBom = $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
-                return (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId
-                    && (bool) $b->is_trigger === true;
-            }) ?? $allBoms->first(function ($b) use ($materialItemId, $targetItemId) {
-                return (int) $b->input_item_id === $materialItemId
-                    && (int) $b->output_item_id === $targetItemId;
-            });
+            $kIo        = $materialItemId . '|' . $targetItemId;
+            $entry      = $index['by_in_out'][$kIo] ?? null;
+            $triggerBom = $entry ? ($entry['trigger'] ?? $entry['any']) : null;
         }
 
         if (!$triggerBom) {
@@ -89,16 +169,26 @@ class Bom extends Model
             ];
         }
 
-        $groupKey = $bomGroup ?: $triggerBom->bom_group;
-        if (!empty($groupKey)) {
-            $groupRows = $allBoms->where('bom_group', $groupKey);
-        } else {
-            $groupRows = $allBoms->where('process_id', $triggerBom->process_id)
-                ->where('output_item_id', $triggerBom->output_item_id);
+        $groupKey  = $bomGroup ?: $triggerBom->bom_group;
+        $groupRows = !empty($groupKey)
+            ? ($index['by_group'][(string) $groupKey] ?? [])
+            : ($index['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? []);
+
+        $inSet      = [];
+        $outSet     = [];
+        $companions = [];
+
+        foreach ($groupRows as $row) {
+            $inSet[(int) $row->input_item_id]   = true;
+            $outSet[(int) $row->output_item_id] = true;
+
+            if ((int) $row->output_item_id === $targetItemId && !(bool) $row->is_trigger) {
+                $companions[] = $row;
+            }
         }
 
-        $uIn  = $groupRows->pluck('input_item_id')->unique()->count();
-        $uOut = $groupRows->pluck('output_item_id')->unique()->count();
+        $uIn  = count($inSet);
+        $uOut = count($outSet);
 
         if (($groupKey && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
             $bomType = 'KOMBINASI';
@@ -110,15 +200,11 @@ class Bom extends Model
             $bomType = 'SINGLE';
         }
 
-        $companions = $groupRows->where('output_item_id', $targetItemId)
-            ->where('is_trigger', false)
-            ->values();
-
         return [
             'bom_type'   => $bomType,
             'bom_group'  => $groupKey,
             'qty_usage'  => (float) $triggerBom->qty_usage,
-            'companions' => $companions,
+            'companions' => collect($companions),
         ];
     }
 

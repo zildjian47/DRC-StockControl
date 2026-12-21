@@ -17,7 +17,8 @@ class Item extends Model
      */
     public const MAX_QTY = 99999999.99;
 
-    protected ?float $cachedStdDay1 = null;
+    protected ?float $cachedStdDay1     = null;
+    protected ?bool $preloadedHasHistory = null;
 
     protected $fillable = [
         'part_no',
@@ -51,6 +52,13 @@ class Item extends Model
     public function setCachedStdDay1(float $value): self
     {
         $this->cachedStdDay1 = round($value, 2);
+
+        return $this;
+    }
+
+    public function setPreloadedHasHistory(bool $hasHistory): self
+    {
+        $this->preloadedHasHistory = $hasHistory;
 
         return $this;
     }
@@ -158,8 +166,8 @@ class Item extends Model
 
         $result = [];
         foreach ($items as $it) {
-            [$val]            = $resolve((int) $it->id, []);
-            $result[$it->id]  = $val;
+            [$val]           = $resolve((int) $it->id, []);
+            $result[$it->id] = $val;
         }
 
         return $result;
@@ -182,7 +190,7 @@ class Item extends Model
      * Mendukung:
      * 1. URL QR Rak permanen (/item-card/{id}) — kebal ganti domain/tunnel
      * 2. Kode pendek ITEM:{id} / ITEM-{id}
-     * 3. Part No atau Part Name (case-insensitive)
+     * 3. Part No atau Part Name (case-insensitive, ramah indeks B-Tree pada MySQL/MariaDB)
      */
     public static function findActiveByScanCode(string $rawCode, array $with = []): ?self
     {
@@ -207,10 +215,21 @@ class Item extends Model
             return $query->find((int) $matches[1]);
         }
 
-        $upper = mb_strtoupper($trimmed, 'UTF-8');
-        $query = self::query();
+        $upper  = mb_strtoupper($trimmed, 'UTF-8');
+        $query  = self::query();
+        $driver = $query->getConnection()->getDriverName();
+
         if (!empty($with)) {
             $query->with($with);
+        }
+
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            return $query
+                ->where(function ($q) use ($upper) {
+                    $q->where('part_no', $upper)
+                      ->orWhere('part_name', $upper);
+                })
+                ->first();
         }
 
         return $query
@@ -320,6 +339,10 @@ class Item extends Model
 
     public function hasTransactionHistory(): bool
     {
+        if ($this->preloadedHasHistory !== null) {
+            return $this->preloadedHasHistory;
+        }
+
         $countAttrs = [
             'inbounds_count',
             'material_outs_as_material_count',
@@ -588,12 +611,12 @@ class Item extends Model
             ], $extractAudit($auditRow));
         }
 
-        // 3. Material Return Trigger (+) — dikelompokkan per return_batch (fallback lot_number untuk data lama)
+        // 3. Material Return Trigger (+) — dikelompokkan per return_batch (fallback lot_number|date_time untuk data lama)
         foreach (
             $this->materialReturnsAsMaterial()
                 ->with(['targetItem', 'user', 'correctedBy'])
                 ->get()
-                ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number)) as $mrRows
+                ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number . '|' . $r->date_time)) as $mrRows
         ) {
             $first       = $mrRows->first();
             $lotNo       = $first->lot_number;
@@ -618,7 +641,7 @@ class Item extends Model
             ], $extractAudit($auditRow));
         }
 
-        // 4. Material Out & Return Pendamping — menggunakan withTrashed() agar histori BOM nonaktif tetap utuh
+        // 4. Material Out & Return Pendamping — batch preload bebas N+1 (maks 3 query berapapun jumlah BOM)
         $companionBoms = Bom::withTrashed()
             ->with('outputItem')
             ->where('input_item_id', $this->id)
@@ -628,199 +651,235 @@ class Item extends Model
             ->get();
 
         if ($companionBoms->isNotEmpty()) {
-            $compMoByLot    = [];
-            $compMrByBatch  = [];
-            $processedMoIds = [];
-            $processedMrIds = [];
+            $outputIds = $companionBoms->pluck('output_item_id')->unique()->values()->all();
+
+            $triggerPool = Bom::withTrashed()
+                ->whereIn('output_item_id', $outputIds)
+                ->where('is_trigger', true)
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
+                ->get();
+
+            $triggerByGroupProcOut = [];
+            $triggerByProcOut      = [];
+
+            foreach ($triggerPool as $tb) {
+                $kProcOut = (int) $tb->process_id . '|' . (int) $tb->output_item_id;
+                if (!isset($triggerByProcOut[$kProcOut])) {
+                    $triggerByProcOut[$kProcOut] = $tb;
+                }
+                if (!empty($tb->bom_group)) {
+                    $kGrp = (string) $tb->bom_group . '|' . $kProcOut;
+                    if (!isset($triggerByGroupProcOut[$kGrp])) {
+                        $triggerByGroupProcOut[$kGrp] = $tb;
+                    }
+                }
+            }
+
+            $validPairs  = [];
+            $trigMatIds  = [];
+            $trigTgtIds  = [];
 
             foreach ($companionBoms as $cb) {
-                $triggerQuery = Bom::withTrashed()
-                    ->where('process_id', $cb->process_id)
-                    ->where('output_item_id', $cb->output_item_id)
-                    ->where('is_trigger', true);
+                $kProcOut   = (int) $cb->process_id . '|' . (int) $cb->output_item_id;
+                $triggerBom = !empty($cb->bom_group)
+                    ? ($triggerByGroupProcOut[(string) $cb->bom_group . '|' . $kProcOut] ?? null)
+                    : ($triggerByProcOut[$kProcOut] ?? null);
 
-                if ($cb->bom_group) {
-                    $triggerQuery->where('bom_group', $cb->bom_group);
-                }
-
-                $triggerBom = $triggerQuery->orderByRaw('deleted_at IS NULL DESC')->first();
                 if (!$triggerBom || (float) $triggerBom->qty_usage <= 0) {
                     continue;
                 }
 
-                $relatedMos = MaterialOut::with(['user', 'correctedBy'])
-                    ->where('material_item_id', $triggerBom->input_item_id)
-                    ->where('target_item_id', $cb->output_item_id)
-                    ->when($cb->bom_group, function ($q) use ($cb) {
-                        $q->where(function ($sub) use ($cb) {
-                            $sub->where('bom_group', $cb->bom_group)
-                                ->orWhereNull('bom_group');
-                        });
-                    })
-                    ->get();
+                $validPairs[] = [$cb, $triggerBom];
+                $trigMatIds[(int) $triggerBom->input_item_id] = true;
+                $trigTgtIds[(int) $cb->output_item_id]        = true;
+            }
 
-                foreach ($relatedMos as $mo) {
-                    if (isset($processedMoIds[$mo->id])) {
-                        continue;
-                    }
-                    $processedMoIds[$mo->id] = true;
+            if (!empty($validPairs)) {
+                $matIdList = array_keys($trigMatIds);
+                $tgtIdList = array_keys($trigTgtIds);
 
-                    $estOut = (float) $mo->qty / (float) $triggerBom->qty_usage;
-                    if (abs($estOut - round($estOut)) < 0.001) {
-                        $estOut = round($estOut);
-                    } else {
-                        $estOut = round($estOut, 2);
-                    }
-                    $deducted = round($estOut * (float) $cb->qty_usage, 2);
-                    if ($deducted <= 0) {
-                        continue;
-                    }
-                    $lotKey      = $mo->lot_number;
-                    $tgtName     = $cb->outputItem->part_name ?? '-';
-                    $isCorrected = $mo->qty_check === 'DIKOREKSI';
+                $relatedMosByPair = MaterialOut::with(['user', 'correctedBy'])
+                    ->whereIn('material_item_id', $matIdList)
+                    ->whereIn('target_item_id', $tgtIdList)
+                    ->get()
+                    ->groupBy(fn ($m) => (int) $m->material_item_id . '|' . (int) $m->target_item_id);
 
-                    $origComp = null;
-                    if ($mo->qty_original !== null) {
-                        $estOrig = (float) $mo->qty_original / (float) $triggerBom->qty_usage;
-                        if (abs($estOrig - round($estOrig)) < 0.001) {
-                            $estOrig = round($estOrig);
+                $relatedMrsByPair = MaterialReturn::with(['user', 'correctedBy'])
+                    ->whereIn('material_item_id', $matIdList)
+                    ->whereIn('target_item_id', $tgtIdList)
+                    ->get()
+                    ->groupBy(fn ($m) => (int) $m->material_item_id . '|' . (int) $m->target_item_id);
+
+                $compMoByLot    = [];
+                $compMrByBatch  = [];
+                $processedMoIds = [];
+                $processedMrIds = [];
+
+                foreach ($validPairs as [$cb, $triggerBom]) {
+                    $pairKey = (int) $triggerBom->input_item_id . '|' . (int) $cb->output_item_id;
+                    $cbGroup = (string) ($cb->bom_group ?? '');
+
+                    $relatedMos = $relatedMosByPair->get($pairKey, collect());
+                    foreach ($relatedMos as $mo) {
+                        if ($cbGroup !== '' && $mo->bom_group !== null && (string) $mo->bom_group !== $cbGroup) {
+                            continue;
+                        }
+                        if (isset($processedMoIds[$mo->id])) {
+                            continue;
+                        }
+                        $processedMoIds[$mo->id] = true;
+
+                        $estOut = (float) $mo->qty / (float) $triggerBom->qty_usage;
+                        if (abs($estOut - round($estOut)) < 0.001) {
+                            $estOut = round($estOut);
                         } else {
-                            $estOrig = round($estOrig, 2);
+                            $estOut = round($estOut, 2);
                         }
-                        $origComp = round($estOrig * (float) $cb->qty_usage, 2);
+                        $deducted = round($estOut * (float) $cb->qty_usage, 2);
+                        if ($deducted <= 0) {
+                            continue;
+                        }
+                        $lotKey      = $mo->lot_number;
+                        $tgtName     = $cb->outputItem->part_name ?? '-';
+                        $isCorrected = $mo->qty_check === 'DIKOREKSI';
+
+                        $origComp = null;
+                        if ($mo->qty_original !== null) {
+                            $estOrig = (float) $mo->qty_original / (float) $triggerBom->qty_usage;
+                            if (abs($estOrig - round($estOrig)) < 0.001) {
+                                $estOrig = round($estOrig);
+                            } else {
+                                $estOrig = round($estOrig, 2);
+                            }
+                            $origComp = round($estOrig * (float) $cb->qty_usage, 2);
+                        }
+
+                        if (!isset($compMoByLot[$lotKey])) {
+                            $dt = Carbon::parse($mo->date_time);
+                            $compMoByLot[$lotKey] = [
+                                'timestamp'        => $dt->timestamp,
+                                '_sort_prio'       => 3,
+                                '_sort_id'         => (int) $mo->id,
+                                'date'             => $dt->format('Y-m-d'),
+                                'time'             => $dt->format('H:i'),
+                                'datetime_fmt'     => $dt->format('d M Y, H:i'),
+                                'type_label'       => 'Material Out (Pendamping)',
+                                'targets'          => [$tgtName],
+                                'user_name'        => $mo->user->name ?? 'Operator',
+                                'qty_change'       => -$deducted,
+                                'uom'              => $this->uom,
+                                'status'           => $isCorrected ? 'DIKOREKSI' : 'TERCATAT',
+                                'qty_original'     => $origComp,
+                                'corrected_by'     => $mo->correctedBy->name ?? null,
+                                'corrected_at_fmt' => $mo->corrected_at ? Carbon::parse($mo->corrected_at)->format('d M Y, H:i') : null,
+                                'correction_notes' => $mo->correction_notes ?: null,
+                            ];
+                        } else {
+                            $compMoByLot[$lotKey]['qty_change'] = round($compMoByLot[$lotKey]['qty_change'] - $deducted, 2);
+                            if ($origComp !== null) {
+                                $compMoByLot[$lotKey]['qty_original'] = round((float) ($compMoByLot[$lotKey]['qty_original'] ?? 0) + $origComp, 2);
+                            }
+                            if (!in_array($tgtName, $compMoByLot[$lotKey]['targets'], true)) {
+                                $compMoByLot[$lotKey]['targets'][] = $tgtName;
+                            }
+                            if ($isCorrected) {
+                                $compMoByLot[$lotKey]['status']           = 'DIKOREKSI';
+                                $compMoByLot[$lotKey]['corrected_by']     = $mo->correctedBy->name ?? $compMoByLot[$lotKey]['corrected_by'];
+                                $compMoByLot[$lotKey]['corrected_at_fmt'] = $mo->corrected_at
+                                    ? Carbon::parse($mo->corrected_at)->format('d M Y, H:i')
+                                    : $compMoByLot[$lotKey]['corrected_at_fmt'];
+                                $compMoByLot[$lotKey]['correction_notes'] = $mo->correction_notes ?: $compMoByLot[$lotKey]['correction_notes'];
+                            }
+                        }
                     }
 
-                    if (!isset($compMoByLot[$lotKey])) {
-                        $dt = Carbon::parse($mo->date_time);
-                        $compMoByLot[$lotKey] = [
-                            'timestamp'        => $dt->timestamp,
-                            '_sort_prio'       => 3,
-                            '_sort_id'         => (int) $mo->id,
-                            'date'             => $dt->format('Y-m-d'),
-                            'time'             => $dt->format('H:i'),
-                            'datetime_fmt'     => $dt->format('d M Y, H:i'),
-                            'type_label'       => 'Material Out (Pendamping)',
-                            'targets'          => [$tgtName],
-                            'user_name'        => $mo->user->name ?? 'Operator',
-                            'qty_change'       => -$deducted,
-                            'uom'              => $this->uom,
-                            'status'           => $isCorrected ? 'DIKOREKSI' : 'TERCATAT',
-                            'qty_original'     => $origComp,
-                            'corrected_by'     => $mo->correctedBy->name ?? null,
-                            'corrected_at_fmt' => $mo->corrected_at ? Carbon::parse($mo->corrected_at)->format('d M Y, H:i') : null,
-                            'correction_notes' => $mo->correction_notes ?: null,
-                        ];
-                    } else {
-                        $compMoByLot[$lotKey]['qty_change'] = round($compMoByLot[$lotKey]['qty_change'] - $deducted, 2);
-                        if ($origComp !== null) {
-                            $compMoByLot[$lotKey]['qty_original'] = round((float) ($compMoByLot[$lotKey]['qty_original'] ?? 0) + $origComp, 2);
+                    $relatedMrs = $relatedMrsByPair->get($pairKey, collect());
+                    foreach ($relatedMrs as $mr) {
+                        if ($cbGroup !== '' && $mr->bom_group !== null && (string) $mr->bom_group !== $cbGroup) {
+                            continue;
                         }
-                        if (!in_array($tgtName, $compMoByLot[$lotKey]['targets'], true)) {
-                            $compMoByLot[$lotKey]['targets'][] = $tgtName;
+                        if (isset($processedMrIds[$mr->id])) {
+                            continue;
                         }
-                        if ($isCorrected) {
-                            $compMoByLot[$lotKey]['status']           = 'DIKOREKSI';
-                            $compMoByLot[$lotKey]['corrected_by']     = $mo->correctedBy->name ?? $compMoByLot[$lotKey]['corrected_by'];
-                            $compMoByLot[$lotKey]['corrected_at_fmt'] = $mo->corrected_at
-                                ? Carbon::parse($mo->corrected_at)->format('d M Y, H:i')
-                                : $compMoByLot[$lotKey]['corrected_at_fmt'];
-                            $compMoByLot[$lotKey]['correction_notes'] = $mo->correction_notes ?: $compMoByLot[$lotKey]['correction_notes'];
+                        $processedMrIds[$mr->id] = true;
+
+                        $estRet = (float) $mr->qty / (float) $triggerBom->qty_usage;
+                        if (abs($estRet - round($estRet)) < 0.001) {
+                            $estRet = round($estRet);
+                        } else {
+                            $estRet = round($estRet, 2);
+                        }
+                        $restored = round($estRet * (float) $cb->qty_usage, 2);
+                        if ($restored <= 0) {
+                            continue;
+                        }
+                        $batchKey    = !empty($mr->return_batch) ? $mr->return_batch : ('LEGACY-' . $mr->lot_number . '|' . $mr->date_time);
+                        $tgtName     = $cb->outputItem->part_name ?? '-';
+                        $isCorrected = $mr->qty_check === 'DIKOREKSI';
+
+                        $origComp = null;
+                        if ($mr->qty_original !== null) {
+                            $estOrig = (float) $mr->qty_original / (float) $triggerBom->qty_usage;
+                            if (abs($estOrig - round($estOrig)) < 0.001) {
+                                $estOrig = round($estOrig);
+                            } else {
+                                $estOrig = round($estOrig, 2);
+                            }
+                            $origComp = round($estOrig * (float) $cb->qty_usage, 2);
+                        }
+
+                        if (!isset($compMrByBatch[$batchKey])) {
+                            $dt = Carbon::parse($mr->date_time);
+                            $compMrByBatch[$batchKey] = [
+                                'timestamp'        => $dt->timestamp,
+                                '_sort_prio'       => 7,
+                                '_sort_id'         => (int) $mr->id,
+                                'date'             => $dt->format('Y-m-d'),
+                                'time'             => $dt->format('H:i'),
+                                'datetime_fmt'     => $dt->format('d M Y, H:i'),
+                                'type_label'       => 'Material Return (Pendamping)',
+                                'lot_number'       => $mr->lot_number,
+                                'targets'          => [$tgtName],
+                                'user_name'        => $mr->user->name ?? 'Operator',
+                                'qty_change'       => +$restored,
+                                'uom'              => $this->uom,
+                                'status'           => $isCorrected ? 'DIKOREKSI' : 'TERCATAT',
+                                'qty_original'     => $origComp,
+                                'corrected_by'     => $mr->correctedBy->name ?? null,
+                                'corrected_at_fmt' => $mr->corrected_at ? Carbon::parse($mr->corrected_at)->format('d M Y, H:i') : null,
+                                'correction_notes' => $mr->correction_notes ?: null,
+                            ];
+                        } else {
+                            $compMrByBatch[$batchKey]['qty_change'] = round($compMrByBatch[$batchKey]['qty_change'] + $restored, 2);
+                            if ($origComp !== null) {
+                                $compMrByBatch[$batchKey]['qty_original'] = round((float) ($compMrByBatch[$batchKey]['qty_original'] ?? 0) + $origComp, 2);
+                            }
+                            if (!in_array($tgtName, $compMrByBatch[$batchKey]['targets'], true)) {
+                                $compMrByBatch[$batchKey]['targets'][] = $tgtName;
+                            }
+                            if ($isCorrected) {
+                                $compMrByBatch[$batchKey]['status']           = 'DIKOREKSI';
+                                $compMrByBatch[$batchKey]['corrected_by']     = $mr->correctedBy->name ?? $compMrByBatch[$batchKey]['corrected_by'];
+                                $compMrByBatch[$batchKey]['corrected_at_fmt'] = $mr->corrected_at
+                                    ? Carbon::parse($mr->corrected_at)->format('d M Y, H:i')
+                                    : $compMrByBatch[$batchKey]['corrected_at_fmt'];
+                                $compMrByBatch[$batchKey]['correction_notes'] = $mr->correction_notes ?: $compMrByBatch[$batchKey]['correction_notes'];
+                            }
                         }
                     }
                 }
 
-                $relatedMrs = MaterialReturn::with(['user', 'correctedBy'])
-                    ->where('material_item_id', $triggerBom->input_item_id)
-                    ->where('target_item_id', $cb->output_item_id)
-                    ->when($cb->bom_group, function ($q) use ($cb) {
-                        $q->where(function ($sub) use ($cb) {
-                            $sub->where('bom_group', $cb->bom_group)
-                                ->orWhereNull('bom_group');
-                        });
-                    })
-                    ->get();
-
-                foreach ($relatedMrs as $mr) {
-                    if (isset($processedMrIds[$mr->id])) {
-                        continue;
-                    }
-                    $processedMrIds[$mr->id] = true;
-
-                    $estRet = (float) $mr->qty / (float) $triggerBom->qty_usage;
-                    if (abs($estRet - round($estRet)) < 0.001) {
-                        $estRet = round($estRet);
-                    } else {
-                        $estRet = round($estRet, 2);
-                    }
-                    $restored = round($estRet * (float) $cb->qty_usage, 2);
-                    if ($restored <= 0) {
-                        continue;
-                    }
-                    $batchKey    = !empty($mr->return_batch) ? $mr->return_batch : ('LEGACY-' . $mr->lot_number);
-                    $tgtName     = $cb->outputItem->part_name ?? '-';
-                    $isCorrected = $mr->qty_check === 'DIKOREKSI';
-
-                    $origComp = null;
-                    if ($mr->qty_original !== null) {
-                        $estOrig = (float) $mr->qty_original / (float) $triggerBom->qty_usage;
-                        if (abs($estOrig - round($estOrig)) < 0.001) {
-                            $estOrig = round($estOrig);
-                        } else {
-                            $estOrig = round($estOrig, 2);
-                        }
-                        $origComp = round($estOrig * (float) $cb->qty_usage, 2);
-                    }
-
-                    if (!isset($compMrByBatch[$batchKey])) {
-                        $dt = Carbon::parse($mr->date_time);
-                        $compMrByBatch[$batchKey] = [
-                            'timestamp'        => $dt->timestamp,
-                            '_sort_prio'       => 7,
-                            '_sort_id'         => (int) $mr->id,
-                            'date'             => $dt->format('Y-m-d'),
-                            'time'             => $dt->format('H:i'),
-                            'datetime_fmt'     => $dt->format('d M Y, H:i'),
-                            'type_label'       => 'Material Return (Pendamping)',
-                            'lot_number'       => $mr->lot_number,
-                            'targets'          => [$tgtName],
-                            'user_name'        => $mr->user->name ?? 'Operator',
-                            'qty_change'       => +$restored,
-                            'uom'              => $this->uom,
-                            'status'           => $isCorrected ? 'DIKOREKSI' : 'TERCATAT',
-                            'qty_original'     => $origComp,
-                            'corrected_by'     => $mr->correctedBy->name ?? null,
-                            'corrected_at_fmt' => $mr->corrected_at ? Carbon::parse($mr->corrected_at)->format('d M Y, H:i') : null,
-                            'correction_notes' => $mr->correction_notes ?: null,
-                        ];
-                    } else {
-                        $compMrByBatch[$batchKey]['qty_change'] = round($compMrByBatch[$batchKey]['qty_change'] + $restored, 2);
-                        if ($origComp !== null) {
-                            $compMrByBatch[$batchKey]['qty_original'] = round((float) ($compMrByBatch[$batchKey]['qty_original'] ?? 0) + $origComp, 2);
-                        }
-                        if (!in_array($tgtName, $compMrByBatch[$batchKey]['targets'], true)) {
-                            $compMrByBatch[$batchKey]['targets'][] = $tgtName;
-                        }
-                        if ($isCorrected) {
-                            $compMrByBatch[$batchKey]['status']           = 'DIKOREKSI';
-                            $compMrByBatch[$batchKey]['corrected_by']     = $mr->correctedBy->name ?? $compMrByBatch[$batchKey]['corrected_by'];
-                            $compMrByBatch[$batchKey]['corrected_at_fmt'] = $mr->corrected_at
-                                ? Carbon::parse($mr->corrected_at)->format('d M Y, H:i')
-                                : $compMrByBatch[$batchKey]['corrected_at_fmt'];
-                            $compMrByBatch[$batchKey]['correction_notes'] = $mr->correction_notes ?: $compMrByBatch[$batchKey]['correction_notes'];
-                        }
-                    }
+                foreach ($compMoByLot as $lotKey => $ev) {
+                    $ev['reference'] = 'Lot: ' . $lotKey . ' — ' . implode(', ', $ev['targets']);
+                    unset($ev['targets']);
+                    $events[] = $ev;
                 }
-            }
-
-            foreach ($compMoByLot as $lotKey => $ev) {
-                $ev['reference'] = 'Lot: ' . $lotKey . ' — ' . implode(', ', $ev['targets']);
-                unset($ev['targets']);
-                $events[] = $ev;
-            }
-            foreach ($compMrByBatch as $ev) {
-                $ev['reference'] = 'Lot: ' . $ev['lot_number'] . ' — ' . implode(', ', $ev['targets']);
-                unset($ev['targets'], $ev['lot_number']);
-                $events[] = $ev;
+                foreach ($compMrByBatch as $ev) {
+                    $ev['reference'] = 'Lot: ' . $ev['lot_number'] . ' — ' . implode(', ', $ev['targets']);
+                    unset($ev['targets'], $ev['lot_number']);
+                    $events[] = $ev;
+                }
             }
         }
 
@@ -950,7 +1009,20 @@ class Item extends Model
 
     public function buildMaterialInfoPayload(?Collection $allBoms = null): array
     {
-        $stdMap       = self::computeStdDay1Map();
+        $this->loadMissing([
+            'company',
+            'inventoryStock',
+            'bomsAsOutput.inputItem.inventoryStock',
+            'bomsAsOutput.process',
+            'bomsAsInput.outputItem.inventoryStock',
+            'bomsAsInput.process',
+        ]);
+
+        $activeBomsPool = $allBoms !== null
+            ? $allBoms->filter(fn (Bom $b) => !$b->trashed())->values()
+            : null;
+
+        $stdMap       = self::computeStdDay1Map(null, $activeBomsPool);
         $stock        = $this->inventoryStock;
         $currentStock = $stock ? (float) $stock->current_stock : 0.0;
         $std1         = (float) ($stdMap[$this->id] ?? $this->calculated_std_day_1);
@@ -961,11 +1033,7 @@ class Item extends Model
             ? $this->computeRmMaterialInMachine($allBoms)
             : round((float) $this->lotTracersAsTarget()->where('status_lot', 'ON PROGRESS')->sum('qty_wip'), 2);
 
-        $bomsOut = $this->relationLoaded('bomsAsOutput')
-            ? $this->bomsAsOutput
-            : $this->bomsAsOutput()->with(['inputItem.inventoryStock', 'process'])->get();
-
-        $inputs = $bomsOut
+        $inputs = $this->bomsAsOutput
             ->filter(fn ($b) => $b->inputItem && !$b->inputItem->trashed())
             ->map(function ($b) use ($stdMap) {
                 $inItem  = $b->inputItem;
@@ -990,11 +1058,7 @@ class Item extends Model
                 ];
             })->values()->all();
 
-        $bomsIn = $this->relationLoaded('bomsAsInput')
-            ? $this->bomsAsInput
-            : $this->bomsAsInput()->with(['outputItem.inventoryStock', 'process'])->get();
-
-        $outputs = $bomsIn
+        $outputs = $this->bomsAsInput
             ->filter(fn ($b) => $b->outputItem && !$b->outputItem->trashed())
             ->map(function ($b) use ($stdMap) {
                 $outItem  = $b->outputItem;

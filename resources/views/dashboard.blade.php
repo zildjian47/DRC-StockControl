@@ -1,9 +1,16 @@
 <x-app-layout>
     @php
+        $veryLow07Count = isset($veryLowItems07)
+            ? (int) $veryLowItems07
+            : $dashboardItems->filter(fn (array $r) => in_array($r['status_07'] ?? '', ['EMPTY STOCK', 'VERY LOW'], true))->count();
+        $low07Count = isset($lowStockItems07)
+            ? (int) $lowStockItems07
+            : $dashboardItems->filter(fn (array $r) => ($r['status_07'] ?? '') === 'LOW STOCK')->count();
+
         $waSummaryMeta = [
             'date_label'     => \Carbon\Carbon::now()->translatedFormat('l, d F Y'),
-            'very_low_count' => (int) $veryLowItems,
-            'low_count'      => (int) $lowStockItems,
+            'very_low_count' => $veryLow07Count,
+            'low_count'      => $low07Count,
             'running_lots'   => (int) $runningLots,
             'delay_count'    => (int) $delayCount,
         ];
@@ -583,7 +590,7 @@
                                             <tr class="border-b border-slate-100">
                                                 <td class="py-1.5 pr-2 font-sans font-semibold text-slate-500" x-text="hoveredItem.uom"></td>
                                                 <td class="py-1.5 px-2 text-right font-bold text-slate-900" x-text="activeMatPot(hoveredItem)"></td>
-                                                <td class="py-1.5 px-2 text-right font-bold text-slate-900" x-text="hoveredItem.wip_active"></td>
+                                                <td class="py-1.5 px-2 text-right font-bold text-slate-900" x-text="activeWip(hoveredItem)"></td>
                                                 <td class="py-1.5 px-2 text-right font-bold text-accent" x-text="activeStock(hoveredItem)"></td>
                                                 <td class="py-1.5 px-2.5 text-right font-bold text-slate-900 border-l border-slate-200" x-text="totalPipeline(hoveredItem)"></td>
                                                 <td class="py-1.5 pl-2 text-right font-semibold text-slate-700" x-text="hoveredItem.std_day_2 > 0 ? hoveredItem.std_day_2 : '-'"></td>
@@ -591,7 +598,7 @@
                                             <tr>
                                                 <td class="pt-1.5 pr-2 font-sans font-semibold text-slate-500">Hari</td>
                                                 <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(activeMatPot(hoveredItem), hoveredItem.std_day_1)"></td>
-                                                <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(hoveredItem.wip_active, hoveredItem.std_day_1)"></td>
+                                                <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(activeWip(hoveredItem), hoveredItem.std_day_1)"></td>
                                                 <td class="pt-1.5 px-2 text-right text-slate-600" x-text="fmtDays(activeStock(hoveredItem), hoveredItem.std_day_1)"></td>
                                                 <td class="pt-1.5 px-2.5 text-right font-semibold text-slate-800 border-l border-slate-200" x-text="fmtDays(totalPipeline(hoveredItem), hoveredItem.std_day_1)"></td>
                                                 <td class="pt-1.5 pl-2 text-right text-slate-600" x-text="hoveredItem.std_day_2 > 0 ? '2 Hr' : '-'"></td>
@@ -710,7 +717,7 @@
 
                                             {{-- Batang WIP --}}
                                             <div class="relative flex flex-col items-center justify-end" style="width: 28px; height: 205px;"
-                                                 :title="'WIP: ' + it.wip_active + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + fmtDays(it.wip_active, it.std_day_1) + ')') : '')">
+                                                 :title="'WIP: ' + activeWip(it) + ' ' + it.uom + (it.std_day_1 > 0 ? (' (' + fmtDays(activeWip(it), it.std_day_1) + ')') : '')">
                                                 <div class="dvl"
                                                      :style="'position: absolute; left: 50%; transform: translateX(-50%); z-index: 20; color: #8A5A00; bottom:' + valLabelBottom(wipPlotVal(it), 0) + 'px;'"
                                                      x-text="wipPlotLabel(it)"></div>
@@ -1941,7 +1948,7 @@
                     return this.scaleMode === 'days' ? 2 : std2;
                 },
                 wipPlotVal(it) {
-                    const raw = Number(it?.wip_active || 0);
+                    const raw = this.activeWip(it);
                     if (this.scaleMode === 'days') {
                         const d = this.toDaysNum(raw, it?.std_day_1);
                         return d !== null ? d : 0;
@@ -1950,10 +1957,10 @@
                 },
                 wipPlotLabel(it) {
                     if (this.scaleMode === 'days') {
-                        const d = this.toDaysNum(it?.wip_active || 0, it?.std_day_1);
+                        const d = this.toDaysNum(this.activeWip(it), it?.std_day_1);
                         return d !== null ? (this.fmtCompactNum(d) + ' Hr') : '-';
                     }
-                    return String(Number(it?.wip_active || 0));
+                    return String(this.activeWip(it));
                 },
                 matPotPlotVal(it) {
                     const raw = this.activeMatPot(it);
@@ -1982,7 +1989,7 @@
                     if (this.scaleMode === 'days' && Number(it.std_day_1 || 0) <= 0) return [];
 
                     const fgRaw = this.activeStock(it);
-                    const wipRaw = Number(it.wip_active || 0);
+                    const wipRaw = this.activeWip(it);
                     const matRaw = this.activeMatPot(it);
 
                     const fgPlot = this.fgPlotVal(it);
@@ -2156,13 +2163,17 @@
                     if (!it) return 0;
                     return Number(this.snapshotMode === '07' ? (it.stock_07 ?? it.current_stock ?? 0) : (it.current_stock ?? 0));
                 },
+                activeWip(it) {
+                    if (!it) return 0;
+                    return Number(this.snapshotMode === '07' ? (it.wip_07 ?? it.wip_active ?? 0) : (it.wip_active ?? 0));
+                },
                 activeMatPot(it) {
                     if (!it) return 0;
                     return Number(this.snapshotMode === '07' ? (it.pot_max_07 ?? it.pot_max ?? 0) : (it.pot_max ?? 0));
                 },
                 totalPipeline(it) {
                     if (!it) return 0;
-                    return Math.round((this.activeStock(it) + Number(it.wip_active || 0) + this.activeMatPot(it)) * 100) / 100;
+                    return Math.round((this.activeStock(it) + this.activeWip(it) + this.activeMatPot(it)) * 100) / 100;
                 },
                 fmtDays(val, std1) {
                     const s1 = Number(std1 || 0);
@@ -2337,9 +2348,35 @@
                 },
                 get selectedTrace() {
                     if (!this.selectedItem || !this.selectedItem.downstream) return [];
-                    return Array.isArray(this.selectedItem.downstream.trace)
+                    const raw = Array.isArray(this.selectedItem.downstream.trace)
                         ? this.selectedItem.downstream.trace
                         : [];
+                    const is07 = this.snapshotMode === '07';
+                    const result = [];
+
+                    for (let i = 0; i < raw.length; i++) {
+                        const tr = raw[i];
+                        if (!tr.is_wip_group) {
+                            result.push(tr);
+                            continue;
+                        }
+
+                        const activeLots = (Array.isArray(tr.lots) ? tr.lots : []).filter(lot => {
+                            const c = Number(is07 ? (lot.contrib_07 ?? 0) : (lot.contrib_live ?? 0));
+                            return c > 0;
+                        });
+                        const grpContrib = Number(is07 ? (tr.contrib_07 ?? 0) : (tr.contrib_live ?? 0));
+
+                        if (grpContrib > 0 && activeLots.length > 0) {
+                            result.push({
+                                ...tr,
+                                lot_count: activeLots.length,
+                                lots: activeLots
+                            });
+                        }
+                    }
+
+                    return result;
                 },
                 init() {
                     this.refreshDistData();

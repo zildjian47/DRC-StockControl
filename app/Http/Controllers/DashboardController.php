@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Company;
 use App\Models\Inbound;
-use App\Models\LotTracer;
 use App\Models\ProblemDelay;
 use App\Models\Production;
 use App\Services\StockSnapshotService;
@@ -20,43 +19,40 @@ class DashboardController extends Controller
     public function index()
     {
         $today      = Carbon::today();
+        $todayStr   = $today->toDateString();
         $todayStart = $today->copy()->startOfDay();
         $todayEnd   = $today->copy()->endOfDay();
 
         $outputToday  = Production::whereBetween('date_time', [$todayStart, $todayEnd])->sum('qty');
         $inboundToday = Inbound::whereBetween('date_time', [$todayStart, $todayEnd])->count();
 
-        // Diselaraskan dengan incident_date (fallback rentang date_time hari ini bila data lama null)
-        $delayCount = ProblemDelay::where(function ($q) use ($today, $todayStart, $todayEnd) {
-            $q->whereDate('incident_date', $today)
+        // Ramah indeks incident_date (fallback rentang date_time hari ini bila data lama null)
+        $delayCount = ProblemDelay::where(function ($q) use ($todayStr, $todayStart, $todayEnd) {
+            $q->where('incident_date', $todayStr)
                 ->orWhere(function ($sub) use ($todayStart, $todayEnd) {
                     $sub->whereNull('incident_date')
                         ->whereBetween('date_time', [$todayStart, $todayEnd]);
                 });
         })->count();
 
-        $activeLots = LotTracer::with(['process', 'materialItem', 'targetItem'])
-            ->where('status_lot', 'ON PROGRESS')
-            ->orderBy('updated_at', 'desc')
-            ->take(8)
-            ->get();
-
         $outByDay = Production::selectRaw('DATE(date_time) as d, SUM(qty) as q')
             ->where('date_time', '>=', $today->copy()->subDays(6)->startOfDay())
             ->groupBy('d')
             ->pluck('q', 'd');
 
-        $runningLots = LotTracer::where('status_lot', 'ON PROGRESS')->count();
-
-        // Sumber tunggal snapshot Stock Saat Ini, Stock 07:00, WIP, & Potensi Max (sama dengan Export & Kartu Mobile)
+        // Sumber tunggal snapshot Stock Saat Ini, Stock 07:00, WIP Live & 07:00, Potensi Max, & Lot Aktif
         $built               = $this->snapshot->buildAll();
         $dashboardItems      = $built['items'];
         $sharedMaterialsList = $built['shared_materials_list'];
+        $runningLots         = (int) ($built['running_lots_count'] ?? 0);
+        $activeLots          = $built['active_lots_top8'] ?? collect();
 
-        // Hitung KPI & ringkasan "Perlu tindakan" dari status dinamis terbaru tanpa hitung ganda
-        $totalStock    = round((float) $dashboardItems->sum('current_stock'), 2);
-        $veryLowItems  = $dashboardItems->filter(fn (array $r) => in_array($r['status_stock'] ?? '', ['EMPTY STOCK', 'VERY LOW'], true))->count();
-        $lowStockItems = $dashboardItems->filter(fn (array $r) => ($r['status_stock'] ?? '') === 'LOW STOCK')->count();
+        // Hitung KPI & ringkasan "Perlu tindakan" (Live) serta ringkasan WA 07:00 (status_07)
+        $totalStock      = round((float) $dashboardItems->sum('current_stock'), 2);
+        $veryLowItems    = $dashboardItems->filter(fn (array $r) => in_array($r['status_stock'] ?? '', ['EMPTY STOCK', 'VERY LOW'], true))->count();
+        $lowStockItems   = $dashboardItems->filter(fn (array $r) => ($r['status_stock'] ?? '') === 'LOW STOCK')->count();
+        $veryLowItems07  = $dashboardItems->filter(fn (array $r) => in_array($r['status_07'] ?? '', ['EMPTY STOCK', 'VERY LOW'], true))->count();
+        $lowStockItems07 = $dashboardItems->filter(fn (array $r) => ($r['status_07'] ?? '') === 'LOW STOCK')->count();
 
         $allCompaniesList = Company::orderByRaw("CASE type_company WHEN 'CUSTOMER' THEN 1 WHEN 'INTERNAL' THEN 2 ELSE 3 END")
             ->orderBy('company_code')
@@ -82,7 +78,7 @@ class DashboardController extends Controller
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
         ];
 
-        $allDelays = ProblemDelay::with(['company', 'item.company'])
+        $allDelays = ProblemDelay::with(['company', 'item'])
             ->orderByDesc('incident_date')
             ->orderByDesc('date_time')
             ->get()
@@ -126,6 +122,8 @@ class DashboardController extends Controller
             'runningLots',
             'lowStockItems',
             'veryLowItems',
+            'lowStockItems07',
+            'veryLowItems07',
             'sharedMaterialsList',
             'dashboardItems',
             'allCompaniesList',

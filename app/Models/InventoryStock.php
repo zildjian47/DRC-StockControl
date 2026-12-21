@@ -109,7 +109,7 @@ class InventoryStock extends Model
 
     /**
      * Segarkan status_stock seluruh item aktif dalam 1 kalkulasi Std Day 1 in-memory (0 N+1 BOM multi-level)
-     * dan hanya mengeksekusi UPDATE SQL untuk baris yang statusnya benar-benar berubah.
+     * dan eksekusi bulk UPDATE per kelompok status (maksimal 5 query untuk baris yang berubah).
      */
     public static function refreshAllActiveStatuses(): void
     {
@@ -123,15 +123,32 @@ class InventoryStock extends Model
 
         $stdMap = Item::computeStdDay1Map($activeItems);
 
-        $stocks = self::whereIn('item_id', $activeItems->pluck('id')->all())->get();
+        $stocks = self::query()
+            ->select(['id', 'item_id', 'current_stock', 'status_stock'])
+            ->whereIn('item_id', $activeItems->pluck('id')->all())
+            ->get();
 
+        $idsByNewStatus = [];
         foreach ($stocks as $stock) {
             $std1      = (float) ($stdMap[$stock->item_id] ?? 0.0);
             $newStatus = self::classifyStatus((float) $stock->current_stock, $std1);
 
             if ($stock->status_stock !== $newStatus) {
-                $stock->status_stock = $newStatus;
-                $stock->save();
+                $idsByNewStatus[$newStatus][] = (int) $stock->id;
+            }
+        }
+
+        if (empty($idsByNewStatus)) {
+            return;
+        }
+
+        $now = now();
+        foreach ($idsByNewStatus as $newStatus => $ids) {
+            foreach (array_chunk($ids, 500) as $chunk) {
+                self::whereIn('id', $chunk)->update([
+                    'status_stock' => $newStatus,
+                    'updated_at'   => $now,
+                ]);
             }
         }
     }

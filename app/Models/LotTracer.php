@@ -165,24 +165,35 @@ class LotTracer extends Model
     }
 
     /**
-     * Preload seluruh sibling Lot & resep BOM (prioritas BOM aktif sebelum arsip) dalam 2 query.
+     * Preload seluruh sibling Lot & resep BOM (prioritas BOM aktif sebelum arsip).
+     * Bila $siblingsIncluded = true, sibling langsung dikelompokkan dari $lots tanpa query ulang ke DB.
      */
-    public static function preloadForCollection(Collection $lots, ?Collection $allBoms = null): void
-    {
+    public static function preloadForCollection(
+        Collection $lots,
+        ?Collection $allBoms = null,
+        bool $siblingsIncluded = false
+    ): void {
         if ($lots->isEmpty()) {
             return;
         }
 
-        $lotNumbers    = $lots->pluck('lot_number')->filter()->unique()->values()->all();
-        $siblingsByLot = self::whereIn('lot_number', $lotNumbers)
-            ->get()
-            ->groupBy('lot_number');
+        if ($siblingsIncluded) {
+            $siblingsByLot = $lots->groupBy('lot_number');
+        } else {
+            $lotNumbers    = $lots->pluck('lot_number')->filter()->unique()->values()->all();
+            $siblingsByLot = self::whereIn('lot_number', $lotNumbers)
+                ->get()
+                ->groupBy('lot_number');
+        }
 
         $bomsPool = $allBoms ?? Bom::withTrashed()
             ->with('inputItem')
             ->orderByRaw('deleted_at IS NULL DESC')
             ->orderBy('id', 'asc')
             ->get();
+
+        // Panaskan indeks O(1) sekali saja untuk seluruh loop
+        Bom::buildLookupIndex($bomsPool);
 
         foreach ($lots as $lot) {
             if ($lot instanceof self) {
@@ -224,23 +235,25 @@ class LotTracer extends Model
         $pool = $bomsPool ?? $this->preloadedBoms;
 
         if ($pool !== null) {
+            $index = Bom::buildLookupIndex($pool);
+            $inId  = (int) $this->material_item_id;
+            $outId = (int) $this->target_item_id;
+
             if (!empty($this->bom_group)) {
-                $byGroup = $pool->first(fn ($b) => (string) $b->bom_group === (string) $this->bom_group
-                    && (int) $b->output_item_id === (int) $this->target_item_id
-                    && (int) $b->input_item_id === (int) $this->material_item_id
-                    && (bool) $b->is_trigger === true);
+                $kGrp    = (string) $this->bom_group . '|' . $inId . '|' . $outId;
+                $byGroup = $index['by_group_in_out'][$kGrp]['trigger'] ?? null;
                 if ($byGroup) {
                     return $byGroup;
                 }
             }
 
-            return $pool->first(fn ($b) => (int) $b->process_id === (int) $this->process_id
-                && (int) $b->output_item_id === (int) $this->target_item_id
-                && (int) $b->input_item_id === (int) $this->material_item_id
-                && (bool) $b->is_trigger === true)
-                ?? $pool->first(fn ($b) => (int) $b->output_item_id === (int) $this->target_item_id
-                    && (int) $b->input_item_id === (int) $this->material_item_id
-                    && (bool) $b->is_trigger === true);
+            $kProc  = (int) $this->process_id . '|' . $inId . '|' . $outId;
+            $byProc = $index['by_proc_in_out'][$kProc]['trigger'] ?? null;
+            if ($byProc) {
+                return $byProc;
+            }
+
+            return $index['by_in_out'][$inId . '|' . $outId]['trigger'] ?? null;
         }
 
         if (!empty($this->bom_group)) {
@@ -347,6 +360,7 @@ class LotTracer extends Model
     {
         $siblings   = $this->preloadedSiblings ?? self::where('lot_number', $this->lot_number)->get();
         $bomsPool   = $this->preloadedBoms;
+        $bomsIndex  = $bomsPool !== null ? Bom::buildLookupIndex($bomsPool) : null;
         $companions = [];
 
         foreach ($siblings as $row) {
@@ -356,22 +370,21 @@ class LotTracer extends Model
             }
 
             $groupKey = $row->bom_group ?: $tb->bom_group;
-            if ($bomsPool !== null) {
-                $compBoms = $bomsPool->filter(function ($b) use ($row, $groupKey) {
-                    if ((int) $b->process_id !== (int) $row->process_id) {
-                        return false;
+            if ($bomsIndex !== null) {
+                $candidates = !empty($groupKey)
+                    ? ($bomsIndex['by_group'][(string) $groupKey] ?? [])
+                    : ($bomsIndex['by_proc_out'][(int) $row->process_id . '|' . (int) $row->target_item_id] ?? []);
+
+                $compBoms = [];
+                foreach ($candidates as $b) {
+                    if (
+                        (int) $b->process_id === (int) $row->process_id
+                        && (int) $b->output_item_id === (int) $row->target_item_id
+                        && !(bool) $b->is_trigger
+                    ) {
+                        $compBoms[] = $b;
                     }
-                    if ((int) $b->output_item_id !== (int) $row->target_item_id) {
-                        return false;
-                    }
-                    if ((bool) $b->is_trigger !== false) {
-                        return false;
-                    }
-                    if (!empty($groupKey) && (string) $b->bom_group !== (string) $groupKey) {
-                        return false;
-                    }
-                    return true;
-                });
+                }
             } else {
                 $compBoms = Bom::withTrashed()
                     ->with('inputItem')
