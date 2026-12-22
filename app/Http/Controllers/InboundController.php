@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Inbound;
 use App\Models\InventoryStock;
 use App\Models\Item;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
 
 class InboundController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -59,7 +62,12 @@ class InboundController extends Controller
             return view('inbounds.scanner', compact('allScansData', 'ppicOptions'));
         }
 
-        $inbounds = Inbound::with(['item.company', 'user', 'correctedBy'])
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+
+        $inboundsQuery = Inbound::with(['item.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($inboundsQuery, $historyPeriod);
+
+        $inbounds = $inboundsQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
@@ -67,7 +75,7 @@ class InboundController extends Controller
         $stockMap = InventoryStock::whereIn('item_id', $inbounds->pluck('item_id')->unique())
             ->pluck('current_stock', 'item_id');
 
-        return view('inbounds.index', compact('inbounds', 'stockMap'));
+        return view('inbounds.index', compact('inbounds', 'stockMap', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

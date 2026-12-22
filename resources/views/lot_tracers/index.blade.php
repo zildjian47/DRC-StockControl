@@ -33,10 +33,16 @@
     @php
         $totalTargetRows = $groupedLots->sum(fn ($g) => $g['rows']->count());
         $overdueDays     = (int) ($bulkModalData['overdue_days'] ?? \App\Models\LotTracer::OVERDUE_DAYS);
+        $hpMeta = [
+            'period'      => $historyPeriod['period'] ?? '30d',
+            'start_date'  => $historyPeriod['start_date'] ?? '',
+            'end_date'    => $historyPeriod['end_date'] ?? '',
+            'loaded_from' => $historyPeriod['loaded_from'] ?? '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="lotTracerPage({{ Js::from(route('exports.lot_tracers')) }}, {{ Js::from($bulkModalData) }})"
+         x-data="lotTracerPage({{ Js::from(route('exports.lot_tracers')) }}, {{ Js::from($bulkModalData) }}, {{ Js::from(route('lot_tracers.index')) }}, {{ Js::from($hpMeta) }})"
          @export-lot-tracers.window="exportData()"
          @open-bulk-finish.window="openBulkModal()"
          x-init="recalc()"
@@ -50,6 +56,15 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <select x-model="period" @change="changePeriod()"
+                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                        title="Lot ON PROGRESS selalu tampil penuh; pilihan ini membatasi riwayat Lot FINISH yang dimuat dari server">
+                    <option value="30d">Aktif + 30 Hr</option>
+                    <option value="90d">Aktif + 90 Hr</option>
+                    <option value="all">Semua Data</option>
+                    <option value="custom" x-show="period === 'custom'" x-cloak>Rentang Tanggal</option>
+                </select>
+
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari No. Lot, Material, Output..."
                        class="h-8 text-xs px-2.5 w-full sm:w-48">
@@ -57,11 +72,11 @@
                 <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
-                           @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
+                           @change="if(endDate && endDate < startDate) endDate = startDate; onDateChange()"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Mulai">
                     <span class="text-slate-400">–</span>
-                    <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
+                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange()"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Akhir">
                 </div>
@@ -94,7 +109,7 @@
                 </select>
 
                 <button type="button"
-                        x-show="q || startDate || endDate || fProcess || fStatus || fWipState || fAgeGroup" x-cloak
+                        x-show="q || startDate || endDate || fProcess || fStatus || fWipState || fAgeGroup || period === 'custom'" x-cloak
                         @click="resetFilter()"
                         class="btn btn-sm">
                     Reset
@@ -459,7 +474,7 @@
                     @empty
                         <tr>
                             <td colspan="16">
-                                <div class="empty">Belum ada data Lot Tracer.</div>
+                                <div class="empty">Belum ada data Lot Tracer pada periode ini.</div>
                             </td>
                         </tr>
                     @endforelse
@@ -668,7 +683,7 @@
     </div>
 
     <script>
-        function lotTracerPage(exportBase, bulkModalData) {
+        function lotTracerPage(exportBase, bulkModalData, indexBase, historyPeriod) {
             const bulkData = bulkModalData || {
                 overdue_days: 30,
                 overdue_ready_count: 0,
@@ -676,10 +691,15 @@
                 overdue_unstarted_count: 0,
                 overdue_wip_lots: []
             };
+            const hp = historyPeriod || {};
             return {
+                period: hp.period || '30d',
+                loadedFrom: hp.loaded_from || '',
+                initialEndDate: hp.end_date || '',
+                indexBase: indexBase,
                 q: '',
-                startDate: '',
-                endDate: '',
+                startDate: hp.start_date || '',
+                endDate: hp.end_date || '',
                 fProcess: '',
                 fStatus: '',
                 fWipState: '',
@@ -697,6 +717,29 @@
                 bulkError: '',
                 isBulkSubmitting: false,
 
+                changePeriod() {
+                    if (this.period === 'custom') return;
+                    if (this.period === '30d') {
+                        window.location.href = this.indexBase;
+                        return;
+                    }
+                    window.location.href = `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
+                },
+                onDateChange() {
+                    const needReload =
+                        (this.period !== 'all' && this.startDate && this.loadedFrom && this.startDate < this.loadedFrom)
+                        || (this.period === 'custom' && (!this.startDate || (this.initialEndDate && (!this.endDate || this.endDate > this.initialEndDate))));
+
+                    if (needReload) {
+                        const params = new URLSearchParams();
+                        if (this.startDate) params.set('start_date', this.startDate);
+                        if (this.endDate) params.set('end_date', this.endDate);
+                        const qs = params.toString();
+                        window.location.href = qs ? `${this.indexBase}?${qs}` : this.indexBase;
+                        return;
+                    }
+                    this.recalc();
+                },
                 get readyTargetCount() {
                     return this.bulkScope === 'all_ready'
                         ? Number(this.bulk.all_ready_count || 0)
@@ -818,6 +861,10 @@
                     });
                 },
                 resetFilter() {
+                    if (this.period === 'custom') {
+                        window.location.href = this.indexBase;
+                        return;
+                    }
                     this.q = '';
                     this.startDate = '';
                     this.endDate = '';

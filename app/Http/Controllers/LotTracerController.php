@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Bom;
 use App\Models\LotTracer;
 use App\Models\Process;
@@ -12,9 +13,12 @@ use Illuminate\Support\Facades\Log;
 
 class LotTracerController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function index(Request $request)
     {
-        $processes = Process::orderBy('process_name', 'asc')->get();
+        $processes     = Process::orderBy('process_name', 'asc')->get();
+        $historyPeriod = $this->resolveHistoryPeriod($request);
 
         // Sertakan BOM arsip (withTrashed) dengan prioritas BOM aktif agar Lot lama & komponen pendamping tetap akurat
         $allBoms = Bom::withTrashed()
@@ -25,7 +29,37 @@ class LotTracerController extends Controller
 
         $bomsIndex = Bom::buildLookupIndex($allBoms);
 
-        $lotTracers = LotTracer::with(['process', 'materialItem.company', 'targetItem.company', 'finishedBy'])
+        $lotQuery = LotTracer::with(['process', 'materialItem.company', 'targetItem.company', 'finishedBy']);
+
+        // Selalu muat 100% Lot ON PROGRESS (agar WIP, Overdue > 30 hari, & Modal Tutup Massal tetap utuh);
+        // batasi hanya Lot FINISH sesuai periode terpilih (30d / 90d / custom)
+        if ($historyPeriod['period'] !== 'all') {
+            $fromDt = $historyPeriod['from_dt'];
+            $toDt   = $historyPeriod['to_dt'];
+
+            $lotQuery->where(function ($q) use ($historyPeriod, $fromDt, $toDt) {
+                $q->where('status_lot', 'ON PROGRESS')
+                  ->orWhere(function ($finQ) use ($historyPeriod, $fromDt, $toDt) {
+                      $finQ->where('status_lot', 'FINISH');
+
+                      if ($historyPeriod['period'] === 'custom') {
+                          if ($fromDt) {
+                              $finQ->where('created_at', '>=', $fromDt);
+                          }
+                          if ($toDt) {
+                              $finQ->where('created_at', '<=', $toDt);
+                          }
+                      } elseif ($fromDt) {
+                          $finQ->where(function ($dtQ) use ($fromDt) {
+                              $dtQ->where('finished_at', '>=', $fromDt)
+                                  ->orWhere('created_at', '>=', $fromDt);
+                          });
+                      }
+                  });
+            });
+        }
+
+        $lotTracers = $lotQuery
             ->orderByRaw("CASE WHEN status_lot = 'ON PROGRESS' THEN 0 ELSE 1 END")
             ->orderBy('id', 'desc')
             ->get();
@@ -162,7 +196,8 @@ class LotTracerController extends Controller
             'groupedLots',
             'groups',
             'processes',
-            'bulkModalData'
+            'bulkModalData',
+            'historyPeriod'
         ));
     }
 

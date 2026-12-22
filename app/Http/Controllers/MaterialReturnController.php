@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Bom;
 use App\Models\InventoryStock;
 use App\Models\Item;
@@ -18,6 +19,8 @@ use Illuminate\Validation\Rule;
 
 class MaterialReturnController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     /**
      * Muat baris BOM (termasuk arsip, prioritas BOM aktif) khusus untuk koleksi Lot terkait
      * agar lookup scanner & transaksi tidak menarik seluruh tabel boms secara berulang.
@@ -161,17 +164,24 @@ class MaterialReturnController extends Controller
             return view('material_returns.scanner', compact('allScansData', 'ppicOptions'));
         }
 
-        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
-        $allBoms = Bom::withTrashed()
-            ->with(['process', 'inputItem', 'outputItem'])
-            ->orderByRaw('deleted_at IS NULL DESC')
-            ->orderBy('id', 'asc')
-            ->get();
+        $historyPeriod = $this->resolveHistoryPeriod($request);
 
-        $materialReturns = MaterialReturn::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy'])
+        $materialReturnsQuery = MaterialReturn::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($materialReturnsQuery, $historyPeriod);
+
+        $materialReturns = $materialReturnsQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
+
+        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
+        $allBoms = $materialReturns->isNotEmpty()
+            ? Bom::withTrashed()
+                ->with(['process', 'inputItem', 'outputItem'])
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
+                ->get()
+            : collect();
 
         foreach ($materialReturns as $row) {
             $meta          = Bom::resolveMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
@@ -194,12 +204,16 @@ class MaterialReturnController extends Controller
             $row->companion_list = $compList;
         }
 
-        $stockMap = InventoryStock::whereIn('item_id', $materialReturns->pluck('material_item_id')->unique())
-            ->pluck('current_stock', 'item_id');
+        $stockMap = $materialReturns->isNotEmpty()
+            ? InventoryStock::whereIn('item_id', $materialReturns->pluck('material_item_id')->unique())
+                ->pluck('current_stock', 'item_id')
+            : collect();
 
-        $lotRowsByKey = LotTracer::whereIn('lot_number', $materialReturns->pluck('lot_number')->unique())
-            ->get()
-            ->groupBy(fn ($l) => $l->lot_number . '|' . $l->material_item_id);
+        $lotRowsByKey = $materialReturns->isNotEmpty()
+            ? LotTracer::whereIn('lot_number', $materialReturns->pluck('lot_number')->unique())
+                ->get()
+                ->groupBy(fn ($l) => $l->lot_number . '|' . $l->material_item_id)
+            : collect();
 
         $lotRemainingMap = [];
         $lotFinishMap    = [];
@@ -288,7 +302,15 @@ class MaterialReturnController extends Controller
 
         $groups = $groupedReturns;
 
-        return view('material_returns.index', compact('materialReturns', 'groupedReturns', 'groups', 'stockMap', 'maxAllowedMap', 'lotFinishMap'));
+        return view('material_returns.index', compact(
+            'materialReturns',
+            'groupedReturns',
+            'groups',
+            'stockMap',
+            'maxAllowedMap',
+            'lotFinishMap',
+            'historyPeriod'
+        ));
     }
 
     public function lookup(Request $request)

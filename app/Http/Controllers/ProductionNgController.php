@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
@@ -14,6 +15,8 @@ use Illuminate\Support\Facades\Log;
 
 class ProductionNgController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public const REASONS = [
         'MATERIAL',
         'PROSES',
@@ -86,7 +89,7 @@ class ProductionNgController extends Controller
             return view('production_ngs.scanner', compact('allScansData', 'reasons', 'ppicOptions'));
         }
 
-        // Hanya Lot aktif yang targetItem-nya masih aktif (bukan arsip)
+        // Hanya Lot aktif yang targetItem-nya masih aktif (bukan arsip) — tidak dibatasi periode riwayat
         $activeLots = LotTracer::with(['targetItem.inventoryStock', 'process'])
             ->where('status_lot', 'ON PROGRESS')
             ->whereColumn('actual_qty_prod', '>', 'qty_ng')
@@ -95,7 +98,10 @@ class ProductionNgController extends Controller
             ->orderBy('id', 'desc')
             ->get();
 
-        $query = ProductionNg::with(['item.company', 'user', 'correctedBy']);
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+        $query         = ProductionNg::with(['item.company', 'user', 'correctedBy']);
+
+        $this->applyHistoryPeriodFilter($query, $historyPeriod);
 
         if ($request->filled('search')) {
             $s = trim($request->search);
@@ -110,16 +116,6 @@ class ProductionNgController extends Controller
 
         if ($request->filled('problem_reason')) {
             $query->where('problem_reason', $request->problem_reason);
-        }
-
-        $startDate = trim((string) $request->input('start_date', ''));
-        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $query->where('date_time', '>=', $startDate . ' 00:00:00');
-        }
-
-        $endDate = trim((string) $request->input('end_date', ''));
-        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $query->where('date_time', '<=', $endDate . ' 23:59:59');
         }
 
         if ($request->filled('start_time')) {
@@ -139,7 +135,7 @@ class ProductionNgController extends Controller
             ->get()
             ->keyBy(fn ($l) => $l->lot_number . '|' . $l->target_item_id);
 
-        return view('production_ngs.index', compact('ngs', 'activeLots', 'reasons', 'stockMap', 'lotMap'));
+        return view('production_ngs.index', compact('ngs', 'activeLots', 'reasons', 'stockMap', 'lotMap', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

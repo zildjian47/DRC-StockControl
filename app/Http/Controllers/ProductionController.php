@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\LotTracer;
@@ -15,6 +16,8 @@ use Illuminate\Validation\Rule;
 
 class ProductionController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -71,7 +74,12 @@ class ProductionController extends Controller
             return view('productions.scanner', compact('allScansData', 'ppicOptions'));
         }
 
-        $productions = Production::with(['item.company', 'user', 'correctedBy'])
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+
+        $productionsQuery = Production::with(['item.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($productionsQuery, $historyPeriod);
+
+        $productions = $productionsQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
@@ -83,7 +91,7 @@ class ProductionController extends Controller
             ->get()
             ->keyBy(fn ($l) => $l->lot_number . '|' . $l->target_item_id);
 
-        return view('productions.index', compact('productions', 'stockMap', 'lotMap'));
+        return view('productions.index', compact('productions', 'stockMap', 'lotMap', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

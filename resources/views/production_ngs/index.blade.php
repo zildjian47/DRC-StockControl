@@ -50,10 +50,17 @@
             'problem_reason' => $reopenAdd ? (string) old('problem_reason', $defaultReason) : $defaultReason,
             'qty_ng'         => $reopenAdd ? (string) old('qty_ng', '') : '',
         ];
+
+        $hpMeta = [
+            'period'      => $historyPeriod['period'] ?? '30d',
+            'start_date'  => $historyPeriod['start_date'] ?? '',
+            'end_date'    => $historyPeriod['end_date'] ?? '',
+            'loaded_from' => $historyPeriod['loaded_from'] ?? '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.production_ngs')) }})"
+         x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.production_ngs')) }}, {{ Js::from(route('production_ngs.index')) }}, {{ Js::from($hpMeta) }})"
          @open-add-ng.window="addOpen = true; addError = ''"
          @export-prod-ng.window="exportData($event.detail)"
          x-init="recalc()"
@@ -66,6 +73,15 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <select x-model="period" @change="changePeriod()"
+                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                        title="Rentang data yang dimuat dari server">
+                    <option value="30d">30 Hari</option>
+                    <option value="90d">90 Hari</option>
+                    <option value="all">Semua Data</option>
+                    <option value="custom" x-show="period === 'custom'" x-cloak>Rentang Tanggal</option>
+                </select>
+
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Lot / Part / Petugas QC..."
                        class="h-8 text-xs px-2.5 w-full sm:w-48">
@@ -73,10 +89,10 @@
                 <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
-                           @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
+                           @change="if(endDate && endDate < startDate) endDate = startDate; onDateChange()"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
-                    <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
+                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange()"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
@@ -101,7 +117,7 @@
                 </select>
 
                 <button type="button"
-                        x-show="q || startDate || endDate || startTime || endTime || fReason || fStatus" x-cloak
+                        x-show="q || startDate || endDate || startTime || endTime || fReason || fStatus || period === 'custom'" x-cloak
                         @click="resetFilter()" class="btn btn-sm">
                     Reset
                 </button>
@@ -208,7 +224,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="10"><div class="empty">Belum ada data pencatatan Production NG.</div></td></tr>
+                        <tr><td colspan="10"><div class="empty">Belum ada data pencatatan Production NG pada periode ini.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -435,12 +451,17 @@
     </div>
 
     <script>
-        function prodNgPage(initialCount, lotsList, defaultReason, openInitially, oldAdd, exportBase) {
+        function prodNgPage(initialCount, lotsList, defaultReason, openInitially, oldAdd, exportBase, indexBase, historyPeriod) {
             const MAX_QTY = 99999999.99;
+            const hp = historyPeriod || {};
             return {
+                period: hp.period || '30d',
+                loadedFrom: hp.loaded_from || '',
+                initialEndDate: hp.end_date || '',
+                indexBase: indexBase,
                 q: '',
-                startDate: '',
-                endDate: '',
+                startDate: hp.start_date || '',
+                endDate: hp.end_date || '',
                 startTime: '',
                 endTime: '',
                 fReason: '',
@@ -479,11 +500,35 @@
                     correction_notes: null
                 },
 
+                changePeriod() {
+                    if (this.period === 'custom') return;
+                    if (this.period === '30d') {
+                        window.location.href = this.indexBase;
+                        return;
+                    }
+                    window.location.href = `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
+                },
+                onDateChange() {
+                    const needReload =
+                        (this.period !== 'all' && this.startDate && this.loadedFrom && this.startDate < this.loadedFrom)
+                        || (this.period === 'custom' && (!this.startDate || (this.initialEndDate && (!this.endDate || this.endDate > this.initialEndDate))));
+
+                    if (needReload) {
+                        const params = new URLSearchParams();
+                        if (this.startDate) params.set('start_date', this.startDate);
+                        if (this.endDate) params.set('end_date', this.endDate);
+                        const qs = params.toString();
+                        window.location.href = qs ? `${this.indexBase}?${qs}` : this.indexBase;
+                        return;
+                    }
+                    this.recalc();
+                },
                 exportData(format) {
                     const params = new URLSearchParams();
+                    const effStart = this.startDate || (this.period !== 'all' ? this.loadedFrom : '');
                     params.set('format', format || 'xlsx');
                     if (this.q.trim()) params.set('q', this.q.trim());
-                    if (this.startDate) params.set('start_date', this.startDate);
+                    if (effStart) params.set('start_date', effStart);
                     if (this.endDate) params.set('end_date', this.endDate);
                     if (this.startTime) params.set('start_time', this.startTime);
                     if (this.endTime) params.set('end_time', this.endTime);
@@ -590,6 +635,10 @@
                     formEl.submit();
                 },
                 resetFilter() {
+                    if (this.period === 'custom') {
+                        window.location.href = this.indexBase;
+                        return;
+                    }
                     this.q = '';
                     this.startDate = '';
                     this.endDate = '';

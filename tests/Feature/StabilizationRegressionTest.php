@@ -1556,4 +1556,215 @@ class StabilizationRegressionTest extends TestCase
             @unlink($tmp);
         }
     }
+
+    public function test_desktop_history_period_defaults_to_30_days_and_supports_90d_all_and_custom_range(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 9, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP20', 'company_name' => 'PT Supplier 20', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS20', 'company_name' => 'PT Customer 20', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-P20', 'part_name' => 'SHEET PERIOD 20', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-P20', 'part_name' => 'PART PERIOD 20', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+
+            // 3 transaksi Inbound: 5 hari lalu (30d), 45 hari lalu (90d), 120 hari lalu (all/custom)
+            $inb5d = Inbound::create([
+                'date_time' => now()->copy()->subDays(5),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 10,
+                'qty_check' => 'TERCATAT',
+            ]);
+            $inb45d = Inbound::create([
+                'date_time' => now()->copy()->subDays(45),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 20,
+                'qty_check' => 'TERCATAT',
+            ]);
+            $inb120d = Inbound::create([
+                'date_time' => now()->copy()->subDays(120),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 30,
+                'qty_check' => 'TERCATAT',
+            ]);
+
+            // 1. Default (tanpa query) -> 30 hari terakhir (hanya $inb5d)
+            $res30 = $this->actingAs($ppic)->get(route('inbounds.index'))->assertOk();
+            $this->assertSame('30d', $res30->viewData('historyPeriod')['period']);
+            $this->assertSame([$inb5d->id], $res30->viewData('inbounds')->pluck('id')->all());
+
+            // 2. Parameter period ilegal fallback aman ke 30d
+            $resInvalid = $this->actingAs($ppic)->get(route('inbounds.index', ['period' => 'invalid']))->assertOk();
+            $this->assertSame('30d', $resInvalid->viewData('historyPeriod')['period']);
+            $this->assertSame([$inb5d->id], $resInvalid->viewData('inbounds')->pluck('id')->all());
+
+            // 3. Mode 90d -> $inb5d + $inb45d
+            $res90 = $this->actingAs($ppic)->get(route('inbounds.index', ['period' => '90d']))->assertOk();
+            $this->assertSame('90d', $res90->viewData('historyPeriod')['period']);
+            $this->assertSame([$inb5d->id, $inb45d->id], $res90->viewData('inbounds')->pluck('id')->all());
+
+            // 4. Mode all -> seluruh 3 data
+            $resAll = $this->actingAs($ppic)->get(route('inbounds.index', ['period' => 'all']))->assertOk();
+            $this->assertSame('all', $resAll->viewData('historyPeriod')['period']);
+            $this->assertSame([$inb5d->id, $inb45d->id, $inb120d->id], $resAll->viewData('inbounds')->pluck('id')->all());
+
+            // 5. Rentang kustom di luar 90d -> otomatis menarik $inb120d (2026-08-24)
+            $resCustom = $this->actingAs($ppic)->get(route('inbounds.index', [
+                'start_date' => '2026-08-01',
+                'end_date'   => '2026-08-31',
+            ]))->assertOk();
+            $this->assertSame('custom', $resCustom->viewData('historyPeriod')['period']);
+            $this->assertSame([$inb120d->id], $resCustom->viewData('inbounds')->pluck('id')->all());
+
+            // 6. Modal Production NG ($activeLots) & Stock Adjustment ($items) tetap penuh meski riwayat 30d kosong
+            $oldLot = LotTracer::create([
+                'lot_number' => '26HS0201', 'bom_group' => null, 'process_id' => $pStamp->id,
+                'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+                'qty_material_out' => 20, 'qty_material_return' => 0, 'target_qty_estimasi' => 20,
+                'actual_qty_prod' => 15, 'qty_ng' => 0, 'qty_wip' => 5, 'status_lot' => 'ON PROGRESS',
+            ]);
+            DB::table('lot_tracers')->where('id', $oldLot->id)->update([
+                'created_at' => now()->copy()->subDays(120),
+                'updated_at' => now()->copy()->subDays(120),
+            ]);
+            ProductionNg::create([
+                'date_time'      => now()->copy()->subDays(60),
+                'lot_number'     => '26HS0201',
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'qty_ng'         => 1,
+                'problem_reason' => 'MATERIAL',
+                'qty_check'      => 'TERCATAT',
+            ]);
+            \App\Models\StockAdjustment::create([
+                'date_time'       => now()->copy()->subDays(60),
+                'item_id'         => $rm->id,
+                'user_id'         => $ppic->id,
+                'qty_system'      => 100,
+                'qty_actual'      => 100,
+                'qty_diff'        => 0,
+                'adjustment_type' => 'STOCK OPNAME',
+                'notes'           => 'STO lama',
+            ]);
+
+            $ngResp = $this->actingAs($ppic)->get(route('production_ngs.index'))->assertOk();
+            $this->assertCount(0, $ngResp->viewData('ngs'));
+            $this->assertTrue($ngResp->viewData('activeLots')->contains('lot_number', '26HS0201'));
+
+            $adjResp = $this->actingAs($ppic)->get(route('stock_adjustments.index'))->assertOk();
+            $this->assertCount(0, $adjResp->viewData('adjustments'));
+            $this->assertCount(2, $adjResp->viewData('items'));
+
+            // 7. Pastikan seluruh rute desktop transaksi lain merender normal dengan default historyPeriod = 30d
+            foreach ([
+                'deliveries.index',
+                'return_to_suppliers.index',
+                'productions.index',
+                'material_outs.index',
+                'material_returns.index',
+            ] as $routeName) {
+                $r = $this->actingAs($ppic)->get(route($routeName))->assertOk();
+                $this->assertSame('30d', $r->viewData('historyPeriod')['period'], "Route {$routeName} wajib default 30d.");
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_lot_tracer_history_period_always_loads_all_on_progress_lots_and_filters_finish_lots(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 9, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP21', 'company_name' => 'PT Supplier 21', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS21', 'company_name' => 'PT Customer 21', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-L21', 'part_name' => 'SHEET LOT 21', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-L21', 'part_name' => 'PART LOT 21', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            $makeLot = function (string $lotNo, string $status, float $actProd, float $wip, Carbon $createdAt, ?Carbon $finishedAt = null) use ($pStamp, $rm, $fg, $ppic): LotTracer {
+                $lot = LotTracer::create([
+                    'lot_number'          => $lotNo,
+                    'bom_group'           => null,
+                    'process_id'          => $pStamp->id,
+                    'material_item_id'    => $rm->id,
+                    'target_item_id'      => $fg->id,
+                    'qty_material_out'    => 20,
+                    'qty_material_return' => 0,
+                    'target_qty_estimasi' => 20,
+                    'actual_qty_prod'     => $actProd,
+                    'qty_ng'              => 0,
+                    'qty_wip'             => $wip,
+                    'status_lot'          => $status,
+                    'finished_at'         => $finishedAt,
+                    'finished_by'         => $finishedAt ? $ppic->id : null,
+                ]);
+                DB::table('lot_tracers')->where('id', $lot->id)->update([
+                    'created_at' => $createdAt,
+                    'updated_at' => $finishedAt ?? $createdAt,
+                ]);
+                return $lot->fresh();
+            };
+
+            // 1. ON PROGRESS umur 120 hari (Overdue ber-WIP) -> wajib selalu tampil di semua periode + Modal Tutup Massal
+            $makeLot('26HS0001', 'ON PROGRESS', 10, 10, now()->copy()->subDays(120));
+            // 2. FINISH baru dibuat 10 hari lalu, ditutup 5 hari lalu -> tampil di 30d, 90d, all
+            $makeLot('26LS0002', 'FINISH', 20, 0, now()->copy()->subDays(10), now()->copy()->subDays(5));
+            // 3. FINISH dibuat 120 hari lalu tapi baru ditutup 5 hari lalu -> tetap tampil di 30d karena finished_at masuk 30d
+            $makeLot('26HS0003', 'FINISH', 20, 0, now()->copy()->subDays(120), now()->copy()->subDays(5));
+            // 4. FINISH dibuat 60 hari lalu, ditutup 45 hari lalu -> tersembunyi di 30d, tampil di 90d & all
+            $makeLot('26JS0004', 'FINISH', 20, 0, now()->copy()->subDays(60), now()->copy()->subDays(45));
+            // 5. FINISH dibuat 120 hari lalu, ditutup 110 hari lalu -> hanya tampil di all & custom Agustus
+            $makeLot('26HS0005', 'FINISH', 20, 0, now()->copy()->subDays(120), now()->copy()->subDays(110));
+
+            // Mode default 30d
+            $res30  = $this->actingAs($ppic)->get(route('lot_tracers.index'))->assertOk();
+            $lots30 = $res30->viewData('groupedLots')->pluck('lot_number')->all();
+            $this->assertSame('30d', $res30->viewData('historyPeriod')['period']);
+            $this->assertContains('26HS0001', $lots30);
+            $this->assertContains('26LS0002', $lots30);
+            $this->assertContains('26HS0003', $lots30);
+            $this->assertNotContains('26JS0004', $lots30);
+            $this->assertNotContains('26HS0005', $lots30);
+            $this->assertCount(1, $res30->viewData('bulkModalData')['overdue_wip_lots']);
+            $this->assertSame('26HS0001', $res30->viewData('bulkModalData')['overdue_wip_lots'][0]['lot_number']);
+
+            // Mode 90d
+            $res90  = $this->actingAs($ppic)->get(route('lot_tracers.index', ['period' => '90d']))->assertOk();
+            $lots90 = $res90->viewData('groupedLots')->pluck('lot_number')->all();
+            $this->assertContains('26HS0001', $lots90);
+            $this->assertContains('26JS0004', $lots90);
+            $this->assertNotContains('26HS0005', $lots90);
+
+            // Mode all
+            $resAll  = $this->actingAs($ppic)->get(route('lot_tracers.index', ['period' => 'all']))->assertOk();
+            $lotsAll = $resAll->viewData('groupedLots')->pluck('lot_number')->all();
+            $this->assertCount(5, $lotsAll);
+
+            // Mode custom Agustus (2026-08-01 s/d 2026-08-31): ON PROGRESS tetap dimuat + FINISH Agustus masuk, FINISH Desember tidak ikut
+            $resCustom  = $this->actingAs($ppic)->get(route('lot_tracers.index', [
+                'start_date' => '2026-08-01',
+                'end_date'   => '2026-08-31',
+            ]))->assertOk();
+            $lotsCustom = $resCustom->viewData('groupedLots')->pluck('lot_number')->all();
+            $this->assertSame('custom', $resCustom->viewData('historyPeriod')['period']);
+            $this->assertContains('26HS0001', $lotsCustom);
+            $this->assertContains('26HS0005', $lotsCustom);
+            $this->assertNotContains('26LS0002', $lotsCustom);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
 }

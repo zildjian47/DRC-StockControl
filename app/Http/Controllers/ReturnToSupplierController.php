@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\ReturnToSupplier;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
 
 class ReturnToSupplierController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -60,7 +63,12 @@ class ReturnToSupplierController extends Controller
             return view('return_to_suppliers.scanner', compact('allScansData', 'ppicOptions'));
         }
 
-        $returns = ReturnToSupplier::with(['item.company', 'user', 'correctedBy'])
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+
+        $returnsQuery = ReturnToSupplier::with(['item.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($returnsQuery, $historyPeriod);
+
+        $returns = $returnsQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
@@ -68,7 +76,7 @@ class ReturnToSupplierController extends Controller
         $stockMap = InventoryStock::whereIn('item_id', $returns->pluck('item_id')->unique())
             ->pluck('current_stock', 'item_id');
 
-        return view('return_to_suppliers.index', compact('returns', 'stockMap'));
+        return view('return_to_suppliers.index', compact('returns', 'stockMap', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

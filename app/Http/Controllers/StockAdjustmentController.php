@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\StockAdjustment;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
 
 class StockAdjustmentController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public const TYPES = ['STOCK OPNAME', 'LOSS', 'SURPLUS', 'FOUND', 'REPAIR'];
 
     /**
@@ -178,8 +181,11 @@ class StockAdjustmentController extends Controller
             return view('stock_adjustments.scanner', compact('allScansData', 'types', 'ppicOptions'));
         }
 
-        $items = Item::with(['company', 'inventoryStock'])->orderBy('part_name')->get();
-        $query = StockAdjustment::with(['item.company', 'user']);
+        $items         = Item::with(['company', 'inventoryStock'])->orderBy('part_name')->get();
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+        $query         = StockAdjustment::with(['item.company', 'user']);
+
+        $this->applyHistoryPeriodFilter($query, $historyPeriod);
 
         if ($request->filled('search')) {
             $s = trim($request->search);
@@ -193,16 +199,6 @@ class StockAdjustmentController extends Controller
             $query->where('adjustment_type', $request->adjustment_type);
         }
 
-        $startDate = trim((string) $request->input('start_date', ''));
-        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $query->where('date_time', '>=', $startDate . ' 00:00:00');
-        }
-
-        $endDate = trim((string) $request->input('end_date', ''));
-        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $query->where('date_time', '<=', $endDate . ' 23:59:59');
-        }
-
         if ($request->filled('start_time')) {
             $query->whereTime('date_time', '>=', $request->start_time . ':00');
         }
@@ -213,7 +209,7 @@ class StockAdjustmentController extends Controller
 
         $adjustments = $query->orderBy('id', 'desc')->get();
 
-        return view('stock_adjustments.index', compact('adjustments', 'items', 'types'));
+        return view('stock_adjustments.index', compact('adjustments', 'items', 'types', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

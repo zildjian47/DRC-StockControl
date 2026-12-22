@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Delivery;
 use App\Models\InventoryStock;
 use App\Models\Item;
@@ -14,6 +15,8 @@ use Illuminate\Validation\Rule;
 
 class DeliveryController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function index(Request $request)
     {
         if ($request->query('mode') === 'scanner') {
@@ -72,7 +75,12 @@ class DeliveryController extends Controller
             return view('deliveries.scanner', compact('allScansData', 'ppicOptions'));
         }
 
-        $deliveries = Delivery::with(['item.company', 'user', 'correctedBy'])
+        $historyPeriod = $this->resolveHistoryPeriod($request);
+
+        $deliveriesQuery = Delivery::with(['item.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($deliveriesQuery, $historyPeriod);
+
+        $deliveries = $deliveriesQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
@@ -80,7 +88,7 @@ class DeliveryController extends Controller
         $stockMap = InventoryStock::whereIn('item_id', $deliveries->pluck('item_id')->unique())
             ->pluck('current_stock', 'item_id');
 
-        return view('deliveries.index', compact('deliveries', 'stockMap'));
+        return view('deliveries.index', compact('deliveries', 'stockMap', 'historyPeriod'));
     }
 
     public function lookup(Request $request)

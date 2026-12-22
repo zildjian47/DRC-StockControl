@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Bom;
 use App\Models\InventoryStock;
 use App\Models\Item;
@@ -16,6 +17,8 @@ use Illuminate\Validation\Rule;
 
 class MaterialOutController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     private const MONTH_NAMES = [
         1  => 'Januari',
         2  => 'Februari',
@@ -123,17 +126,24 @@ class MaterialOutController extends Controller
             return view('material_outs.scanner', compact('allScansData', 'ppicOptions', 'lotPeriodMeta'));
         }
 
-        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
-        $allBoms = Bom::withTrashed()
-            ->with(['process', 'inputItem.inventoryStock', 'outputItem'])
-            ->orderByRaw('deleted_at IS NULL DESC')
-            ->orderBy('id', 'asc')
-            ->get();
+        $historyPeriod = $this->resolveHistoryPeriod($request);
 
-        $materialOuts = MaterialOut::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy'])
+        $materialOutsQuery = MaterialOut::with(['materialItem.company', 'targetItem.company', 'user', 'correctedBy']);
+        $this->applyHistoryPeriodFilter($materialOutsQuery, $historyPeriod);
+
+        $materialOuts = $materialOutsQuery
             ->orderBy('date_time', 'desc')
             ->orderBy('id', 'desc')
             ->get();
+
+        // Gunakan withTrashed() agar riwayat & komponen pendamping dari BOM arsip tetap terbaca utuh
+        $allBoms = $materialOuts->isNotEmpty()
+            ? Bom::withTrashed()
+                ->with(['process', 'inputItem.inventoryStock', 'outputItem'])
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
+                ->get()
+            : collect();
 
         foreach ($materialOuts as $row) {
             $meta          = Bom::resolveMeta((int) $row->material_item_id, (int) $row->target_item_id, $allBoms, $row->bom_group);
@@ -156,12 +166,16 @@ class MaterialOutController extends Controller
             $row->companion_list = $compList;
         }
 
-        $stockMap = InventoryStock::whereIn('item_id', $materialOuts->pluck('material_item_id')->unique())
-            ->pluck('current_stock', 'item_id');
+        $stockMap = $materialOuts->isNotEmpty()
+            ? InventoryStock::whereIn('item_id', $materialOuts->pluck('material_item_id')->unique())
+                ->pluck('current_stock', 'item_id')
+            : collect();
 
-        $lotRowsByKey = LotTracer::whereIn('lot_number', $materialOuts->pluck('lot_number')->unique())
-            ->get()
-            ->groupBy(fn ($l) => $l->lot_number . '|' . $l->material_item_id);
+        $lotRowsByKey = $materialOuts->isNotEmpty()
+            ? LotTracer::whereIn('lot_number', $materialOuts->pluck('lot_number')->unique())
+                ->get()
+                ->groupBy(fn ($l) => $l->lot_number . '|' . $l->material_item_id)
+            : collect();
 
         $minRequiredMap = [];
         $lotFinishMap   = [];
@@ -239,7 +253,15 @@ class MaterialOutController extends Controller
 
         $groups = $groupedOuts;
 
-        return view('material_outs.index', compact('materialOuts', 'groupedOuts', 'groups', 'stockMap', 'minRequiredMap', 'lotFinishMap'));
+        return view('material_outs.index', compact(
+            'materialOuts',
+            'groupedOuts',
+            'groups',
+            'stockMap',
+            'minRequiredMap',
+            'lotFinishMap',
+            'historyPeriod'
+        ));
     }
 
     public function lookup(Request $request)
