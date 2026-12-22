@@ -17,6 +17,7 @@ trait ResolvesHistoryPeriod
      *     start_date: string,
      *     end_date: string,
      *     loaded_from: ?string,
+     *     loaded_to: ?string,
      *     from_dt: ?Carbon,
      *     to_dt: ?Carbon,
      *     label: string
@@ -34,6 +35,10 @@ trait ResolvesHistoryPeriod
             $endDate = '';
         }
 
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
         if ($startDate !== '' || $endDate !== '') {
             $fromDt = $startDate !== '' ? Carbon::parse($startDate)->startOfDay() : null;
             $toDt   = $endDate !== '' ? Carbon::parse($endDate)->endOfDay() : null;
@@ -43,6 +48,7 @@ trait ResolvesHistoryPeriod
                 'start_date'  => $startDate,
                 'end_date'    => $endDate,
                 'loaded_from' => $startDate !== '' ? $startDate : null,
+                'loaded_to'   => $endDate !== '' ? $endDate : null,
                 'from_dt'     => $fromDt,
                 'to_dt'       => $toDt,
                 'label'       => 'Rentang Tanggal',
@@ -60,6 +66,7 @@ trait ResolvesHistoryPeriod
                 'start_date'  => '',
                 'end_date'    => '',
                 'loaded_from' => null,
+                'loaded_to'   => null,
                 'from_dt'     => null,
                 'to_dt'       => null,
                 'label'       => 'Semua Data',
@@ -74,6 +81,7 @@ trait ResolvesHistoryPeriod
             'start_date'  => '',
             'end_date'    => '',
             'loaded_from' => $fromDt->toDateString(),
+            'loaded_to'   => null,
             'from_dt'     => $fromDt,
             'to_dt'       => null,
             'label'       => $days . ' Hari Terakhir',
@@ -95,5 +103,111 @@ trait ResolvesHistoryPeriod
         }
 
         return $query;
+    }
+
+    /**
+     * Normalisasi string jam ke format HH:MM (24 jam), atau string kosong jika tidak valid.
+     */
+    protected function normalizeTimeHm(?string $raw): string
+    {
+        $val = trim((string) $raw);
+        if (!preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $val)) {
+            return '';
+        }
+
+        return $val;
+    }
+
+    /**
+     * Evaluasi filter jam harian / shift (Opsi A) pada level PHP/Collection.
+     * Mendukung rentang normal (07:00–16:00) maupun shift malam lintas tengah malam (22:00–06:00).
+     */
+    protected function matchesTimeRange(?string $hm, string $startTime, string $endTime): bool
+    {
+        $s = $this->normalizeTimeHm($startTime);
+        $e = $this->normalizeTimeHm($endTime);
+        if ($s === '' && $e === '') {
+            return true;
+        }
+
+        $t = trim((string) $hm);
+        if ($t === '') {
+            return false;
+        }
+
+        if ($s !== '' && $e !== '') {
+            if ($s <= $e) {
+                return $t >= $s && $t <= $e;
+            }
+
+            return $t >= $s || $t <= $e;
+        }
+
+        if ($s !== '' && $t < $s) {
+            return false;
+        }
+        if ($e !== '' && $t > $e) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * Terapkan filter jam harian / shift (termasuk shift malam lintas tengah malam) ke query SQL.
+     */
+    protected function applyHistoryTimeFilter(Builder $query, Request $request, string $column = 'date_time'): Builder
+    {
+        $startTime = $this->normalizeTimeHm((string) $request->input('start_time', ''));
+        $endTime   = $this->normalizeTimeHm((string) $request->input('end_time', ''));
+
+        if ($startTime === '' && $endTime === '') {
+            return $query;
+        }
+
+        if ($startTime !== '' && $endTime !== '') {
+            $startFull = $startTime . ':00';
+            $endFull   = $endTime . ':59';
+
+            if ($startTime <= $endTime) {
+                $query->whereTime($column, '>=', $startFull)
+                      ->whereTime($column, '<=', $endFull);
+            } else {
+                $query->where(function (Builder $q) use ($column, $startFull, $endFull) {
+                    $q->whereTime($column, '>=', $startFull)
+                      ->orWhereTime($column, '<=', $endFull);
+                });
+            }
+
+            return $query;
+        }
+
+        if ($startTime !== '') {
+            $query->whereTime($column, '>=', $startTime . ':00');
+        }
+        if ($endTime !== '') {
+            $query->whereTime($column, '<=', $endTime . ':59');
+        }
+
+        return $query;
+    }
+
+    /**
+     * Label ringkas filter jam harian untuk metadata header Export Excel/PDF.
+     */
+    protected function formatTimeRangeLabel(string $startTime, string $endTime, string $prefix = 'Jam/Hr'): ?string
+    {
+        $s = $this->normalizeTimeHm($startTime);
+        $e = $this->normalizeTimeHm($endTime);
+        if ($s === '' && $e === '') {
+            return null;
+        }
+
+        $range = ($s !== '' ? $s : '00:00') . '–' . ($e !== '' ? $e : '23:59');
+        if ($s !== '' && $e !== '' && $s > $e) {
+            return "{$prefix}: {$range} (Lintas Hari)";
+        }
+
+        return "{$prefix}: {$range}";
     }
 }

@@ -107,6 +107,7 @@ class ProductionNgController extends Controller
             $s = trim($request->search);
             $query->where(function ($q) use ($s) {
                 $q->where('lot_number', 'like', "%{$s}%")
+                  ->orWhere('problem_reason', 'like', "%{$s}%")
                   ->orWhereHas('item', function ($iq) use ($s) {
                       $iq->where('part_no', 'like', "%{$s}%")
                          ->orWhere('part_name', 'like', "%{$s}%");
@@ -118,13 +119,7 @@ class ProductionNgController extends Controller
             $query->where('problem_reason', $request->problem_reason);
         }
 
-        if ($request->filled('start_time')) {
-            $query->whereTime('date_time', '>=', $request->start_time . ':00');
-        }
-
-        if ($request->filled('end_time')) {
-            $query->whereTime('date_time', '<=', $request->end_time . ':59');
-        }
+        $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
         $ngs = $query->orderBy('id', 'desc')->get();
 

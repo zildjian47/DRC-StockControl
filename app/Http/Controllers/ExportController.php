@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Bom;
 use App\Models\Company;
 use App\Models\Delivery;
@@ -26,6 +27,8 @@ use Illuminate\Support\Collection;
 
 class ExportController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public function __construct(
         private readonly ExcelExportService $excel,
         private readonly PdfExportService $pdf,
@@ -194,7 +197,7 @@ class ExportController extends Controller
 
             foreach ($filtered as $r) {
                 $fg   = (float) ($is07 ? ($r['stock_07'] ?? 0) : ($r['current_stock'] ?? 0));
-                $wip  = (float) ($r['wip_active'] ?? 0);
+                $wip  = (float) ($is07 ? ($r['wip_07'] ?? $r['wip_active'] ?? 0) : ($r['wip_active'] ?? 0));
                 $pot  = (float) ($is07 ? ($r['pot_max_07'] ?? $r['pot_max'] ?? 0) : ($r['pot_max'] ?? 0));
                 $std1 = (float) ($r['std_day_1'] ?? 0);
                 $std2 = (float) ($r['std_day_2'] ?? 0);
@@ -328,6 +331,8 @@ class ExportController extends Controller
             );
         }
 
+        $is07Excel = $snapshotMode === '07';
+
         $columns = [
             ['label' => 'No', 'type' => 'center', 'width' => 6],
             ['label' => 'Part No', 'type' => 'text', 'width' => 18],
@@ -338,7 +343,7 @@ class ExportController extends Controller
             ['label' => 'Stock 07:00', 'type' => 'number', 'width' => 14],
             ['label' => 'Status 07:00', 'type' => 'center', 'width' => 15],
             ['label' => 'Current Stock', 'type' => 'number', 'width' => 15],
-            ['label' => 'WIP Aktif', 'type' => 'number', 'width' => 13],
+            ['label' => $is07Excel ? 'WIP 07:00' : 'WIP Aktif', 'type' => 'number', 'width' => 13],
             ['label' => 'Potensi Max', 'type' => 'number', 'width' => 13],
             ['label' => 'Std Day 1', 'type' => 'number', 'width' => 12],
             ['label' => 'Std Day 2', 'type' => 'number', 'width' => 12],
@@ -347,9 +352,13 @@ class ExportController extends Controller
             ['label' => 'Status Saat Ini', 'type' => 'center', 'width' => 16],
         ];
 
-        $rows = [];
+        $rows   = [];
+        $sumWip = 0.0;
         foreach ($filtered as $idx => $r) {
-            $potMaxVal = $snapshotMode === '07' ? ($r['pot_max_07'] ?? $r['pot_max']) : $r['pot_max'];
+            $potMaxVal = $is07Excel ? ($r['pot_max_07'] ?? $r['pot_max']) : $r['pot_max'];
+            $wipVal    = (float) ($is07Excel ? ($r['wip_07'] ?? $r['wip_active']) : $r['wip_active']);
+            $sumWip    = round($sumWip + $wipVal, 2);
+
             $rows[] = [
                 $idx + 1,
                 $r['part_no'],
@@ -360,12 +369,12 @@ class ExportController extends Controller
                 $r['stock_07'],
                 $r['status_07'],
                 $r['current_stock'],
-                $r['wip_active'],
+                $wipVal,
                 $r['has_bom_inputs'] ? $potMaxVal : '-',
                 $r['std_day_1'],
                 $r['std_day_2'],
                 $r['std_day_3'],
-                $snapshotMode === '07' ? $r['ratio_07'] : $r['ratio_stock'],
+                $is07Excel ? $r['ratio_07'] : $r['ratio_stock'],
                 $r['status_stock'],
             ];
         }
@@ -380,7 +389,7 @@ class ExportController extends Controller
             round((float) $filtered->sum('stock_07'), 2),
             '',
             round((float) $filtered->sum('current_stock'), 2),
-            round((float) $filtered->sum('wip_active'), 2),
+            $sumWip,
             '',
             '',
             '',
@@ -614,6 +623,11 @@ class ExportController extends Controller
             foreach ($ds['trace'] ?? [] as $tr) {
                 if (!empty($tr['is_wip_group']) && !empty($tr['lots'])) {
                     foreach ($tr['lots'] as $lot) {
+                        $lotContrib = (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0));
+                        if ($lotContrib <= 0) {
+                            continue;
+                        }
+
                         $traceRows[] = [
                             $traceIdx++,
                             $r['part_no'],
@@ -626,10 +640,15 @@ class ExportController extends Controller
                             (float) ($is07 ? ($lot['node_qty_07'] ?? 0) : ($lot['node_qty_live'] ?? 0)),
                             $lot['item_uom'] ?? '-',
                             $lot['ratio_text'] ?? ('1 ' . $r['uom']),
-                            (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0)),
+                            $lotContrib,
                             $r['uom'],
                         ];
                     }
+                    continue;
+                }
+
+                $trContrib = (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0));
+                if (!empty($tr['is_wip_group']) && $trContrib <= 0) {
                     continue;
                 }
 
@@ -646,7 +665,7 @@ class ExportController extends Controller
                     $nq !== null ? (float) $nq : '-',
                     $tr['item_uom'] ?: '-',
                     $tr['ratio_text'] ?? ('1 ' . $r['uom']),
-                    (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0)),
+                    $trContrib,
                     $r['uom'],
                 ];
             }
@@ -722,6 +741,9 @@ class ExportController extends Controller
         }
         if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
             $endDate = '';
+        }
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
         }
 
         if ($startDate !== '' || $endDate !== '' || $wipState !== '' || $ageGroup !== '') {
@@ -1553,7 +1575,7 @@ class ExportController extends Controller
         }
 
         $records = $this->applyTimeRangeFilter($query->get(), 'date_time', $request);
-        $records = $this->applySimpleItemTxFilters($records, $request, true);
+        $records = $this->applySimpleItemTxFilters($records, $request, true, false, true);
 
         $filterParts = [];
         if ($request->filled('problem_reason')) {
@@ -1690,8 +1712,18 @@ class ExportController extends Controller
 
         $startDate = trim((string) $request->query('start_date', ''));
         $endDate   = trim((string) $request->query('end_date', ''));
-        $startTime = trim((string) $request->query('start_time', ''));
-        $endTime   = trim((string) $request->query('end_time', ''));
+        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $startDate = '';
+        }
+        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $endDate = '';
+        }
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
+        $startTime = $this->normalizeTimeHm((string) $request->query('start_time', ''));
+        $endTime   = $this->normalizeTimeHm((string) $request->query('end_time', ''));
         $year      = trim((string) $request->query('year', ''));
         $month     = trim((string) $request->query('month', ''));
         $monthsRaw = trim((string) $request->query('months', ''));
@@ -1718,7 +1750,7 @@ class ExportController extends Controller
         if ($reason !== '') {
             $query->where('problem_reason', $reason);
         }
-        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+        if ($startDate !== '') {
             $query->where(function ($sub) use ($startDate) {
                 $sub->where('incident_date', '>=', $startDate)
                     ->orWhere(function ($fallback) use ($startDate) {
@@ -1727,7 +1759,7 @@ class ExportController extends Controller
                     });
             });
         }
-        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+        if ($endDate !== '') {
             $query->where(function ($sub) use ($endDate) {
                 $sub->where('incident_date', '<=', $endDate . ' 23:59:59')
                     ->orWhere(function ($fallback) use ($endDate) {
@@ -1762,10 +1794,7 @@ class ExportController extends Controller
             if ($endDate !== '' && $dStr > $endDate) {
                 return false;
             }
-            if ($startTime !== '' && $tStr < $startTime) {
-                return false;
-            }
-            if ($endTime !== '' && $tStr > $endTime) {
+            if (!$this->matchesTimeRange($tStr, $startTime, $endTime)) {
                 return false;
             }
             if ($year !== '' && $incDt->format('Y') !== $year) {
@@ -1812,8 +1841,9 @@ class ExportController extends Controller
         if ($startDate !== '' || $endDate !== '') {
             $filterParts[] = 'Tgl Kejadian: ' . ($startDate ?: 'Awal') . ' s/d ' . ($endDate ?: 'Sekarang');
         }
-        if ($startTime !== '' || $endTime !== '') {
-            $filterParts[] = 'Jam Catat: ' . ($startTime ?: '00:00') . '–' . ($endTime ?: '23:59');
+        $timeLbl = $this->formatTimeRangeLabel($startTime, $endTime, 'Jam Catat/Hr');
+        if ($timeLbl !== null) {
+            $filterParts[] = $timeLbl;
         }
         if ($year !== '') {
             $filterParts[] = 'Tahun: ' . $year;
@@ -2148,8 +2178,18 @@ class ExportController extends Controller
         $q         = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         $startDate = trim((string) $request->query('start_date', ''));
         $endDate   = trim((string) $request->query('end_date', ''));
-        $startTime = trim((string) $request->query('start_time', ''));
-        $endTime   = trim((string) $request->query('end_time', ''));
+        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $startDate = '';
+        }
+        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $endDate = '';
+        }
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
+        $startTime = $this->normalizeTimeHm((string) $request->query('start_time', ''));
+        $endTime   = $this->normalizeTimeHm((string) $request->query('end_time', ''));
 
         // getStockMutationHistory() menghitung running_balance di atas histori utuh sebelum filter diterapkan
         $history = collect($item->getStockMutationHistory())
@@ -2173,10 +2213,7 @@ class ExportController extends Controller
                 if ($endDate !== '' && ($h['date'] ?? '') > $endDate) {
                     return false;
                 }
-                if ($startTime !== '' && ($h['time'] ?? '') < $startTime) {
-                    return false;
-                }
-                if ($endTime !== '' && ($h['time'] ?? '') > $endTime) {
+                if (!$this->matchesTimeRange($h['time'] ?? '', $startTime, $endTime)) {
                     return false;
                 }
                 return true;
@@ -2193,8 +2230,9 @@ class ExportController extends Controller
         if ($startDate !== '' || $endDate !== '') {
             $filterParts[] = 'Tanggal: ' . ($startDate ?: 'Awal') . ' s/d ' . ($endDate ?: 'Sekarang');
         }
-        if ($startTime !== '' || $endTime !== '') {
-            $filterParts[] = 'Jam: ' . ($startTime ?: '00:00') . '–' . ($endTime ?: '23:59');
+        $timeLbl = $this->formatTimeRangeLabel($startTime, $endTime, 'Jam/Hr');
+        if ($timeLbl !== null) {
+            $filterParts[] = $timeLbl;
         }
 
         $columns = [
@@ -2298,18 +2336,28 @@ class ExportController extends Controller
         $startDate = trim((string) $request->query('start_date', ''));
         $endDate   = trim((string) $request->query('end_date', ''));
 
-        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $startDate = '';
+        }
+        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $endDate = '';
+        }
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+
+        if ($startDate !== '') {
             $query->where($column, '>=', $startDate . ' 00:00:00');
         }
-        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+        if ($endDate !== '') {
             $query->where($column, '<=', $endDate . ' 23:59:59');
         }
     }
 
     private function applyTimeRangeFilter(Collection $records, string $column, Request $request): Collection
     {
-        $startTime = trim((string) $request->query('start_time', ''));
-        $endTime   = trim((string) $request->query('end_time', ''));
+        $startTime = $this->normalizeTimeHm((string) $request->query('start_time', ''));
+        $endTime   = $this->normalizeTimeHm((string) $request->query('end_time', ''));
 
         if ($startTime === '' && $endTime === '') {
             return $records;
@@ -2320,13 +2368,7 @@ class ExportController extends Controller
                 return false;
             }
             $hm = Carbon::parse($row->{$column})->format('H:i');
-            if ($startTime !== '' && $hm < $startTime) {
-                return false;
-            }
-            if ($endTime !== '' && $hm > $endTime) {
-                return false;
-            }
-            return true;
+            return $this->matchesTimeRange($hm, $startTime, $endTime);
         })->values();
     }
 
@@ -2334,7 +2376,8 @@ class ExportController extends Controller
         Collection $records,
         Request $request,
         bool $includeLot = false,
-        bool $includeNotes = false
+        bool $includeNotes = false,
+        bool $includeReason = false
     ): Collection {
         $q         = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         $type      = trim((string) $request->query('type', ''));
@@ -2344,7 +2387,7 @@ class ExportController extends Controller
             return $records;
         }
 
-        return $records->filter(function ($r) use ($q, $type, $companyId, $includeLot, $includeNotes) {
+        return $records->filter(function ($r) use ($q, $type, $companyId, $includeLot, $includeNotes, $includeReason) {
             if ($type !== '' && ($r->item?->type ?? '') !== $type) {
                 return false;
             }
@@ -2366,6 +2409,9 @@ class ExportController extends Controller
                 if ($includeNotes) {
                     $parts[] = $r->notes ?? '';
                     $parts[] = $r->adjustment_type ?? '';
+                }
+                if ($includeReason) {
+                    $parts[] = $r->problem_reason ?? '';
                 }
                 if (!str_contains(mb_strtolower(implode(' ', $parts), 'UTF-8'), $q)) {
                     return false;
@@ -2414,12 +2460,31 @@ class ExportController extends Controller
         if ($request->filled('q')) {
             $parts[] = 'Pencarian: "' . trim((string) $request->query('q')) . '"';
         }
-        if ($request->filled('start_date') || $request->filled('end_date')) {
-            $parts[] = 'Tanggal: ' . ($request->query('start_date') ?: 'Awal') . ' s/d ' . ($request->query('end_date') ?: 'Sekarang');
+
+        $startDate = trim((string) $request->query('start_date', ''));
+        $endDate   = trim((string) $request->query('end_date', ''));
+        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
+            $startDate = '';
         }
-        if ($request->filled('start_time') || $request->filled('end_time')) {
-            $parts[] = 'Jam: ' . ($request->query('start_time') ?: '00:00') . '–' . ($request->query('end_time') ?: '23:59');
+        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
+            $endDate = '';
         }
+        if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
+            [$startDate, $endDate] = [$endDate, $startDate];
+        }
+        if ($startDate !== '' || $endDate !== '') {
+            $parts[] = 'Tanggal: ' . ($startDate ?: 'Awal') . ' s/d ' . ($endDate ?: 'Sekarang');
+        }
+
+        $timeLbl = $this->formatTimeRangeLabel(
+            (string) $request->query('start_time', ''),
+            (string) $request->query('end_time', ''),
+            'Jam/Hr'
+        );
+        if ($timeLbl !== null) {
+            $parts[] = $timeLbl;
+        }
+
         if ($request->filled('type')) {
             $parts[] = 'Tipe Item: ' . $request->query('type');
         }

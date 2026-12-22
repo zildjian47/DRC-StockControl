@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ResolvesHistoryPeriod;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\ProblemDelay;
@@ -11,6 +12,8 @@ use Illuminate\Validation\Rule;
 
 class ProblemDelayController extends Controller
 {
+    use ResolvesHistoryPeriod;
+
     public const REASONS = [
         'MATERIAL',
         'PROSES',
@@ -22,21 +25,48 @@ class ProblemDelayController extends Controller
 
     public function index(Request $request)
     {
-        $companies = Company::orderBy('company_code')->get();
-        $items     = Item::with('company')->orderBy('part_name')->get();
+        $companies     = Company::orderBy('company_code')->get();
+        $items         = Item::with('company')->orderBy('part_name')->get();
+        $historyPeriod = $this->resolveHistoryPeriod($request);
 
         $query = ProblemDelay::with(['company', 'item', 'user']);
+
+        if (!empty($historyPeriod['from_dt'])) {
+            $fromDateStr = $historyPeriod['from_dt']->toDateString();
+            $fromDt      = $historyPeriod['from_dt'];
+            $query->where(function ($q) use ($fromDateStr, $fromDt) {
+                $q->where('incident_date', '>=', $fromDateStr)
+                  ->orWhere(function ($sub) use ($fromDt) {
+                      $sub->whereNull('incident_date')
+                          ->where('date_time', '>=', $fromDt);
+                  });
+            });
+        }
+
+        if (!empty($historyPeriod['to_dt'])) {
+            $toDateEnd = $historyPeriod['to_dt']->format('Y-m-d H:i:s');
+            $toDt      = $historyPeriod['to_dt'];
+            $query->where(function ($q) use ($toDateEnd, $toDt) {
+                $q->where('incident_date', '<=', $toDateEnd)
+                  ->orWhere(function ($sub) use ($toDt) {
+                      $sub->whereNull('incident_date')
+                          ->where('date_time', '<=', $toDt);
+                  });
+            });
+        }
 
         if ($request->filled('search')) {
             $s = trim($request->search);
             $query->where(function ($q) use ($s) {
-                $q->whereHas('company', function ($cq) use ($s) {
-                    $cq->where('company_code', 'like', "%{$s}%")
-                       ->orWhere('company_name', 'like', "%{$s}%");
-                })->orWhereHas('item', function ($iq) use ($s) {
-                    $iq->where('part_no', 'like', "%{$s}%")
-                       ->orWhere('part_name', 'like', "%{$s}%");
-                });
+                $q->where('problem_reason', 'like', "%{$s}%")
+                  ->orWhereHas('company', function ($cq) use ($s) {
+                      $cq->where('company_code', 'like', "%{$s}%")
+                         ->orWhere('company_name', 'like', "%{$s}%");
+                  })
+                  ->orWhereHas('item', function ($iq) use ($s) {
+                      $iq->where('part_no', 'like', "%{$s}%")
+                         ->orWhere('part_name', 'like', "%{$s}%");
+                  });
             });
         }
 
@@ -44,40 +74,12 @@ class ProblemDelayController extends Controller
             $query->where('problem_reason', $request->problem_reason);
         }
 
-        $startDate = trim((string) $request->input('start_date', ''));
-        if ($startDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $query->where(function ($q) use ($startDate) {
-                $q->where('incident_date', '>=', $startDate)
-                  ->orWhere(function ($sub) use ($startDate) {
-                      $sub->whereNull('incident_date')
-                          ->where('date_time', '>=', $startDate . ' 00:00:00');
-                  });
-            });
-        }
-
-        $endDate = trim((string) $request->input('end_date', ''));
-        if ($endDate !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $query->where(function ($q) use ($endDate) {
-                $q->where('incident_date', '<=', $endDate . ' 23:59:59')
-                  ->orWhere(function ($sub) use ($endDate) {
-                      $sub->whereNull('incident_date')
-                          ->where('date_time', '<=', $endDate . ' 23:59:59');
-                  });
-            });
-        }
-
-        if ($request->filled('start_time')) {
-            $query->whereTime('date_time', '>=', $request->start_time . ':00');
-        }
-
-        if ($request->filled('end_time')) {
-            $query->whereTime('date_time', '<=', $request->end_time . ':59');
-        }
+        $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
         $delays  = $query->orderByDesc('incident_date')->orderByDesc('id')->get();
         $reasons = self::REASONS;
 
-        return view('problem_delays.index', compact('delays', 'companies', 'items', 'reasons'));
+        return view('problem_delays.index', compact('delays', 'companies', 'items', 'reasons', 'historyPeriod'));
     }
 
     public function store(Request $request)

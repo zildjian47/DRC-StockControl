@@ -267,16 +267,17 @@
                                aria-label="Cari riwayat" class="h-8 text-xs px-2.5 flex-1 min-w-[140px]">
                         <label><span>Tanggal</span>
                             <input type="date" x-model="histStartDate" aria-label="Dari tanggal"
-                                   @change="if(histEndDate && histEndDate < histStartDate) histEndDate = histStartDate"
+                                   @change="if(histStartDate && histEndDate && histEndDate < histStartDate) histEndDate = histStartDate"
                                    class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-[124px]">
                             <span>–</span>
                             <input type="date" x-model="histEndDate" :min="histStartDate" aria-label="Sampai tanggal"
+                                   @change="if(histStartDate && histEndDate && histEndDate < histStartDate) histStartDate = histEndDate"
                                    class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-[124px]">
                         </label>
-                        <label><span>Jam</span>
-                            <input type="time" x-model="histStartTime" aria-label="Dari jam" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
+                        <label title="Filter jam harian per shift (mendukung shift malam lintas tengah malam, mis. 22:00–06:00)"><span>Jam/Hr</span>
+                            <input type="time" x-model="histStartTime" aria-label="Dari jam harian" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
                             <span>–</span>
-                            <input type="time" x-model="histEndTime" aria-label="Sampai jam" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
+                            <input type="time" x-model="histEndTime" aria-label="Sampai jam harian" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-[92px]">
                         </label>
                         <button type="button" class="btn btn-sm flex-none"
                                 x-show="histSearch || histStartDate || histEndDate || histStartTime || histEndTime" x-cloak
@@ -539,17 +540,21 @@
                 },
                 get filteredHistory() {
                     if (!this.info || !Array.isArray(this.info.history)) return [];
+                    const kw = this.histSearch.trim().toLowerCase();
                     return this.info.history.filter(h => {
-                        if (this.histSearch) {
-                            const q = this.histSearch.toLowerCase();
+                        if (kw) {
                             const hit = [h.type_label, h.reference, h.user_name, h.status, h.corrected_by, h.correction_notes]
-                                .some(v => String(v || '').toLowerCase().includes(q));
+                                .some(v => String(v || '').toLowerCase().includes(kw));
                             if (!hit) return false;
                         }
                         if (this.histStartDate && h.date < this.histStartDate) return false;
                         if (this.histEndDate && h.date > this.histEndDate) return false;
-                        if (this.histStartTime && h.time < this.histStartTime) return false;
-                        if (this.histEndTime && h.time > this.histEndTime) return false;
+                        if (window.DRCFilter) {
+                            if (!window.DRCFilter.matchTimeRange(h.time, this.histStartTime, this.histEndTime)) return false;
+                        } else {
+                            if (this.histStartTime && h.time < this.histStartTime) return false;
+                            if (this.histEndTime && h.time > this.histEndTime) return false;
+                        }
                         return true;
                     });
                 },

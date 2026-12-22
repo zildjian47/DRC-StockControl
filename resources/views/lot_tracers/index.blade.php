@@ -38,6 +38,7 @@
             'start_date'  => $historyPeriod['start_date'] ?? '',
             'end_date'    => $historyPeriod['end_date'] ?? '',
             'loaded_from' => $historyPeriod['loaded_from'] ?? '',
+            'loaded_to'   => $historyPeriod['loaded_to'] ?? '',
         ];
     @endphp
 
@@ -56,7 +57,7 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                <select x-model="period" @change="changePeriod()"
+                <select x-ref="periodSelect" x-model="period" @change="changePeriod()"
                         class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
                         title="Lot ON PROGRESS selalu tampil penuh; pilihan ini membatasi riwayat Lot FINISH yang dimuat dari server">
                     <option value="30d">Aktif + 30 Hr</option>
@@ -72,11 +73,11 @@
                 <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
-                           @change="if(endDate && endDate < startDate) endDate = startDate; onDateChange()"
+                           @change="onDateChange('start')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Mulai">
                     <span class="text-slate-400">–</span>
-                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange()"
+                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange('end')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32"
                            title="Filter Tanggal Dibuat Akhir">
                 </div>
@@ -693,9 +694,10 @@
             };
             const hp = historyPeriod || {};
             return {
+                loadedPeriod: hp.period || '30d',
                 period: hp.period || '30d',
                 loadedFrom: hp.loaded_from || '',
-                initialEndDate: hp.end_date || '',
+                loadedTo: hp.loaded_to || '',
                 indexBase: indexBase,
                 q: '',
                 startDate: hp.start_date || '',
@@ -718,24 +720,16 @@
                 isBulkSubmitting: false,
 
                 changePeriod() {
-                    if (this.period === 'custom') return;
-                    if (this.period === '30d') {
-                        window.location.href = this.indexBase;
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handlePeriodChange(this);
                         return;
                     }
-                    window.location.href = `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
+                    if (this.period === 'custom') return;
+                    window.location.href = this.period === '30d' ? this.indexBase : `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
                 },
-                onDateChange() {
-                    const needReload =
-                        (this.period !== 'all' && this.startDate && this.loadedFrom && this.startDate < this.loadedFrom)
-                        || (this.period === 'custom' && (!this.startDate || (this.initialEndDate && (!this.endDate || this.endDate > this.initialEndDate))));
-
-                    if (needReload) {
-                        const params = new URLSearchParams();
-                        if (this.startDate) params.set('start_date', this.startDate);
-                        if (this.endDate) params.set('end_date', this.endDate);
-                        const qs = params.toString();
-                        window.location.href = qs ? `${this.indexBase}?${qs}` : this.indexBase;
+                onDateChange(changedField = 'start') {
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handleDateChange(this, changedField);
                         return;
                     }
                     this.recalc();
@@ -861,7 +855,7 @@
                     });
                 },
                 resetFilter() {
-                    if (this.period === 'custom') {
+                    if (this.loadedPeriod === 'custom') {
                         window.location.href = this.indexBase;
                         return;
                     }
@@ -872,7 +866,11 @@
                     this.fStatus = '';
                     this.fWipState = '';
                     this.fAgeGroup = '';
-                    this.recalc();
+                    this.period = this.loadedPeriod;
+                    this.$nextTick(() => {
+                        if (this.$refs.periodSelect) this.$refs.periodSelect.value = this.period;
+                        this.recalc();
+                    });
                 }
             };
         }

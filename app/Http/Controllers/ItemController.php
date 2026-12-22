@@ -43,15 +43,24 @@ class ItemController extends Controller
         $items = $query->orderBy('id', 'desc')->get();
 
         if ($items->isNotEmpty()) {
-            $usedItemIds = $this->loadUsedItemIds();
+            $usedStats = $this->loadUsedItemStats();
 
             // Kirim koleksi $items langsung hanya saat tanpa filter; saat terfilter tetap hitung dari seluruh item aktif
             $isUnfiltered = !$request->filled('search') && !$request->filled('type');
             $stdMap       = Item::computeStdDay1Map($isUnfiltered ? $items : null);
 
             foreach ($items as $it) {
-                $it->setCachedStdDay1((float) ($stdMap[$it->id] ?? 0.0));
-                $it->setPreloadedHasHistory(isset($usedItemIds[(int) $it->id]));
+                $id    = (int) $it->id;
+                $stats = $usedStats[$id] ?? null;
+
+                $it->setCachedStdDay1((float) ($stdMap[$id] ?? 0.0));
+                $it->setPreloadedHasHistory($stats !== null);
+
+                if ($stats !== null) {
+                    foreach ($stats as $attr => $cnt) {
+                        $it->setAttribute($attr, $cnt);
+                    }
+                }
             }
         }
 
@@ -901,41 +910,48 @@ class ItemController extends Controller
     }
 
     /**
-     * Kumpulkan ID seluruh item yang memiliki riwayat transaksi atau resep BOM (aktif maupun arsip)
-     * menggunakan pembacaan distinct kolom foreign key tanpa 17 subquery COUNT(*) per baris.
+     * Kumpulkan statistik jumlah riwayat transaksi dan resep BOM (aktif maupun arsip) per item
+     * melalui agregasi GROUP BY ringan tanpa 17 subquery COUNT(*) per baris Master Item.
      *
-     * @return array<int, bool>
+     * @return array<int, array<string, int>>
      */
-    private function loadUsedItemIds(): array
+    private function loadUsedItemStats(): array
     {
         $sources = [
-            ['inbounds', 'item_id'],
-            ['material_outs', 'material_item_id'],
-            ['material_outs', 'target_item_id'],
-            ['material_returns', 'material_item_id'],
-            ['material_returns', 'target_item_id'],
-            ['productions', 'item_id'],
-            ['production_ngs', 'item_id'],
-            ['deliveries', 'item_id'],
-            ['return_to_suppliers', 'item_id'],
-            ['stock_adjustments', 'item_id'],
-            ['problem_delays', 'item_id'],
-            ['lot_tracers', 'material_item_id'],
-            ['lot_tracers', 'target_item_id'],
-            ['boms', 'output_item_id'],
-            ['boms', 'input_item_id'],
+            ['inbounds', 'item_id', 'inbounds_count'],
+            ['material_outs', 'material_item_id', 'material_outs_as_material_count'],
+            ['material_outs', 'target_item_id', 'material_outs_as_target_count'],
+            ['material_returns', 'material_item_id', 'material_returns_as_material_count'],
+            ['material_returns', 'target_item_id', 'material_returns_as_target_count'],
+            ['productions', 'item_id', 'productions_count'],
+            ['production_ngs', 'item_id', 'production_ngs_count'],
+            ['deliveries', 'item_id', 'deliveries_count'],
+            ['return_to_suppliers', 'item_id', 'return_to_suppliers_count'],
+            ['stock_adjustments', 'item_id', 'stock_adjustments_count'],
+            ['problem_delays', 'item_id', 'problem_delays_count'],
+            ['lot_tracers', 'material_item_id', 'lot_tracers_as_material_count'],
+            ['lot_tracers', 'target_item_id', 'lot_tracers_as_target_count'],
+            ['boms', 'output_item_id', 'boms_as_output_all_count'],
+            ['boms', 'input_item_id', 'boms_as_input_all_count'],
         ];
 
-        $used = [];
-        foreach ($sources as [$table, $column]) {
-            foreach (DB::table($table)->distinct()->pluck($column) as $itemId) {
-                if ($itemId !== null) {
-                    $used[(int) $itemId] = true;
+        $stats = [];
+        foreach ($sources as [$table, $column, $attr]) {
+            $rows = DB::table($table)
+                ->select($column, DB::raw('COUNT(*) as cnt'))
+                ->whereNotNull($column)
+                ->groupBy($column)
+                ->pluck('cnt', $column);
+
+            foreach ($rows as $itemId => $cnt) {
+                $count = (int) $cnt;
+                if ($itemId !== null && $count > 0) {
+                    $stats[(int) $itemId][$attr] = $count;
                 }
             }
         }
 
-        return $used;
+        return $stats;
     }
 
     /**

@@ -26,6 +26,7 @@
             'start_date'  => $historyPeriod['start_date'] ?? '',
             'end_date'    => $historyPeriod['end_date'] ?? '',
             'loaded_from' => $historyPeriod['loaded_from'] ?? '',
+            'loaded_to'   => $historyPeriod['loaded_to'] ?? '',
         ];
     @endphp
 
@@ -42,7 +43,7 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                <select x-model="period" @change="changePeriod()"
+                <select x-ref="periodSelect" x-model="period" @change="changePeriod()"
                         class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
                         title="Rentang data yang dimuat dari server">
                     <option value="30d">30 Hari</option>
@@ -58,15 +59,16 @@
                 <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl</span>
                     <input type="date" x-model="startDate"
-                           @change="if(endDate && endDate < startDate) endDate = startDate; onDateChange()"
+                           @change="onDateChange('start')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
-                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange()"
+                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange('end')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
-                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                    <span class="text-[11px] font-semibold text-slate-500">Jam</span>
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto"
+                     title="Filter jam harian per shift (mendukung shift malam lintas tengah malam, mis. 22:00–06:00)">
+                    <span class="text-[11px] font-semibold text-slate-500">Jam/Hr</span>
                     <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                     <span class="text-slate-400">–</span>
                     <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
@@ -301,9 +303,10 @@
             const MAX_QTY = 99999999.99;
             const hp = historyPeriod || {};
             return {
+                loadedPeriod: hp.period || '30d',
                 period: hp.period || '30d',
                 loadedFrom: hp.loaded_from || '',
-                initialEndDate: hp.end_date || '',
+                loadedTo: hp.loaded_to || '',
                 indexBase: indexBase,
                 q: '',
                 startDate: hp.start_date || '',
@@ -336,31 +339,25 @@
                 editNotes: '',
 
                 changePeriod() {
-                    if (this.period === 'custom') return;
-                    if (this.period === '30d') {
-                        window.location.href = this.indexBase;
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handlePeriodChange(this);
                         return;
                     }
-                    window.location.href = `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
+                    if (this.period === 'custom') return;
+                    window.location.href = this.period === '30d' ? this.indexBase : `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
                 },
-                onDateChange() {
-                    const needReload =
-                        (this.period !== 'all' && this.startDate && this.loadedFrom && this.startDate < this.loadedFrom)
-                        || (this.period === 'custom' && (!this.startDate || (this.initialEndDate && (!this.endDate || this.endDate > this.initialEndDate))));
-
-                    if (needReload) {
-                        const params = new URLSearchParams();
-                        if (this.startDate) params.set('start_date', this.startDate);
-                        if (this.endDate) params.set('end_date', this.endDate);
-                        const qs = params.toString();
-                        window.location.href = qs ? `${this.indexBase}?${qs}` : this.indexBase;
+                onDateChange(changedField = 'start') {
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handleDateChange(this, changedField);
                         return;
                     }
                     this.recalc();
                 },
                 exportData() {
                     const params = new URLSearchParams();
-                    const effStart = this.startDate || (this.period !== 'all' ? this.loadedFrom : '');
+                    const effStart = window.DRCFilter
+                        ? window.DRCFilter.effectiveExportStartDate(this)
+                        : (this.startDate || (this.loadedPeriod !== 'all' ? this.loadedFrom : ''));
                     if (this.q.trim()) params.set('q', this.q.trim());
                     if (effStart) params.set('start_date', effStart);
                     if (this.endDate) params.set('end_date', this.endDate);
@@ -441,7 +438,7 @@
                     formEl.submit();
                 },
                 resetFilter() {
-                    if (this.period === 'custom') {
+                    if (this.loadedPeriod === 'custom') {
                         window.location.href = this.indexBase;
                         return;
                     }
@@ -452,7 +449,11 @@
                     this.endTime = '';
                     this.fType = '';
                     this.fStatus = '';
-                    this.recalc();
+                    this.period = this.loadedPeriod;
+                    this.$nextTick(() => {
+                        if (this.$refs.periodSelect) this.$refs.periodSelect.value = this.period;
+                        this.recalc();
+                    });
                 },
                 matchRow(el) {
                     const s = el.dataset.search || '';
@@ -460,12 +461,17 @@
                     const t = el.dataset.time || '';
                     const tp = el.dataset.type || '';
                     const st = el.dataset.status || '';
+                    const kw = this.q.trim().toLowerCase();
 
-                    if (this.q && !s.includes(this.q.toLowerCase())) return false;
+                    if (kw && !s.includes(kw)) return false;
                     if (this.startDate && d < this.startDate) return false;
                     if (this.endDate && d > this.endDate) return false;
-                    if (this.startTime && t < this.startTime) return false;
-                    if (this.endTime && t > this.endTime) return false;
+                    if (window.DRCFilter) {
+                        if (!window.DRCFilter.matchTimeRange(t, this.startTime, this.endTime)) return false;
+                    } else {
+                        if (this.startTime && t < this.startTime) return false;
+                        if (this.endTime && t > this.endTime) return false;
+                    }
                     if (this.fType && tp !== this.fType) return false;
                     if (this.fStatus && st !== this.fStatus) return false;
                     return true;

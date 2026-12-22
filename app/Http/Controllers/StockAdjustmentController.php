@@ -189,9 +189,13 @@ class StockAdjustmentController extends Controller
 
         if ($request->filled('search')) {
             $s = trim($request->search);
-            $query->whereHas('item', function ($q) use ($s) {
-                $q->where('part_no', 'like', "%{$s}%")
-                  ->orWhere('part_name', 'like', "%{$s}%");
+            $query->where(function ($q) use ($s) {
+                $q->where('notes', 'like', "%{$s}%")
+                  ->orWhere('adjustment_type', 'like', "%{$s}%")
+                  ->orWhereHas('item', function ($iq) use ($s) {
+                      $iq->where('part_no', 'like', "%{$s}%")
+                         ->orWhere('part_name', 'like', "%{$s}%");
+                  });
             });
         }
 
@@ -199,13 +203,7 @@ class StockAdjustmentController extends Controller
             $query->where('adjustment_type', $request->adjustment_type);
         }
 
-        if ($request->filled('start_time')) {
-            $query->whereTime('date_time', '>=', $request->start_time . ':00');
-        }
-
-        if ($request->filled('end_time')) {
-            $query->whereTime('date_time', '<=', $request->end_time . ':59');
-        }
+        $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
         $adjustments = $query->orderBy('id', 'desc')->get();
 

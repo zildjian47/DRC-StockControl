@@ -1767,4 +1767,422 @@ class StabilizationRegressionTest extends TestCase
             Carbon::setTestNow();
         }
     }
+
+    public function test_paket_e_overnight_shift_time_filter_works_across_controllers_and_exports(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP22', 'company_name' => 'PT Supplier 22', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS22', 'company_name' => 'PT Customer 22', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-E22', 'part_name' => 'SHEET SHIFT 22', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-E22', 'part_name' => 'PART SHIFT 22', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 66, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 20, 'status_stock' => 'NORMAL STOCK']);
+
+            // 3 transaksi Inbound: 2 masuk shift malam (22:00-06:00), 1 masuk shift siang (14:00)
+            Inbound::create([
+                'date_time' => Carbon::create(2026, 12, 20, 23, 15, 0, config('app.timezone')),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 11,
+                'qty_check' => 'TERCATAT',
+            ]);
+            Inbound::create([
+                'date_time' => Carbon::create(2026, 12, 21, 4, 30, 0, config('app.timezone')),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 22,
+                'qty_check' => 'TERCATAT',
+            ]);
+            Inbound::create([
+                'date_time' => Carbon::create(2026, 12, 21, 14, 0, 0, config('app.timezone')),
+                'item_id'   => $rm->id,
+                'user_id'   => $ppic->id,
+                'qty'       => 33,
+                'qty_check' => 'TERCATAT',
+            ]);
+
+            // 1. Export Inbound shift malam (22:00-06:00) -> wajib menghasilkan 2 baris (22 + 11 = 33) & label Lintas Hari
+            $inbExp = $this->actingAs($ppic)->get(route('exports.inbounds', [
+                'start_date' => '2026-12-20',
+                'end_date'   => '2026-12-21',
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]))->assertOk();
+
+            $tmpInb = tempnam(sys_get_temp_dir(), 'inb_ov_');
+            file_put_contents($tmpInb, $inbExp->streamedContent());
+            try {
+                $sheet   = IOFactory::load($tmpInb)->getActiveSheet();
+                $metaTxt = implode(' ', [
+                    (string) $sheet->getCell('A1')->getValue(),
+                    (string) $sheet->getCell('A2')->getValue(),
+                    (string) $sheet->getCell('A3')->getValue(),
+                    (string) $sheet->getCell('A4')->getValue(),
+                ]);
+                $this->assertStringContainsString('Lintas Hari', $metaTxt);
+                $this->assertSame('04:30', (string) $sheet->getCell('C6')->getValue());
+                $this->assertEquals(22.0, (float) $sheet->getCell('H6')->getValue());
+                $this->assertSame('23:15', (string) $sheet->getCell('C7')->getValue());
+                $this->assertEquals(11.0, (float) $sheet->getCell('H7')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B8')->getValue());
+                $this->assertEquals(33.0, (float) $sheet->getCell('H8')->getValue());
+            } finally {
+                @unlink($tmpInb);
+            }
+
+            // 2. Export Kartu Mutasi Item shift malam (22:00-06:00) -> wajib menghasilkan 2 mutasi identik
+            $histUrl = url("/exports/items/{$rm->id}/history") . '?' . http_build_query([
+                'start_date' => '2026-12-20',
+                'end_date'   => '2026-12-21',
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]);
+            $histExp = $this->actingAs($ppic)->get($histUrl)->assertOk();
+
+            $tmpHist = tempnam(sys_get_temp_dir(), 'hist_ov_');
+            file_put_contents($tmpHist, $histExp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmpHist)->getActiveSheet();
+                $this->assertSame('04:30', (string) $sheet->getCell('C6')->getValue());
+                $this->assertSame('23:15', (string) $sheet->getCell('C7')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B8')->getValue());
+                $this->assertSame('2 Mutasi', (string) $sheet->getCell('C8')->getValue());
+            } finally {
+                @unlink($tmpHist);
+            }
+
+            // 3. Production NG: filter shift malam pada index() & pencarian problem_reason pada Export
+            LotTracer::create([
+                'lot_number' => '26LS0220', 'bom_group' => null, 'process_id' => $pStamp->id,
+                'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+                'qty_material_out' => 25, 'qty_material_return' => 0, 'target_qty_estimasi' => 25,
+                'actual_qty_prod' => 25, 'qty_ng' => 5, 'qty_wip' => 0, 'status_lot' => 'ON PROGRESS',
+            ]);
+
+            $ngNight = ProductionNg::create([
+                'date_time'      => Carbon::create(2026, 12, 21, 23, 0, 0, config('app.timezone')),
+                'lot_number'     => '26LS0220',
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'qty_ng'         => 2,
+                'problem_reason' => 'DIES/TOOLING',
+                'qty_check'      => 'TERCATAT',
+            ]);
+            ProductionNg::create([
+                'date_time'      => Carbon::create(2026, 12, 21, 11, 0, 0, config('app.timezone')),
+                'lot_number'     => '26LS0220',
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'qty_ng'         => 3,
+                'problem_reason' => 'MATERIAL',
+                'qty_check'      => 'TERCATAT',
+            ]);
+
+            $ngIdx = $this->actingAs($ppic)->get(route('production_ngs.index', [
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]))->assertOk();
+            $this->assertSame([$ngNight->id], $ngIdx->viewData('ngs')->pluck('id')->all());
+
+            $ngExp = $this->actingAs($ppic)->get(route('exports.production_ngs', [
+                'format' => 'xlsx',
+                'q'      => 'DIES/TOOLING',
+            ]))->assertOk();
+
+            $tmpNg = tempnam(sys_get_temp_dir(), 'ng_q_');
+            file_put_contents($tmpNg, $ngExp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmpNg)->getSheet(0);
+                $this->assertSame('DIES/TOOLING', (string) $sheet->getCell('I6')->getValue());
+                $this->assertEquals(2.0, (float) $sheet->getCell('G6')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B7')->getValue());
+            } finally {
+                @unlink($tmpNg);
+            }
+
+            // 4. Stock Adjustment: filter shift malam (22:00-06:00) pada index()
+            $adjNight = \App\Models\StockAdjustment::create([
+                'date_time'       => Carbon::create(2026, 12, 21, 22, 30, 0, config('app.timezone')),
+                'item_id'         => $rm->id,
+                'user_id'         => $ppic->id,
+                'qty_system'      => 60,
+                'qty_actual'      => 66,
+                'qty_diff'        => 6,
+                'adjustment_type' => 'SURPLUS',
+                'notes'           => 'Temuan shift malam',
+            ]);
+            \App\Models\StockAdjustment::create([
+                'date_time'       => Carbon::create(2026, 12, 21, 10, 0, 0, config('app.timezone')),
+                'item_id'         => $rm->id,
+                'user_id'         => $ppic->id,
+                'qty_system'      => 60,
+                'qty_actual'      => 60,
+                'qty_diff'        => 0,
+                'adjustment_type' => 'STOCK OPNAME',
+                'notes'           => 'STO shift pagi',
+            ]);
+
+            $adjIdx = $this->actingAs($ppic)->get(route('stock_adjustments.index', [
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]))->assertOk();
+            $this->assertSame([$adjNight->id], $adjIdx->viewData('adjustments')->pluck('id')->all());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_paket_e_problem_delay_history_period_and_overnight_filter(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $customer = Company::create(['company_code' => 'CUS23', 'company_name' => 'PT Customer 23', 'type_company' => 'CUSTOMER']);
+            $fg       = Item::create(['part_no' => 'FG-D23', 'part_name' => 'PART DELAY 23', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            $d5d = \App\Models\ProblemDelay::create([
+                'incident_date'  => '2026-12-17',
+                'date_time'      => Carbon::create(2026, 12, 17, 23, 10, 0, config('app.timezone')),
+                'company_id'     => $customer->id,
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'problem_reason' => 'MATERIAL',
+            ]);
+            $d45d = \App\Models\ProblemDelay::create([
+                'incident_date'  => '2026-11-07',
+                'date_time'      => Carbon::create(2026, 11, 7, 5, 20, 0, config('app.timezone')),
+                'company_id'     => $customer->id,
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'problem_reason' => 'PROSES',
+            ]);
+            $d120d = \App\Models\ProblemDelay::create([
+                'incident_date'  => '2026-08-24',
+                'date_time'      => Carbon::create(2026, 8, 24, 14, 0, 0, config('app.timezone')),
+                'company_id'     => $customer->id,
+                'item_id'        => $fg->id,
+                'user_id'        => $ppic->id,
+                'problem_reason' => 'QC',
+            ]);
+
+            // Default 30d -> hanya $d5d
+            $res30 = $this->actingAs($ppic)->get(route('problem_delays.index'))->assertOk();
+            $this->assertSame('30d', $res30->viewData('historyPeriod')['period']);
+            $this->assertSame([$d5d->id], $res30->viewData('delays')->pluck('id')->all());
+
+            // 90d -> $d5d + $d45d
+            $res90 = $this->actingAs($ppic)->get(route('problem_delays.index', ['period' => '90d']))->assertOk();
+            $this->assertSame([$d5d->id, $d45d->id], $res90->viewData('delays')->pluck('id')->all());
+
+            // all -> semua 3 data
+            $resAll = $this->actingAs($ppic)->get(route('problem_delays.index', ['period' => 'all']))->assertOk();
+            $this->assertCount(3, $resAll->viewData('delays'));
+
+            // Custom Agustus -> hanya $d120d
+            $resCustom = $this->actingAs($ppic)->get(route('problem_delays.index', [
+                'start_date' => '2026-08-01',
+                'end_date'   => '2026-08-31',
+            ]))->assertOk();
+            $this->assertSame('custom', $resCustom->viewData('historyPeriod')['period']);
+            $this->assertSame([$d120d->id], $resCustom->viewData('delays')->pluck('id')->all());
+
+            // Shift malam (22:00-06:00) pada controller & Export -> $d5d (23:10) + $d45d (05:20), tanpa $d120d (14:00)
+            $resNight = $this->actingAs($ppic)->get(route('problem_delays.index', [
+                'period'     => 'all',
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]))->assertOk();
+            $this->assertSame([$d5d->id, $d45d->id], $resNight->viewData('delays')->pluck('id')->all());
+
+            $expDelay = $this->actingAs($ppic)->get(route('exports.problem_delays', [
+                'format'     => 'xlsx',
+                'start_time' => '22:00',
+                'end_time'   => '06:00',
+            ]))->assertOk();
+
+            $tmpDel = tempnam(sys_get_temp_dir(), 'del_ov_');
+            file_put_contents($tmpDel, $expDelay->streamedContent());
+            try {
+                $sheet   = IOFactory::load($tmpDel)->getSheet(0);
+                $metaTxt = implode(' ', [
+                    (string) $sheet->getCell('A1')->getValue(),
+                    (string) $sheet->getCell('A2')->getValue(),
+                    (string) $sheet->getCell('A3')->getValue(),
+                    (string) $sheet->getCell('A4')->getValue(),
+                ]);
+                $this->assertStringContainsString('Lintas Hari', $metaTxt);
+                $this->assertSame('MATERIAL', (string) $sheet->getCell('G6')->getValue());
+                $this->assertSame('PROSES', (string) $sheet->getCell('G7')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B8')->getValue());
+            } finally {
+                @unlink($tmpDel);
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_paket_e_item_used_stats_detail_stock_wip_07_and_material_distribution_zero_sublot_filter(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP24', 'company_name' => 'PT Supplier 24', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS24', 'company_name' => 'PT Customer 24', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-E24', 'part_name' => 'COIL STAT 24', 'type' => 'RM', 'uom' => 'KG', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-E24', 'part_name' => 'PART STAT 24', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id, 'qty_po' => 2000, 'working_days' => 20, 'qty_kanban' => 50]);
+
+            // Posisi 07:00 = 100 KG; pukul 08:30 keluar 40 KG ke Lot 26LS0241 -> live gudang 60 KG, live WIP 40, WIP 07:00 = 0
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 60, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 10, 'status_stock' => 'VERY LOW']);
+
+            Bom::create(['bom_group' => 'SG-24-ACT', 'process_id' => $pStamp->id, 'output_item_id' => $fg->id, 'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+            $oldBom = Bom::create(['bom_group' => 'SG-24-OLD', 'process_id' => $pStamp->id, 'output_item_id' => $fg->id, 'input_item_id' => $rm->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => true]);
+            $oldBom->delete();
+
+            Inbound::create(['date_time' => Carbon::create(2026, 12, 20, 9, 0, 0, config('app.timezone')), 'item_id' => $rm->id, 'user_id' => $ppic->id, 'qty' => 50, 'qty_check' => 'TERCATAT']);
+            Inbound::create(['date_time' => Carbon::create(2026, 12, 20, 10, 0, 0, config('app.timezone')), 'item_id' => $rm->id, 'user_id' => $ppic->id, 'qty' => 50, 'qty_check' => 'TERCATAT']);
+
+            MaterialOut::create([
+                'date_time'        => Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LS0241',
+                'bom_group'        => 'SG-24-ACT',
+                'qty'              => 40,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            $lot = LotTracer::create([
+                'lot_number'          => '26LS0241',
+                'bom_group'           => 'SG-24-ACT',
+                'process_id'          => $pStamp->id,
+                'material_item_id'    => $rm->id,
+                'target_item_id'      => $fg->id,
+                'qty_material_out'    => 40,
+                'qty_material_return' => 0,
+                'target_qty_estimasi' => 40,
+                'actual_qty_prod'     => 0,
+                'qty_ng'              => 0,
+                'qty_wip'             => 40,
+                'status_lot'          => 'ON PROGRESS',
+            ]);
+            DB::table('lot_tracers')->where('id', $lot->id)->update([
+                'created_at' => Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')),
+                'updated_at' => Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')),
+            ]);
+
+            // 1. ItemController::loadUsedItemStats() mengisi hitungan transaksi & BOM (aktif + arsip) dengan akurat
+            $itemResp  = $this->actingAs($ppic)->get(route('items.index'))->assertOk();
+            $viewItems = $itemResp->viewData('items')->keyBy('id');
+            $this->assertSame(2, (int) $viewItems->get($rm->id)->inbounds_count);
+            $this->assertSame(1, (int) $viewItems->get($rm->id)->material_outs_as_material_count);
+            $this->assertSame(2, (int) $viewItems->get($rm->id)->boms_as_input_all_count);
+            $this->assertSame(2, (int) $viewItems->get($fg->id)->boms_as_output_all_count);
+
+            // 2. Export Detail Stock mode 07:00 memakai WIP 07:00 (= 0), bukan WIP Live (= 40)
+            $stock07Exp = $this->actingAs($ppic)->get(route('exports.stock', [
+                'format'        => 'xlsx',
+                'source'        => 'dashboard_detail_stock',
+                'group'         => 'FG_FGK',
+                'snapshot_mode' => '07',
+            ]))->assertOk();
+
+            $tmpStk = tempnam(sys_get_temp_dir(), 'stk07_');
+            file_put_contents($tmpStk, $stock07Exp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmpStk)->getActiveSheet();
+                $this->assertSame('WIP 07:00', (string) $sheet->getCell('J5')->getValue());
+                $this->assertSame('FG-E24', (string) $sheet->getCell('B6')->getValue());
+                $this->assertEquals(0.0, (float) $sheet->getCell('J6')->getValue());
+            } finally {
+                @unlink($tmpStk);
+            }
+
+            $this->actingAs($ppic)->get(route('exports.stock', [
+                'format'        => 'pdf',
+                'source'        => 'dashboard_detail_stock',
+                'group'         => 'FG_FGK',
+                'snapshot_mode' => '07',
+            ]))->assertOk();
+
+            // 3. Export Sebaran Material (Rantai BOM): Lot pasca-07:00 tidak muncul di mode 07:00, tetapi muncul di mode Live
+            $dist07Exp = $this->actingAs($ppic)->get(route('exports.material_distribution', [
+                'format'        => 'xlsx',
+                'snapshot_mode' => '07',
+                'item_id'       => $rm->id,
+            ]))->assertOk();
+
+            $tmpD07 = tempnam(sys_get_temp_dir(), 'd07_');
+            file_put_contents($tmpD07, $dist07Exp->streamedContent());
+            try {
+                $traceSheet = IOFactory::load($tmpD07)->getSheet(1);
+                $lotColVals = [];
+                for ($r = 6; $r <= $traceSheet->getHighestDataRow(); $r++) {
+                    $lotColVals[] = (string) $traceSheet->getCell("F{$r}")->getValue();
+                }
+                $this->assertNotContains('LOT 26LS0241', $lotColVals);
+            } finally {
+                @unlink($tmpD07);
+            }
+
+            $distNowExp = $this->actingAs($ppic)->get(route('exports.material_distribution', [
+                'format'        => 'xlsx',
+                'snapshot_mode' => 'now',
+                'item_id'       => $rm->id,
+            ]))->assertOk();
+
+            $tmpDNow = tempnam(sys_get_temp_dir(), 'dnow_');
+            file_put_contents($tmpDNow, $distNowExp->streamedContent());
+            try {
+                $traceSheet = IOFactory::load($tmpDNow)->getSheet(1);
+                $lotColVals = [];
+                for ($r = 6; $r <= $traceSheet->getHighestDataRow(); $r++) {
+                    $lotColVals[] = (string) $traceSheet->getCell("F{$r}")->getValue();
+                }
+                $this->assertContains('LOT 26LS0241', $lotColVals);
+            } finally {
+                @unlink($tmpDNow);
+            }
+
+            // 4. Guardrail integrasi window.DRCFilter di app.js, Modal Informasi Item, & 10 halaman desktop
+            $appJs = file_get_contents(resource_path('js/app.js')) ?: '';
+            $this->assertStringContainsString('window.DRCFilter', $appJs);
+            $this->assertStringContainsString('matchTimeRange(', $appJs);
+            $this->assertStringContainsString('handleDateChange(', $appJs);
+
+            foreach ([
+                'components/material-info-modal.blade.php',
+                'inbounds/index.blade.php',
+                'deliveries/index.blade.php',
+                'return_to_suppliers/index.blade.php',
+                'productions/index.blade.php',
+                'material_outs/index.blade.php',
+                'material_returns/index.blade.php',
+                'production_ngs/index.blade.php',
+                'stock_adjustments/index.blade.php',
+                'problem_delays/index.blade.php',
+                'lot_tracers/index.blade.php',
+            ] as $relView) {
+                $html = file_get_contents(resource_path('views/' . $relView)) ?: '';
+                $this->assertStringContainsString('DRCFilter', $html, "{$relView} wajib menggunakan helper window.DRCFilter.");
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
 }

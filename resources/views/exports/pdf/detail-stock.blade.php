@@ -280,7 +280,7 @@
                 @forelse($items as $r)
                     @php
                         $fg   = (float) ($is07 ? ($r['stock_07'] ?? 0) : ($r['current_stock'] ?? 0));
-                        $wip  = (float) ($r['wip_active'] ?? 0);
+                        $wip  = (float) ($is07 ? ($r['wip_07'] ?? $r['wip_active'] ?? 0) : ($r['wip_active'] ?? 0));
                         $pot  = (float) ($is07 ? ($r['pot_max_07'] ?? $r['pot_max'] ?? 0) : ($r['pot_max'] ?? 0));
                         $pipe = round($fg + $wip + $pot, 2);
                         $std1 = (float) ($r['std_day_1'] ?? 0);
@@ -402,7 +402,7 @@
                 @forelse($items as $r)
                     @php
                         $fg   = (float) ($is07 ? ($r['stock_07'] ?? 0) : ($r['current_stock'] ?? 0));
-                        $wip  = (float) ($r['wip_active'] ?? 0);
+                        $wip  = (float) ($is07 ? ($r['wip_07'] ?? $r['wip_active'] ?? 0) : ($r['wip_active'] ?? 0));
                         $pot  = (float) ($is07 ? ($r['pot_max_07'] ?? $r['pot_max'] ?? 0) : ($r['pot_max'] ?? 0));
                         $pipe = round($fg + $wip + $pot, 2);
                         $std1 = (float) ($r['std_day_1'] ?? 0);
@@ -550,7 +550,7 @@
         @foreach($itemsWithMat as $r)
             @php
                 $fg   = (float) ($is07 ? ($r['stock_07'] ?? 0) : ($r['current_stock'] ?? 0));
-                $wip  = (float) ($r['wip_active'] ?? 0);
+                $wip  = (float) ($is07 ? ($r['wip_07'] ?? $r['wip_active'] ?? 0) : ($r['wip_active'] ?? 0));
                 $pot  = (float) ($is07 ? ($r['pot_max_07'] ?? $r['pot_max'] ?? 0) : ($r['pot_max'] ?? 0));
                 $pipe = round($fg + $wip + $pot, 2);
             @endphp

@@ -51,10 +51,18 @@
             'item_id'        => $reopenAdd ? (string) old('item_id', '') : '',
             'problem_reason' => $reopenAdd ? (string) old('problem_reason', $defaultReason) : $defaultReason,
         ];
+
+        $hpMeta = [
+            'period'      => $historyPeriod['period'] ?? '30d',
+            'start_date'  => $historyPeriod['start_date'] ?? '',
+            'end_date'    => $historyPeriod['end_date'] ?? '',
+            'loaded_from' => $historyPeriod['loaded_from'] ?? '',
+            'loaded_to'   => $historyPeriod['loaded_to'] ?? '',
+        ];
     @endphp
 
     <div class="panel"
-         x-data="delayPage({{ $delays->count() }}, {{ Js::from($companiesJs) }}, {{ Js::from($itemsJs) }}, '{{ $todayStr }}', {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.problem_delays')) }})"
+         x-data="delayPage({{ $delays->count() }}, {{ Js::from($companiesJs) }}, {{ Js::from($itemsJs) }}, '{{ $todayStr }}', {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.problem_delays')) }}, {{ Js::from(route('problem_delays.index')) }}, {{ Js::from($hpMeta) }})"
          @open-add-delay.window="addOpen = true; addError = ''"
          @export-delays.window="exportData($event.detail)"
          x-init="initOld(); recalc()"
@@ -67,6 +75,15 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                <select x-ref="periodSelect" x-model="period" @change="changePeriod()"
+                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                        title="Rentang data yang dimuat dari server berdasarkan Tanggal Kejadian">
+                    <option value="30d">30 Hari</option>
+                    <option value="90d">90 Hari</option>
+                    <option value="all">Semua Data</option>
+                    <option value="custom" x-show="period === 'custom'" x-cloak>Rentang Tanggal</option>
+                </select>
+
                 <input type="text" x-model="q" @input="recalc()"
                        placeholder="Cari Perusahaan / Part / Petugas..."
                        class="h-8 text-xs px-2.5 w-full sm:w-48">
@@ -74,15 +91,16 @@
                 <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
                     <span class="text-[11px] font-semibold text-slate-500">Tgl Kejadian</span>
                     <input type="date" x-model="startDate"
-                           @change="if(endDate && endDate < startDate) endDate = startDate; recalc()"
+                           @change="onDateChange('start')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                     <span class="text-slate-400">–</span>
-                    <input type="date" x-model="endDate" :min="startDate" @change="recalc()"
+                    <input type="date" x-model="endDate" :min="startDate" @change="onDateChange('end')"
                            class="h-8 text-xs px-2 flex-1 min-w-[115px] sm:flex-none sm:w-32">
                 </div>
 
-                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
-                    <span class="text-[11px] font-semibold text-slate-500">Jam Catat</span>
+                <div class="flex flex-wrap items-center gap-1.5 w-full sm:w-auto"
+                     title="Filter jam pencatatan harian per shift (mendukung shift malam lintas tengah malam, mis. 22:00–06:00)">
+                    <span class="text-[11px] font-semibold text-slate-500">Jam Catat/Hr</span>
                     <input type="time" x-model="startTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
                     <span class="text-slate-400">–</span>
                     <input type="time" x-model="endTime" @change="recalc()" class="h-8 text-xs px-2 flex-1 min-w-[85px] sm:flex-none sm:w-24">
@@ -96,7 +114,7 @@
                 </select>
 
                 <button type="button"
-                        x-show="q || startDate || endDate || startTime || endTime || fReason" x-cloak
+                        x-show="q || startDate || endDate || startTime || endTime || fReason || period === 'custom'" x-cloak
                         @click="resetFilter()" class="btn btn-sm">
                     Reset
                 </button>
@@ -200,7 +218,7 @@
                             </td>
                         </tr>
                     @empty
-                        <tr><td colspan="9"><div class="empty">Belum ada data log Delay Delivery.</div></td></tr>
+                        <tr><td colspan="9"><div class="empty">Belum ada data log Delay Delivery pada periode ini.</div></td></tr>
                     @endforelse
                 </tbody>
             </table>
@@ -386,11 +404,17 @@
     </div>
 
     <script>
-        function delayPage(initialCount, companiesList, itemsList, todayStr, defaultReason, openInitially, oldAdd, exportBase) {
+        function delayPage(initialCount, companiesList, itemsList, todayStr, defaultReason, openInitially, oldAdd, exportBase, indexBase, historyPeriod) {
+            const hp = historyPeriod || {};
             return {
+                loadedPeriod: hp.period || '30d',
+                period: hp.period || '30d',
+                loadedFrom: hp.loaded_from || '',
+                loadedTo: hp.loaded_to || '',
+                indexBase: indexBase,
                 q: '',
-                startDate: '',
-                endDate: '',
+                startDate: hp.start_date || '',
+                endDate: hp.end_date || '',
                 startTime: '',
                 endTime: '',
                 fReason: '',
@@ -413,6 +437,21 @@
                 editItemId: '',
                 editReason: defaultReason || 'MATERIAL',
 
+                changePeriod() {
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handlePeriodChange(this);
+                        return;
+                    }
+                    if (this.period === 'custom') return;
+                    window.location.href = this.period === '30d' ? this.indexBase : `${this.indexBase}?period=${encodeURIComponent(this.period)}`;
+                },
+                onDateChange(changedField = 'start') {
+                    if (window.DRCFilter) {
+                        window.DRCFilter.handleDateChange(this, changedField);
+                        return;
+                    }
+                    this.recalc();
+                },
                 initOld() {
                     if (oldAdd && oldAdd.item_id) {
                         this.$nextTick(() => {
@@ -435,10 +474,13 @@
                 },
                 exportData(format) {
                     const params = new URLSearchParams();
+                    const effStart = window.DRCFilter
+                        ? window.DRCFilter.effectiveExportStartDate(this)
+                        : (this.startDate || (this.loadedPeriod !== 'all' ? this.loadedFrom : ''));
                     params.set('format', format || 'xlsx');
                     params.set('source', 'problem_delays');
                     if (this.q.trim()) params.set('q', this.q.trim());
-                    if (this.startDate) params.set('start_date', this.startDate);
+                    if (effStart) params.set('start_date', effStart);
                     if (this.endDate) params.set('end_date', this.endDate);
                     if (this.startTime) params.set('start_time', this.startTime);
                     if (this.endTime) params.set('end_time', this.endTime);
@@ -528,25 +570,38 @@
                     formEl.submit();
                 },
                 resetFilter() {
+                    if (this.loadedPeriod === 'custom') {
+                        window.location.href = this.indexBase;
+                        return;
+                    }
                     this.q = '';
                     this.startDate = '';
                     this.endDate = '';
                     this.startTime = '';
                     this.endTime = '';
                     this.fReason = '';
-                    this.recalc();
+                    this.period = this.loadedPeriod;
+                    this.$nextTick(() => {
+                        if (this.$refs.periodSelect) this.$refs.periodSelect.value = this.period;
+                        this.recalc();
+                    });
                 },
                 matchRow(el) {
                     const s = el.dataset.search || '';
                     const d = el.dataset.date || '';
                     const t = el.dataset.time || '';
                     const r = el.dataset.reason || '';
+                    const kw = this.q.trim().toLowerCase();
 
-                    if (this.q && !s.includes(this.q.toLowerCase())) return false;
+                    if (kw && !s.includes(kw)) return false;
                     if (this.startDate && d < this.startDate) return false;
                     if (this.endDate && d > this.endDate) return false;
-                    if (this.startTime && t < this.startTime) return false;
-                    if (this.endTime && t > this.endTime) return false;
+                    if (window.DRCFilter) {
+                        if (!window.DRCFilter.matchTimeRange(t, this.startTime, this.endTime)) return false;
+                    } else {
+                        if (this.startTime && t < this.startTime) return false;
+                        if (this.endTime && t > this.endTime) return false;
+                    }
                     if (this.fReason && r !== this.fReason) return false;
                     return true;
                 },
