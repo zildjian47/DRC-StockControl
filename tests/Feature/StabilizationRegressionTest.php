@@ -2185,4 +2185,120 @@ class StabilizationRegressionTest extends TestCase
         }
     }
 
+    public function test_final_audit_hardening_invalid_calendar_date_legacy_return_group_and_companion_export_search(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP25', 'company_name' => 'PT Supplier 25', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS25', 'company_name' => 'PT Customer 25', 'type_company' => 'CUSTOMER']);
+            $pAssy    = Process::create(['process_name' => 'ASSY', 'process_code' => 'A']);
+
+            $rm   = Item::create(['part_no' => 'RM-H25', 'part_name' => 'PLATE HARDEN 25', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $comp = Item::create(['part_no' => 'KM-H25', 'part_name' => 'BAUT PENDAMPING 25', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+            $fg   = Item::create(['part_no' => 'FG-H25', 'part_name' => 'ASSY HARDEN 25', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $comp->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 10, 'status_stock' => 'NORMAL STOCK']);
+
+            Bom::create(['bom_group' => 'MI-25-01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+            Bom::create(['bom_group' => 'MI-25-01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $comp->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false]);
+
+            // 1. Parameter tanggal kalender ilegal (?start_date=2026-99-99&end_date=2026-02-31) tidak boleh error 500
+            $badDates = ['start_date' => '2026-99-99', 'end_date' => '2026-02-31'];
+
+            $inbIdx = $this->actingAs($ppic)->get(route('inbounds.index', $badDates))->assertOk();
+            $this->assertSame('30d', $inbIdx->viewData('historyPeriod')['period']);
+
+            $delIdx = $this->actingAs($ppic)->get(route('problem_delays.index', $badDates))->assertOk();
+            $this->assertSame('30d', $delIdx->viewData('historyPeriod')['period']);
+
+            $this->actingAs($ppic)->get(route('exports.inbounds', $badDates))->assertOk();
+            $this->actingAs($ppic)->get(route('exports.problem_delays', $badDates))->assertOk();
+            $this->actingAs($ppic)->get(route('exports.lot_tracers', $badDates))->assertOk();
+            $this->actingAs($ppic)->get(url("/exports/items/{$rm->id}/history") . '?' . http_build_query($badDates))->assertOk();
+
+            // 2. Data Material Out & 2 Material Return legacy (return_batch = null) pada Lot yang sama di jam berbeda
+            MaterialOut::create([
+                'date_time'        => Carbon::create(2026, 12, 22, 8, 0, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LA0251',
+                'bom_group'        => 'MI-25-01',
+                'qty'              => 10,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            LotTracer::create([
+                'lot_number' => '26LA0251', 'bom_group' => 'MI-25-01', 'process_id' => $pAssy->id,
+                'material_item_id' => $rm->id, 'target_item_id' => $fg->id,
+                'qty_material_out' => 10, 'qty_material_return' => 7, 'target_qty_estimasi' => 3,
+                'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 3, 'status_lot' => 'ON PROGRESS',
+            ]);
+            MaterialReturn::create([
+                'date_time'        => Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LA0251',
+                'return_batch'     => null,
+                'bom_group'        => 'MI-25-01',
+                'qty'              => 3,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            MaterialReturn::create([
+                'date_time'        => Carbon::create(2026, 12, 22, 9, 15, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LA0251',
+                'return_batch'     => null,
+                'bom_group'        => 'MI-25-01',
+                'qty'              => 4,
+                'qty_check'        => 'TERCATAT',
+            ]);
+
+            // MaterialReturnController::index() mengelompokkan 2 retur legacy berbeda jam secara terpisah (selaras mutasi item)
+            $mrIdx = $this->actingAs($ppic)->get(route('material_returns.index'))->assertOk();
+            $this->assertCount(2, $mrIdx->viewData('groupedReturns'));
+
+            // 3. Pencarian nama komponen pendamping pada Export Material Out & Material Return
+            $moExp = $this->actingAs($ppic)->get(route('exports.material_outs', [
+                'q' => 'BAUT PENDAMPING 25',
+            ]))->assertOk();
+
+            $tmpMo = tempnam(sys_get_temp_dir(), 'mo_cmp_');
+            file_put_contents($tmpMo, $moExp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmpMo)->getActiveSheet();
+                $this->assertSame('26LA0251', (string) $sheet->getCell('D6')->getValue());
+                $this->assertEquals(10.0, (float) $sheet->getCell('I6')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B7')->getValue());
+            } finally {
+                @unlink($tmpMo);
+            }
+
+            $mrExp = $this->actingAs($ppic)->get(route('exports.material_returns', [
+                'q' => 'BAUT PENDAMPING 25',
+            ]))->assertOk();
+
+            $tmpMr = tempnam(sys_get_temp_dir(), 'mr_cmp_');
+            file_put_contents($tmpMr, $mrExp->streamedContent());
+            try {
+                $sheet = IOFactory::load($tmpMr)->getActiveSheet();
+                $this->assertSame('26LA0251', (string) $sheet->getCell('E6')->getValue());
+                $this->assertSame('26LA0251', (string) $sheet->getCell('E7')->getValue());
+                $this->assertSame('TOTAL', (string) $sheet->getCell('B8')->getValue());
+                $this->assertEquals(7.0, (float) $sheet->getCell('I8')->getValue());
+            } finally {
+                @unlink($tmpMr);
+            }
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
 }

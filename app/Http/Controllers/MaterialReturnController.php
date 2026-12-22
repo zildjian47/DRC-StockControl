@@ -68,7 +68,7 @@ class MaterialReturnController extends Controller
                 ->orderBy('id', 'desc')
                 ->limit(500)
                 ->get()
-                ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number))
+                ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number . '|' . $r->date_time))
                 ->map(function ($rows, $batchKey) {
                     $s       = $rows->first();
                     $dt      = Carbon::parse($s->date_time);
@@ -234,7 +234,7 @@ class MaterialReturnController extends Controller
 
         $maxAllowedMap  = [];
         $groupedReturns = $materialReturns
-            ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number))
+            ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number . '|' . $r->date_time))
             ->map(function ($rows, $batchKey) use ($lotRemainingMap, $lotFinishMap, &$maxAllowedMap) {
                 $first   = $rows->first();
                 $lotNo   = $first->lot_number;
@@ -773,7 +773,8 @@ class MaterialReturnController extends Controller
                     if (!empty($matRet->return_batch)) {
                         $siblingQuery->where('return_batch', $matRet->return_batch);
                     } else {
-                        $siblingQuery->whereNull('return_batch');
+                        $siblingQuery->whereNull('return_batch')
+                            ->where('date_time', $matRet->date_time);
                     }
                     $siblingRets = $siblingQuery->orderBy('id')->lockForUpdate()->get();
 

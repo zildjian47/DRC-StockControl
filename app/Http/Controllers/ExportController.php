@@ -731,17 +731,11 @@ class ExportController extends Controller
             ->groupBy('lot_number')
             ->map(fn (Collection $rows) => LotTracer::classifyGroup($rows));
 
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
         $wipState  = trim((string) $request->query('wip_state', ''));
         $ageGroup  = trim((string) $request->query('age_group', ''));
 
-        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
         }
@@ -1158,7 +1152,7 @@ class ExportController extends Controller
         }
 
         $uniqueBatchQty = $records
-            ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number . '-' . $r->id))
+            ->groupBy(fn ($r) => !empty($r->return_batch) ? $r->return_batch : ('LEGACY-' . $r->lot_number . '|' . $r->date_time))
             ->sum(fn ($grp) => (float) $grp->first()->qty);
 
         $totals = [
@@ -1710,14 +1704,8 @@ class ExportController extends Controller
             ? ['DRC_Dashboard-DelayDelivery', 'Dashboard — Grafik Delay Delivery', 'Laporan Analitik Delay Delivery (Dashboard)']
             : ['DRC_DelayDelivery', 'Delay Delivery', 'Laporan Delay Delivery (Keterlambatan Pengiriman)'];
 
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
-        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
         }
@@ -2176,14 +2164,8 @@ class ExportController extends Controller
         $item->load(['company', 'inventoryStock']);
 
         $q         = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
-        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
         }
@@ -2333,15 +2315,9 @@ class ExportController extends Controller
 
     private function applySqlDateRange($query, string $column, Request $request): void
     {
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
 
-        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
         }
@@ -2430,17 +2406,39 @@ class ExportController extends Controller
             return $records;
         }
 
-        return $records->filter(function ($r) use ($q, $bomType) {
-            if ($bomType !== '' && $this->resolveBomType($r->bom_group) !== $bomType) {
+        $allBoms = ($q !== '' && $records->isNotEmpty())
+            ? Bom::withTrashed()
+                ->with('inputItem')
+                ->orderByRaw('deleted_at IS NULL DESC')
+                ->orderBy('id', 'asc')
+                ->get()
+            : null;
+
+        return $records->filter(function ($r) use ($q, $bomType, $allBoms) {
+            $resolvedType = $this->resolveBomType($r->bom_group);
+            if ($bomType !== '' && $resolvedType !== $bomType) {
                 return false;
             }
             if ($q !== '') {
+                $companionText = '';
+                if ($allBoms !== null && $r->material_item_id && $r->target_item_id) {
+                    $meta = Bom::resolveMeta((int) $r->material_item_id, (int) $r->target_item_id, $allBoms, $r->bom_group);
+                    if ($meta['companions']->isNotEmpty()) {
+                        $companionText = $meta['companions']
+                            ->map(fn ($cb) => trim(($cb->inputItem?->part_no ?? '') . ' ' . ($cb->inputItem?->part_name ?? '')))
+                            ->filter()
+                            ->implode(' ');
+                    }
+                }
+
                 $haystack = mb_strtolower(implode(' ', [
                     $r->lot_number ?? '',
                     $r->return_batch ?? '',
                     $r->bom_group ?? '',
+                    $resolvedType,
                     $r->materialItem?->part_no ?? '',
                     $r->materialItem?->part_name ?? '',
+                    $companionText,
                     $r->targetItem?->part_no ?? '',
                     $r->targetItem?->part_name ?? '',
                     $r->user?->name ?? '',
@@ -2461,14 +2459,8 @@ class ExportController extends Controller
             $parts[] = 'Pencarian: "' . trim((string) $request->query('q')) . '"';
         }
 
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
-        if ($startDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if ($endDate !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
         }

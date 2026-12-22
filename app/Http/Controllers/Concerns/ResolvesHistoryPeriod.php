@@ -9,6 +9,24 @@ use Illuminate\Http\Request;
 trait ResolvesHistoryPeriod
 {
     /**
+     * Normalisasi dan validasi tanggal kalender nyata berformat YYYY-MM-DD (menggunakan checkdate).
+     * Mengembalikan string kosong bila format salah atau tanggal tidak nyata (mis. 2026-02-31 / 2026-99-99).
+     */
+    protected function normalizeDateYmd(?string $raw): string
+    {
+        $val = trim((string) $raw);
+        if (!preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $val, $m)) {
+            return '';
+        }
+
+        if (!checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return '';
+        }
+
+        return $val;
+    }
+
+    /**
      * Resolusi rentang waktu muat data halaman desktop transaksi agar tetap ringan saat data ribuan baris.
      * Default: 30 hari terakhir (30d). Mendukung 90d, all, serta custom start_date / end_date.
      *
@@ -25,15 +43,8 @@ trait ResolvesHistoryPeriod
      */
     protected function resolveHistoryPeriod(Request $request, string $default = '30d'): array
     {
-        $startDate = trim((string) $request->query('start_date', ''));
-        $endDate   = trim((string) $request->query('end_date', ''));
-
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $startDate)) {
-            $startDate = '';
-        }
-        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $endDate)) {
-            $endDate = '';
-        }
+        $startDate = $this->normalizeDateYmd((string) $request->query('start_date', ''));
+        $endDate   = $this->normalizeDateYmd((string) $request->query('end_date', ''));
 
         if ($startDate !== '' && $endDate !== '' && $endDate < $startDate) {
             [$startDate, $endDate] = [$endDate, $startDate];
