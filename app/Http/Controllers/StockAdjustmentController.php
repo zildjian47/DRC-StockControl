@@ -205,9 +205,25 @@ class StockAdjustmentController extends Controller
 
         $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
-        $adjustments = $query->orderBy('id', 'desc')->get();
+        $adjustments = $query
+            ->orderBy('date_time', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
 
-        return view('stock_adjustments.index', compact('adjustments', 'items', 'types', 'historyPeriod'));
+        $initialView    = strtolower(trim((string) $request->query('view', 'history'))) === 'recap' ? 'recap' : 'history';
+        $initialAdjType = trim((string) $request->query('adjustment_type', ''));
+        if ($initialView === 'recap' && $initialAdjType === '' && !$request->query->has('adjustment_type')) {
+            $initialAdjType = 'STOCK OPNAME';
+        }
+
+        return view('stock_adjustments.index', compact(
+            'adjustments',
+            'items',
+            'types',
+            'historyPeriod',
+            'initialView',
+            'initialAdjType'
+        ));
     }
 
     public function lookup(Request $request)

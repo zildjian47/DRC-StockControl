@@ -28,7 +28,7 @@ trait ResolvesHistoryPeriod
 
     /**
      * Resolusi rentang waktu muat data halaman desktop transaksi agar tetap ringan saat data ribuan baris.
-     * Default: 30 hari terakhir (30d). Mendukung 90d, all, serta custom start_date / end_date.
+     * Default: 30 hari terakhir (30d). Mendukung month (Bulan Ini), 90d, all, serta custom start_date / end_date.
      *
      * @return array{
      *     period: string,
@@ -67,7 +67,7 @@ trait ResolvesHistoryPeriod
         }
 
         $period = strtolower(trim((string) $request->query('period', $default)));
-        if (!in_array($period, ['30d', '90d', 'all'], true)) {
+        if (!in_array($period, ['month', '30d', '90d', 'all'], true)) {
             $period = $default;
         }
 
@@ -81,6 +81,22 @@ trait ResolvesHistoryPeriod
                 'from_dt'     => null,
                 'to_dt'       => null,
                 'label'       => 'Semua Data',
+            ];
+        }
+
+        if ($period === 'month') {
+            $fromDt = Carbon::today()->startOfMonth()->startOfDay();
+            $toDt   = Carbon::today()->endOfMonth()->endOfDay();
+
+            return [
+                'period'      => 'month',
+                'start_date'  => '',
+                'end_date'    => '',
+                'loaded_from' => $fromDt->toDateString(),
+                'loaded_to'   => $toDt->toDateString(),
+                'from_dt'     => $fromDt,
+                'to_dt'       => $toDt,
+                'label'       => 'Bulan Ini',
             ];
         }
 

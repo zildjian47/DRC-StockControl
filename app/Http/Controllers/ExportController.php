@@ -1384,11 +1384,12 @@ class ExportController extends Controller
     }
 
     /**
-     * 9. Export Stock Adjustment — .xlsx & .pdf (Berita Acara Penyesuaian Stok + Akurasi STO)
+     * 9. Export Stock Adjustment — .xlsx & .pdf (Mode Riwayat Transaksi & Mode Rekap per Item anti-double)
      */
     public function stockAdjustments(Request $request)
     {
-        $format = strtolower((string) $request->query('format', 'xlsx'));
+        $format   = strtolower((string) $request->query('format', 'xlsx'));
+        $viewMode = strtolower(trim((string) $request->query('view', 'history'))) === 'recap' ? 'recap' : 'history';
 
         $query = StockAdjustment::with(['item.company', 'user'])
             ->orderByDesc('date_time')
@@ -1399,26 +1400,272 @@ class ExportController extends Controller
             $query->where('adjustment_type', $request->query('adjustment_type'));
         }
 
-        $records = $this->applyTimeRangeFilter($query->get(), 'date_time', $request);
-        $records = $this->applySimpleItemTxFilters($records, $request, false, true);
+        $timeFilteredRecords = $this->applyTimeRangeFilter($query->get(), 'date_time', $request);
 
-        // Filter Akurasi STO < X% (hanya menyertakan kategori STOCK OPNAME di bawah persentase X)
+        // Filter Akurasi STO < X%
         $accBelowRaw = trim((string) $request->query('accuracy_below', ''));
         $accBelow    = null;
         if ($accBelowRaw !== '' && is_numeric($accBelowRaw)) {
             $parsed = round((float) $accBelowRaw, 2);
             if ($parsed >= 0 && $parsed <= 100) {
                 $accBelow = $parsed;
-                $records  = $records->filter(
-                    fn ($r) => $r->accuracy_pct !== null && $r->accuracy_pct < $accBelow
-                )->values();
             }
         }
 
-        // Pengurutan: terbaru (default), akurasi terendah, atau akurasi tertinggi (baris non-STO ditaruh di bawah)
+        // Pengurutan: terbaru (default), akurasi terendah, atau akurasi tertinggi
         $sort = trim((string) $request->query('sort', 'latest'));
         if (!in_array($sort, ['latest', 'accuracy_asc', 'accuracy_desc'], true)) {
             $sort = 'latest';
+        }
+
+        $stamp = Carbon::now()->format('d-m-Y_Hi');
+
+        // =====================================================================
+        // MODE REKAP PER ITEM (CUSTOMER -> INTERNAL -> SUPPLIER, ANTI-DOUBLE)
+        // =====================================================================
+        if ($viewMode === 'recap') {
+            $stoStatus = strtolower(trim((string) $request->query('sto_status', '')));
+            if (!in_array($stoStatus, ['', 'checked', 'unchecked'], true)) {
+                $stoStatus = '';
+            }
+
+            $activeItems = Item::with(['company', 'inventoryStock'])
+                ->orderBy('part_name')
+                ->get();
+
+            $recap = StockAdjustment::buildItemRecap($activeItems, $timeFilteredRecords, [
+                'adjustment_type' => (string) $request->query('adjustment_type', ''),
+                'q'               => (string) $request->query('q', ''),
+                'accuracy_below'  => $accBelow,
+                'sort'            => $sort,
+                'sto_status'      => $stoStatus,
+            ]);
+
+            $isStoMode   = (bool) $recap['is_sto_mode'];
+            $sourceLabel = 'Stock Adjustment — Rekap per Item';
+            $docTitle    = $isStoMode
+                ? 'Laporan Rekap Stock Opname (STO) per Item'
+                : 'Laporan Rekap Stock Adjustment per Item';
+            $filePrefix  = $isStoMode ? 'DRC_RekapSTO' : 'DRC_RekapAdjustment';
+
+            $filterParts = ['Tampilan: Rekap per Item'];
+            if ($request->filled('adjustment_type')) {
+                $filterParts[] = 'Kategori: ' . $request->query('adjustment_type');
+            }
+            if ($stoStatus === 'checked') {
+                $filterParts[] = 'Status: ' . ($isStoMode ? 'Sudah STO' : 'Sudah Ada');
+            } elseif ($stoStatus === 'unchecked') {
+                $filterParts[] = 'Status: ' . ($isStoMode ? 'Belum STO' : 'Belum Ada');
+            }
+            if ($accBelow !== null) {
+                $filterParts[] = 'Akurasi STO < ' . rtrim(rtrim(number_format($accBelow, 2, '.', ''), '0'), '.') . '%';
+            }
+            if ($sort === 'accuracy_asc') {
+                $filterParts[] = 'Urutan: Akurasi Terendah';
+            } elseif ($sort === 'accuracy_desc') {
+                $filterParts[] = 'Urutan: Akurasi Tertinggi';
+            }
+
+            $filterSummary = $this->buildTxFilterSummary($request, $filterParts);
+
+            if ($format === 'pdf') {
+                return $this->pdf->renderView(
+                    'exports.pdf.stock-adjustments',
+                    [
+                        'viewMode'            => 'recap',
+                        'title'               => $isStoMode
+                            ? 'Berita Acara Rekap Stock Opname (STO) per Item'
+                            : 'Berita Acara Rekap Stock Adjustment per Item',
+                        'sourceLabel'         => $sourceLabel,
+                        'filterSummary'       => $filterSummary,
+                        'recap'               => $recap,
+                        'records'             => collect(),
+                        'byType'              => collect(),
+                        'netDiffTotal'        => (float) ($recap['totals']['net_diff'] ?? 0),
+                        'stoCount'            => (int) ($recap['totals']['sto_count'] ?? 0),
+                        'avgStoAccuracy'      => $recap['totals']['avg_accuracy'],
+                        'avgStoAccuracyLabel' => $recap['totals']['avg_accuracy_label'],
+                        'exportedAt'          => Carbon::now()->format('d M Y, H:i') . ' WIB',
+                        'exportedBy'          => $request->user()?->name ?? 'PPIC',
+                    ],
+                    "{$filePrefix}_{$stamp}.pdf",
+                    'a4',
+                    'landscape'
+                );
+            }
+
+            // Sheet 1: Rekap per Item (dikelompokkan per perusahaan CUSTOMER -> INTERNAL -> SUPPLIER)
+            $recapCols = [
+                ['label' => 'No', 'type' => 'center', 'width' => 6],
+                ['label' => 'Part No', 'type' => 'text', 'width' => 18],
+                ['label' => 'Part Name', 'type' => 'text', 'width' => 28],
+                ['label' => 'Tipe', 'type' => 'center', 'width' => 13],
+                ['label' => 'UOM', 'type' => 'center', 'width' => 8],
+                ['label' => $isStoMode ? 'Status STO' : 'Status / Kategori', 'type' => 'center', 'width' => 17],
+                ['label' => $isStoMode ? 'Tgl & Jam STO' : 'Tgl & Jam', 'type' => 'center', 'width' => 17],
+                ['label' => 'Stock Sistem', 'type' => 'number', 'width' => 13],
+                ['label' => 'Stock Aktual', 'type' => 'number', 'width' => 13],
+                ['label' => 'Selisih (+/-)', 'type' => 'number', 'width' => 13],
+                ['label' => 'Akurasi (%)', 'type' => 'number', 'width' => 13],
+                ['label' => 'Petugas PPIC', 'type' => 'text', 'width' => 18],
+                ['label' => 'Catatan', 'type' => 'text', 'width' => 28],
+            ];
+
+            $recapRows     = [];
+            $recapRowMeta  = [];
+            $recapItemIds  = [];
+            $seqNo         = 1;
+
+            foreach ($recap['groups'] as $grp) {
+                $recapRowMeta[count($recapRows)] = 'group';
+                $recapRows[]                     = [$grp['header_label']];
+
+                foreach ($grp['rows'] as $row) {
+                    $recapItemIds[$row['item_id']] = true;
+                    $recapRows[]                   = [
+                        $seqNo++,
+                        $row['part_no'],
+                        $row['part_name'],
+                        $row['item_type'],
+                        $row['uom'],
+                        $row['status_label'],
+                        $row['datetime_excel'],
+                        (float) $row['qty_system'],
+                        $row['qty_actual'] !== null ? (float) $row['qty_actual'] : '-',
+                        $row['qty_diff'] !== null ? (float) $row['qty_diff'] : '-',
+                        $row['accuracy_pct'] !== null ? (float) $row['accuracy_pct'] : '-',
+                        $row['user_name'],
+                        $row['notes'],
+                    ];
+                }
+
+                $sub                             = $grp['subtotal'];
+                $recapRowMeta[count($recapRows)] = 'subtotal';
+                $recapRows[]                     = [
+                    '',
+                    $sub['label'],
+                    $sub['summary_text'],
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    '',
+                    $sub['net_diff'] !== null ? (float) $sub['net_diff'] : '-',
+                    $sub['avg_accuracy'] !== null ? (float) $sub['avg_accuracy'] : '-',
+                    '',
+                    '',
+                ];
+            }
+
+            $gt           = $recap['totals'];
+            $recapTotals  = !empty($recapRows) ? [
+                '',
+                'GRAND TOTAL',
+                $gt['summary_text'],
+                '',
+                '',
+                '',
+                '',
+                '',
+                '',
+                $gt['net_diff'] !== null ? (float) $gt['net_diff'] : '-',
+                $gt['avg_accuracy'] !== null ? (float) $gt['avg_accuracy'] : '-',
+                '',
+                '',
+            ] : null;
+
+            // Sheet 2: Log Riwayat (seluruh baris transaksi mentah milik item yang tampil pada Sheet 1)
+            $logRecords = $timeFilteredRecords
+                ->filter(fn (StockAdjustment $r) => isset($recapItemIds[(int) $r->item_id]))
+                ->values();
+
+            $logCols = [
+                ['label' => 'No', 'type' => 'center', 'width' => 6],
+                ['label' => 'Tanggal', 'type' => 'center', 'width' => 13],
+                ['label' => 'Jam', 'type' => 'center', 'width' => 9],
+                ['label' => 'Kategori', 'type' => 'center', 'width' => 16],
+                ['label' => 'Perusahaan', 'type' => 'text', 'width' => 16],
+                ['label' => 'Part No', 'type' => 'text', 'width' => 18],
+                ['label' => 'Part Name', 'type' => 'text', 'width' => 28],
+                ['label' => 'Tipe', 'type' => 'center', 'width' => 12],
+                ['label' => 'Stock Sistem', 'type' => 'number', 'width' => 13],
+                ['label' => 'Stock Aktual', 'type' => 'number', 'width' => 13],
+                ['label' => 'Selisih (+/-)', 'type' => 'number', 'width' => 13],
+                ['label' => 'UOM', 'type' => 'center', 'width' => 9],
+                ['label' => 'Akurasi STO (%)', 'type' => 'number', 'width' => 16],
+                ['label' => 'Catatan / Keterangan', 'type' => 'text', 'width' => 30],
+                ['label' => 'Petugas PPIC', 'type' => 'text', 'width' => 18],
+            ];
+
+            $logRows = [];
+            foreach ($logRecords as $idx => $r) {
+                $dt        = Carbon::parse($r->date_time);
+                $logRows[] = [
+                    $idx + 1,
+                    $dt->format('Y-m-d'),
+                    $dt->format('H:i'),
+                    $r->adjustment_type,
+                    $r->item?->company?->company_code ?? 'INTERNAL',
+                    $r->item?->part_no ?: '-',
+                    $r->item?->part_name ?? '-',
+                    $r->item?->type ?? '-',
+                    (float) $r->qty_system,
+                    (float) $r->qty_actual,
+                    (float) $r->qty_diff,
+                    $r->item?->uom ?? '-',
+                    $r->accuracy_pct !== null ? (float) $r->accuracy_pct : '-',
+                    $r->notes ?: '-',
+                    $r->user?->name ?? '-',
+                ];
+            }
+
+            $logStoRecords = $logRecords->filter(fn ($r) => $r->accuracy_pct !== null);
+            $logStoCount   = $logStoRecords->count();
+            $logStoAvg     = $logStoCount > 0 ? round((float) $logStoRecords->avg('accuracy_pct'), 2) : null;
+
+            $logTotals = [
+                '', 'TOTAL', $logRecords->count() . ' Data', '', '', '', '', '', '', 'Netto Selisih:',
+                round((float) $logRecords->sum('qty_diff'), 2),
+                $logStoCount > 0 ? 'Rata Log:' : '',
+                $logStoAvg !== null ? $logStoAvg : '-',
+                $logStoCount > 0 ? ($logStoCount . ' Baris STO') : '',
+                '',
+            ];
+
+            return $this->excel->downloadMultiSheet("{$filePrefix}_{$stamp}.xlsx", [
+                [
+                    'sheet_title'    => 'Rekap per Item',
+                    'report_title'   => $docTitle,
+                    'source_feature' => $sourceLabel,
+                    'filter_summary' => $filterSummary,
+                    'columns'        => $recapCols,
+                    'rows'           => $recapRows,
+                    'row_meta'       => $recapRowMeta,
+                    'data_count'     => (int) $gt['total_items'],
+                    'totals_row'     => $recapTotals,
+                ],
+                [
+                    'sheet_title'    => 'Log Riwayat',
+                    'report_title'   => 'Log Riwayat Transaksi Stock Adjustment (Audit)',
+                    'source_feature' => $sourceLabel,
+                    'filter_summary' => $filterSummary,
+                    'columns'        => $logCols,
+                    'rows'           => $logRows,
+                    'totals_row'     => $logTotals,
+                ],
+            ]);
+        }
+
+        // =====================================================================
+        // MODE RIWAYAT TRANSAKSI (DEFAULT — LOG MENTAH)
+        // =====================================================================
+        $records = $this->applySimpleItemTxFilters($timeFilteredRecords, $request, false, true);
+
+        if ($accBelow !== null) {
+            $records = $records->filter(
+                fn ($r) => $r->accuracy_pct !== null && $r->accuracy_pct < $accBelow
+            )->values();
         }
 
         if ($sort === 'accuracy_asc' || $sort === 'accuracy_desc') {
@@ -1463,7 +1710,6 @@ class ExportController extends Controller
         }
 
         $filterSummary = $this->buildTxFilterSummary($request, $filterParts);
-        $stamp         = Carbon::now()->format('d-m-Y_Hi');
         $sourceLabel   = 'Stock Adjustment';
 
         if ($format === 'pdf') {
@@ -1476,9 +1722,11 @@ class ExportController extends Controller
             return $this->pdf->renderView(
                 'exports.pdf.stock-adjustments',
                 [
+                    'viewMode'            => 'history',
                     'title'               => 'Berita Acara Penyesuaian Stock (Stock Adjustment)',
                     'sourceLabel'         => $sourceLabel,
                     'filterSummary'       => $filterSummary,
+                    'recap'               => null,
                     'records'             => $records,
                     'byType'              => $byType,
                     'netDiffTotal'        => round((float) $records->sum('qty_diff'), 2),

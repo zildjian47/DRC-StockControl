@@ -732,4 +732,181 @@ class ExportAndPoImportTest extends TestCase
         $this->assertStringContainsString('application/pdf', (string) $respPdf->headers->get('content-type'));
         $this->assertStringStartsWith('%PDF-', (string) $respPdf->getContent());
     }
+
+    public function test_08_rekap_sto_per_item_anti_double_runut_saldo_awal_urutan_perusahaan_excel_2_sheet_dan_pdf(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 23, 10, 0, 0, config('app.timezone')));
+
+        $m = $this->seedMasterFixture();
+        $this->actingAs($this->ppic);
+
+        // Set stok sistem item yang BELUM STO agar terbaca di Rekap per Item
+        InventoryStock::where('item_id', $m['kmp']->id)->update(['current_stock' => 80]);
+        InventoryStock::where('item_id', $m['rm']->id)->update(['current_stock' => 250]);
+        InventoryStock::where('item_id', $m['transit']->id)->update(['current_stock' => 40]);
+
+        // Kasus 1: Revisi salah input STO berantai dalam sesi yang sama (<= 24 jam): 110 -> 100 -> 90
+        // Harus tergabung di Rekap menjadi Sistem=110, Aktual=90, Selisih=-20, Akurasi=81.82%, Status='SUDAH STO (2x)'
+        StockAdjustment::create([
+            'date_time'       => '2026-12-22 09:00:00',
+            'item_id'         => $m['fg1']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 110,
+            'qty_actual'      => 100,
+            'qty_diff'        => -10,
+            'notes'           => 'STO pertama salah hitung',
+        ]);
+        StockAdjustment::create([
+            'date_time'       => '2026-12-22 09:05:00',
+            'item_id'         => $m['fg1']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 100,
+            'qty_actual'      => 90,
+            'qty_diff'        => -10,
+            'notes'           => 'Revisi hitung fisik',
+        ]);
+
+        // Kasus 2: Dua sesi STO berbeda hari dengan mutasi di tengah (110 -> 100, lalu 150 -> 145)
+        // Harus berhenti di sesi terbaru saja: Sistem=150, Aktual=145, Selisih=-5, Akurasi=96.67%, Status='SUDAH STO'
+        StockAdjustment::create([
+            'date_time'       => '2026-12-02 08:00:00',
+            'item_id'         => $m['fg2']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 110,
+            'qty_actual'      => 100,
+            'qty_diff'        => -10,
+            'notes'           => 'STO awal bulan',
+        ]);
+        StockAdjustment::create([
+            'date_time'       => '2026-12-20 14:00:00',
+            'item_id'         => $m['fg2']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'STOCK OPNAME',
+            'qty_system'      => 150,
+            'qty_actual'      => 145,
+            'qty_diff'        => -5,
+            'notes'           => 'STO sesi akhir bulan',
+        ]);
+
+        // Transaksi non-STO di bulan yang sama tidak boleh mencampuri filter STOCK OPNAME
+        StockAdjustment::create([
+            'date_time'       => '2026-12-15 11:00:00',
+            'item_id'         => $m['kmp']->id,
+            'user_id'         => $this->ppic->id,
+            'adjustment_type' => 'LOSS',
+            'qty_system'      => 85,
+            'qty_actual'      => 80,
+            'qty_diff'        => -5,
+            'notes'           => 'Rusak handling',
+        ]);
+
+        // 1. Halaman web dengan period=month & view=recap memuat rentang 1 bulan kalender dan mode recap
+        $webResp = $this->get(route('stock_adjustments.index', [
+            'period' => 'month',
+            'view'   => 'recap',
+        ]))->assertOk()
+           ->assertSee('Rekap per Item')
+           ->assertSee('Bulan Ini');
+
+        $hp = $webResp->viewData('historyPeriod');
+        $this->assertSame('month', $hp['period']);
+        $this->assertSame('2026-12-01', $hp['loaded_from']);
+        $this->assertSame('2026-12-31', $hp['loaded_to']);
+        $this->assertSame('recap', $webResp->viewData('initialView'));
+        $this->assertSame('STOCK OPNAME', $webResp->viewData('initialAdjType'));
+
+        // 2. Export Excel mode Rekap per Item (kategori STOCK OPNAME, periode Desember 2026) -> 2 sheet
+        $respXlsx = $this->get(route('exports.stock_adjustments', [
+            'format'          => 'xlsx',
+            'view'            => 'recap',
+            'adjustment_type' => 'STOCK OPNAME',
+            'start_date'      => '2026-12-01',
+            'end_date'        => '2026-12-31',
+        ]))->assertOk();
+
+        $book = $this->readSpreadsheetFromStreamedResponse($respXlsx);
+        $this->assertSame(2, $book->getSheetCount());
+        $this->assertSame('Rekap per Item', $book->getSheet(0)->getTitle());
+        $this->assertSame('Log Riwayat', $book->getSheet(1)->getTitle());
+
+        // Verifikasi Sheet 1 (urutan grup CUSTOMER -> INTERNAL -> SUPPLIER, anti-double, subtotal & grand total tanpa %)
+        $s1 = $book->getSheet(0);
+
+        // Baris 6: Grup CUSTOMER — CUS-DPM
+        $this->assertSame('CUSTOMER — CUS-DPM (PT Dharma Polimetal)', (string) $s1->getCell('A6')->getValue());
+
+        // Baris 7: FG-BRK-01 (BRACKET LEFT) -> revisi berantai 110 -> 100 -> 90 => Sistem 110, Aktual 90, Selisih -20, Akurasi 81.82
+        $this->assertSame('FG-BRK-01', (string) $s1->getCell('B7')->getValue());
+        $this->assertSame('SUDAH STO (2x)', (string) $s1->getCell('F7')->getValue());
+        $this->assertEquals(110.0, (float) $s1->getCell('H7')->getValue());
+        $this->assertEquals(90.0, (float) $s1->getCell('I7')->getValue());
+        $this->assertEquals(-20.0, (float) $s1->getCell('J7')->getValue());
+        $this->assertEquals(81.82, (float) $s1->getCell('K7')->getValue());
+
+        // Baris 8: FG-BRK-02 (BRACKET RIGHT) -> 2 sesi terpisah => hanya sesi terbaru 150 -> 145 (-5, 96.67)
+        $this->assertSame('FG-BRK-02', (string) $s1->getCell('B8')->getValue());
+        $this->assertSame('SUDAH STO', (string) $s1->getCell('F8')->getValue());
+        $this->assertEquals(150.0, (float) $s1->getCell('H8')->getValue());
+        $this->assertEquals(145.0, (float) $s1->getCell('I8')->getValue());
+        $this->assertEquals(-5.0, (float) $s1->getCell('J8')->getValue());
+        $this->assertEquals(96.67, (float) $s1->getCell('K8')->getValue());
+
+        // Baris 9: Subtotal CUS-DPM (tanpa persentase sudah/belum)
+        $this->assertSame('SUBTOTAL CUS-DPM (CUSTOMER)', (string) $s1->getCell('B9')->getValue());
+        $this->assertSame('2 Item · Sudah: 2 · Belum: 0', (string) $s1->getCell('C9')->getValue());
+        $this->assertStringNotContainsString('%', (string) $s1->getCell('C9')->getValue());
+        $this->assertEquals(-25.0, (float) $s1->getCell('J9')->getValue());
+        $this->assertEquals(89.25, (float) $s1->getCell('K9')->getValue());
+
+        // Baris 10: Grup INTERNAL — INT-DRC (item BELUM STO)
+        $this->assertSame('INTERNAL — INT-DRC (PT Dian Raya Cipta)', (string) $s1->getCell('A10')->getValue());
+        $this->assertSame('KMP-PLATE-01', (string) $s1->getCell('B11')->getValue());
+        $this->assertSame('BELUM STO', (string) $s1->getCell('F11')->getValue());
+        $this->assertEquals(80.0, (float) $s1->getCell('H11')->getValue());
+        $this->assertSame('-', (string) $s1->getCell('I11')->getValue());
+        $this->assertSame('-', (string) $s1->getCell('K11')->getValue());
+        $this->assertSame('SUBTOTAL INT-DRC (INTERNAL)', (string) $s1->getCell('B12')->getValue());
+        $this->assertSame('1 Item · Sudah: 0 · Belum: 1', (string) $s1->getCell('C12')->getValue());
+
+        // Baris 13: Grup SUPPLIER — SUP-KS (2 item BELUM STO)
+        $this->assertSame('SUPPLIER — SUP-KS (PT Krakatau Steel)', (string) $s1->getCell('A13')->getValue());
+        $this->assertSame('TRN-BOLT-01', (string) $s1->getCell('B14')->getValue());
+        $this->assertSame('BELUM STO', (string) $s1->getCell('F14')->getValue());
+        $this->assertSame('-', (string) $s1->getCell('B15')->getValue()); // COIL SPHC 2.0 tanpa Part No
+        $this->assertSame('COIL SPHC 2.0', (string) $s1->getCell('C15')->getValue());
+        $this->assertSame('SUBTOTAL SUP-KS (SUPPLIER)', (string) $s1->getCell('B16')->getValue());
+        $this->assertSame('2 Item · Sudah: 0 · Belum: 2', (string) $s1->getCell('C16')->getValue());
+
+        // Baris 17: GRAND TOTAL (5 item total, 2 sudah, 3 belum — rata-rata STO tetap hanya dari 2 item yang sudah STO)
+        $this->assertSame('GRAND TOTAL', (string) $s1->getCell('B17')->getValue());
+        $this->assertSame('5 Item · Sudah: 2 · Belum: 3', (string) $s1->getCell('C17')->getValue());
+        $this->assertStringNotContainsString('%', (string) $s1->getCell('C17')->getValue());
+        $this->assertEquals(-25.0, (float) $s1->getCell('J17')->getValue());
+        $this->assertEquals(89.25, (float) $s1->getCell('K17')->getValue());
+
+        // Verifikasi Sheet 2 (Log Riwayat): keempat baris STO mentah tercatat utuh (termasuk 110->100 dan 100->90)
+        $s2 = $book->getSheet(1);
+        $this->assertSame('TOTAL', (string) $s2->getCell('B10')->getValue());
+        $this->assertSame('4 Data', (string) $s2->getCell('C10')->getValue());
+        $this->assertEquals(100.0, (float) $s2->getCell('I6')->getValue()); // Baris terbaru 09:05: sistem 100 -> aktual 90
+        $this->assertEquals(90.0, (float) $s2->getCell('J6')->getValue());
+        $this->assertEquals(110.0, (float) $s2->getCell('I7')->getValue()); // Baris 09:00: sistem 110 -> aktual 100
+        $this->assertEquals(100.0, (float) $s2->getCell('J7')->getValue());
+
+        // 3. Export PDF mode Rekap per Item (A4 Landscape)
+        $respPdf = $this->get(route('exports.stock_adjustments', [
+            'format'          => 'pdf',
+            'view'            => 'recap',
+            'adjustment_type' => 'STOCK OPNAME',
+            'start_date'      => '2026-12-01',
+            'end_date'        => '2026-12-31',
+        ]))->assertOk();
+
+        $this->assertStringContainsString('application/pdf', (string) $respPdf->headers->get('content-type'));
+        $this->assertStringStartsWith('%PDF-', (string) $respPdf->getContent());
+    }
+
 }

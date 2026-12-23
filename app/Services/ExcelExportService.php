@@ -17,11 +17,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ExcelExportService
 {
-    private const COLOR_NAVY     = '0F1E33';
-    private const COLOR_SUB_TEXT = '475569';
-    private const COLOR_ZEBRA    = 'F8FAFC';
-    private const COLOR_TOTAL_BG = 'E2E8F0';
-    private const COLOR_BORDER   = 'CBD5E1';
+    private const COLOR_NAVY       = '0F1E33';
+    private const COLOR_SUB_TEXT   = '475569';
+    private const COLOR_ZEBRA      = 'F8FAFC';
+    private const COLOR_GROUP_BG   = 'DBEAFE';
+    private const COLOR_SUBTOT_BG  = 'F1F5F9';
+    private const COLOR_SUBTOT_BRD = '94A3B8';
+    private const COLOR_TOTAL_BG   = 'E2E8F0';
+    private const COLOR_BORDER     = 'CBD5E1';
 
     /**
      * Unduh file .xlsx 1 sheet dengan tabel asli berformat (bukan CSV).
@@ -63,6 +66,8 @@ class ExcelExportService
      *     filter_summary?:string,
      *     columns:array<int, array{label:string, type?:string, width?:int}>,
      *     rows:array<int, array<int, mixed>>,
+     *     row_meta?:array<int, string>,
+     *     data_count?:int|null,
      *     totals_row?:array<int, mixed>|null
      * }>  $sheets
      */
@@ -96,7 +101,9 @@ class ExcelExportService
                 $def['totals_row'] ?? null,
                 $exportedAt,
                 $exportedBy,
-                $def['source_feature'] ?? null
+                $def['source_feature'] ?? null,
+                $def['row_meta'] ?? [],
+                $def['data_count'] ?? null
             );
         }
 
@@ -164,6 +171,7 @@ class ExcelExportService
      * @param  array<int, array{label:string, type?:string, width?:int}>  $columns
      * @param  array<int, array<int, mixed>>  $rows
      * @param  array<int, mixed>|null  $totalsRow
+     * @param  array<int, string>  $rowMeta
      */
     private function populateSheet(
         Worksheet $sheet,
@@ -175,7 +183,9 @@ class ExcelExportService
         ?array $totalsRow,
         string $exportedAt,
         string $exportedBy,
-        ?string $sourceFeature = null
+        ?string $sourceFeature = null,
+        array $rowMeta = [],
+        ?int $dataCount = null
     ): void {
         $cleanTitle = preg_replace('/[\\\\\/\?\*\[\]\:]/', ' ', $sheetTitle) ?: 'Data';
         $sheet->setTitle(mb_substr(trim($cleanTitle), 0, 31));
@@ -207,7 +217,7 @@ class ExcelExportService
         }
         $metaParts[] = "Diekspor: {$exportedAt}";
         $metaParts[] = "Oleh: {$exportedBy}";
-        $metaParts[] = 'Total Baris: ' . count($rows);
+        $metaParts[] = 'Total Baris: ' . ($dataCount !== null ? $dataCount : count($rows));
 
         $sheet->setCellValueExplicit('A2', implode('  ·  ', $metaParts), DataType::TYPE_STRING);
         $sheet->mergeCells("A2:{$lastCol}2");
@@ -305,10 +315,29 @@ class ExcelExportService
             ]);
             $sheet->getRowDimension($currentRow)->setRowHeight(22);
         } else {
-            $intRowsByCol = [];
-            $decRowsByCol = [];
+            $intRowsByCol    = [];
+            $decRowsByCol    = [];
+            $groupRowNums    = [];
+            $subtotalRowNums = [];
+            $specialRowSet   = [];
 
-            foreach ($rows as $rowValues) {
+            foreach ($rows as $rowIdx => $rowValues) {
+                $metaKind = $rowMeta[$rowIdx] ?? null;
+
+                if ($metaKind === 'group') {
+                    $sheet->setCellValueExplicit("A{$currentRow}", (string) ($rowValues[0] ?? ''), DataType::TYPE_STRING);
+                    $sheet->mergeCells("A{$currentRow}:{$lastCol}{$currentRow}");
+                    $groupRowNums[]              = $currentRow;
+                    $specialRowSet[$currentRow]  = true;
+                    $currentRow++;
+                    continue;
+                }
+
+                if ($metaKind === 'subtotal') {
+                    $subtotalRowNums[]          = $currentRow;
+                    $specialRowSet[$currentRow] = true;
+                }
+
                 foreach ($columns as $i => $col) {
                     $colLetter = $colLetters[$i];
                     $coord     = "{$colLetter}{$currentRow}";
@@ -329,13 +358,17 @@ class ExcelExportService
 
                         $len = strlen((string) $numVal) + 3;
                     } else {
-                        $strVal = ($val === null || $val === '') ? '-' : (string) $val;
+                        if ($metaKind === 'subtotal' && ($val === null || $val === '')) {
+                            $strVal = '';
+                        } else {
+                            $strVal = ($val === null || $val === '') ? '-' : (string) $val;
+                        }
                         // TYPE_STRING mencegah angka panjang Part No menjadi notasi ilmiah & mencegah formula injection
                         $sheet->setCellValueExplicit($coord, $strVal, DataType::TYPE_STRING);
                         $len = mb_strlen($strVal, 'UTF-8');
                     }
 
-                    if ($len > ($maxLens[$i] ?? 0)) {
+                    if ($metaKind !== 'subtotal' && $len > ($maxLens[$i] ?? 0)) {
                         $maxLens[$i] = $len;
                     }
                 }
@@ -397,15 +430,80 @@ class ExcelExportService
                 }
             }
 
-            // Terapkan latar zebra hanya pada baris selang-seling (fill saja, tanpa menulis ulang border)
+            // Terapkan latar zebra hanya pada baris data biasa (lewati baris grup & subtotal)
             $zebraFill = [
                 'fill' => [
                     'fillType'   => Fill::FILL_SOLID,
                     'startColor' => ['rgb' => self::COLOR_ZEBRA],
                 ],
             ];
-            for ($r = $firstDataRow + 1; $r <= $lastDataRow; $r += 2) {
-                $sheet->getStyle("A{$r}:{$lastCol}{$r}")->applyFromArray($zebraFill);
+            $plainRowIdx = 0;
+            for ($r = $firstDataRow; $r <= $lastDataRow; $r++) {
+                if (isset($specialRowSet[$r])) {
+                    $plainRowIdx = 0;
+                    continue;
+                }
+                if ($plainRowIdx % 2 === 1) {
+                    $sheet->getStyle("A{$r}:{$lastCol}{$r}")->applyFromArray($zebraFill);
+                }
+                $plainRowIdx++;
+            }
+
+            // Gaya baris header grup perusahaan
+            if (!empty($groupRowNums)) {
+                $groupStyle = [
+                    'font' => [
+                        'bold'  => true,
+                        'size'  => 10,
+                        'color' => ['rgb' => self::COLOR_NAVY],
+                    ],
+                    'fill' => [
+                        'fillType'   => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => self::COLOR_GROUP_BG],
+                    ],
+                    'alignment' => [
+                        'horizontal' => Alignment::HORIZONTAL_LEFT,
+                        'vertical'   => Alignment::VERTICAL_CENTER,
+                    ],
+                    'borders' => [
+                        'allBorders' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color'       => ['rgb' => self::COLOR_SUBTOT_BRD],
+                        ],
+                    ],
+                ];
+                foreach ($groupRowNums as $gr) {
+                    $sheet->getStyle("A{$gr}:{$lastCol}{$gr}")->applyFromArray($groupStyle);
+                    $sheet->getRowDimension($gr)->setRowHeight(21);
+                }
+            }
+
+            // Gaya baris subtotal per perusahaan
+            if (!empty($subtotalRowNums)) {
+                $subStyle = [
+                    'font' => [
+                        'bold'  => true,
+                        'color' => ['rgb' => self::COLOR_NAVY],
+                    ],
+                    'fill' => [
+                        'fillType'   => Fill::FILL_SOLID,
+                        'startColor' => ['rgb' => self::COLOR_SUBTOT_BG],
+                    ],
+                    'borders' => [
+                        'top' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color'       => ['rgb' => self::COLOR_SUBTOT_BRD],
+                        ],
+                        'bottom' => [
+                            'borderStyle' => Border::BORDER_THIN,
+                            'color'       => ['rgb' => self::COLOR_SUBTOT_BRD],
+                        ],
+                    ],
+                ];
+                foreach ($subtotalRowNums as $sr) {
+                    $sheet->getStyle("A{$sr}:{$lastCol}{$sr}")->applyFromArray($subStyle);
+                    $sheet->getRowDimension($sr)->setRowHeight(20);
+                }
             }
 
             // Opsional Baris Total / Ringkasan
