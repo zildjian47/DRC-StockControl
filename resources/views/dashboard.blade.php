@@ -120,14 +120,62 @@
                                 $d = \Carbon\Carbon::today()->subDays($i);
                                 return ['label' => $d->translatedFormat('D d'), 'v' => (float) ($outByDay[$d->toDateString()] ?? 0)];
                             });
-                            $max = max(1, $series->max('v'));
-                            $W = 560; $H = 225; $L = 46; $R = 12; $T = 16; $B = 28; $step = ($W - $L - $R) / 7; $bw = 36;
+                            $rawMaxProd  = (float) $series->max('v');
+                            $intOnlyProd = ($rawMaxProd <= 0 || $rawMaxProd >= 4);
+                            $targetProd  = $rawMaxProd > 0 ? ($rawMaxProd * 1.08) : 10.0;
+                            $mantissas   = [1.0, 2.0, 2.5, 5.0];
+                            $tickCounts  = [4, 5];
+                            $expBase     = (int) floor(log10(max($targetProd / 5.0, 1e-6)));
+                            $bestAxis    = null;
+
+                            for ($e = $expBase - 1; $e <= $expBase + 2; $e++) {
+                                $mag = pow(10, $e);
+                                foreach ($mantissas as $m) {
+                                    $stepVal = round($m * $mag, 8);
+                                    if ($stepVal <= 0) {
+                                        continue;
+                                    }
+                                    if ($intOnlyProd && ($stepVal < 1 || abs($stepVal - round($stepVal)) > 1e-9)) {
+                                        continue;
+                                    }
+                                    foreach ($tickCounts as $cnt) {
+                                        $candMax = round($stepVal * $cnt, 8);
+                                        if ($candMax + 1e-9 < $targetProd) {
+                                            continue;
+                                        }
+                                        $isHalf = abs($m - 2.5) < 1e-9 ? 1 : 0;
+                                        if (
+                                            $bestAxis === null
+                                            || $candMax < $bestAxis['max'] - 1e-9
+                                            || (abs($candMax - $bestAxis['max']) <= 1e-9 && $isHalf < $bestAxis['is_half'])
+                                        ) {
+                                            $bestAxis = ['max' => $candMax, 'step' => $stepVal, 'count' => $cnt, 'is_half' => $isHalf];
+                                        }
+                                    }
+                                }
+                            }
+
+                            $max    = $bestAxis ? (float) $bestAxis['max'] : max(4.0, ceil($targetProd / 4) * 4);
+                            $yStep  = $bestAxis ? (float) $bestAxis['step'] : ($max / 4);
+                            $yCount = $bestAxis ? (int) $bestAxis['count'] : 4;
+                            $yTicks = [];
+                            for ($ti = 0; $ti <= $yCount; $ti++) {
+                                $yTicks[] = round($yStep * $ti, 8);
+                            }
+                            $fmtProdTick = static function (float $v): string {
+                                if (abs($v - round($v)) < 1e-6) {
+                                    return number_format($v, 0, ',', '.');
+                                }
+                                return rtrim(rtrim(number_format($v, 2, ',', '.'), '0'), ',');
+                            };
+                            $maxTickLen = strlen($fmtProdTick($max));
+                            $W = 560; $H = 225; $L = max(46, 14 + $maxTickLen * 7); $R = 12; $T = 20; $B = 28; $step = ($W - $L - $R) / 7; $bw = 36;
                         @endphp
                         <svg viewBox="0 0 {{ $W }} {{ $H }}" class="w-full h-auto min-h-[210px] sm:min-h-[250px]" role="img" aria-label="Output produksi 7 hari terakhir">
-                            @foreach ([0, 0.5, 1] as $g)
-                                @php $y = $T + ($H - $T - $B) * (1 - $g); @endphp
+                            @foreach ($yTicks as $ti => $tv)
+                                @php $y = $T + ($H - $T - $B) * (1 - ($ti / $yCount)); @endphp
                                 <line x1="{{ $L }}" x2="{{ $W - $R }}" y1="{{ $y }}" y2="{{ $y }}" stroke="var(--line)" stroke-width="1"/>
-                                <text x="{{ $L - 8 }}" y="{{ $y + 4 }}" text-anchor="end" fill="var(--mut)" font-size="11" font-family="Inter, sans-serif">{{ number_format($max * $g, 0, ',', '.') }}</text>
+                                <text x="{{ $L - 8 }}" y="{{ $y + 4 }}" text-anchor="end" fill="var(--mut)" font-size="11" font-family="Inter, sans-serif">{{ $fmtProdTick($tv) }}</text>
                             @endforeach
                             @foreach ($series as $i => $s)
                                 @php
@@ -673,16 +721,16 @@
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
                          x-show="pageItems.length > 0 && chartView === 'grouped'">
                         <div class="min-w-[720px]">
-                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
                                  style="height: 255px;">
-                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'grp-g-' + g">
+                                <template x-for="tk in yTicks" :key="'grp-g-' + tk.value">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                         :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
-                                              x-text="formatAxisTick(yMax * g)"></span>
+                                         :style="'bottom:' + Math.round(tk.ratio * 205) + 'px'">
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
+                                              x-text="formatAxisTick(tk.value)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-16 -bottom-2 w-14 text-right"
                                       x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
                                 <template x-for="it in pageItems" :key="'grp-' + it.id">
@@ -755,7 +803,7 @@
                             </div>
 
                             {{-- Label sumbu X bersih: Part No, Part Name, Status, & SHARED --}}
-                            <div class="ml-14 mr-2 flex items-start justify-around gap-4 px-4 pt-2.5">
+                            <div class="ml-16 mr-2 flex items-start justify-around gap-4 px-4 pt-2.5">
                                 <template x-for="it in pageItems" :key="'grplbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          :style="groupLabelStyle(it)"
@@ -779,16 +827,16 @@
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
                          x-show="pageItems.length > 0 && chartView === 'stacked'" x-cloak>
                         <div class="min-w-[680px]">
-                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
-                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'stk-g-' + g">
+                                <template x-for="tk in yTicks" :key="'stk-g-' + tk.value">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                         :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
-                                              x-text="formatAxisTick(yMax * g)"></span>
+                                         :style="'bottom:' + Math.round(tk.ratio * 205) + 'px'">
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
+                                              x-text="formatAxisTick(tk.value)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-16 -bottom-2 w-14 text-right"
                                       x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
                                 <template x-for="it in pageItems" :key="'stk-' + it.id">
@@ -819,7 +867,7 @@
                                 </template>
                             </div>
 
-                            <div class="ml-14 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
+                            <div class="ml-16 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
                                 <template x-for="it in pageItems" :key="'stklbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          style="max-width: 156px; min-width: 116px;"
@@ -1174,16 +1222,16 @@
                     <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto"
                          x-show="pageDistItems.length > 0">
                         <div class="min-w-[680px]">
-                            <div class="relative border-b border-l border-slate-300 ml-14 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
+                            <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-3 px-4 pt-6"
                                  style="height: 255px;">
-                                <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'dst-g-' + g">
+                                <template x-for="tk in distYTicks" :key="'dst-g-' + tk.value">
                                     <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                         :style="'bottom:' + (g * 205) + 'px'">
-                                        <span class="num text-[10.5px] text-slate-400 absolute -left-14 -top-2 w-12 text-right whitespace-nowrap"
-                                              x-text="formatDistAxisTick(distYMax * g)"></span>
+                                         :style="'bottom:' + Math.round(tk.ratio * 205) + 'px'">
+                                        <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
+                                              x-text="formatDistAxisTick(tk.value)"></span>
                                     </div>
                                 </template>
-                                <span class="num text-[10.5px] text-slate-400 absolute -left-14 -bottom-2 w-12 text-right"
+                                <span class="num text-[10.5px] text-slate-400 absolute -left-16 -bottom-2 w-14 text-right"
                                       x-text="scaleMode === 'days' ? '0 Hr' : '0'"></span>
 
                                 <template x-for="it in pageDistItems" :key="'dst-' + it.id">
@@ -1214,7 +1262,7 @@
                                 </template>
                             </div>
 
-                            <div class="ml-14 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
+                            <div class="ml-16 mr-2 flex items-start justify-around gap-3 px-4 pt-2.5">
                                 <template x-for="it in pageDistItems" :key="'dstlbl-' + it.id">
                                     <div class="flex-1 text-center cursor-pointer"
                                          style="max-width: 148px; min-width: 108px;"
@@ -1369,15 +1417,15 @@
 
                             <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto" x-show="companyGroups.length > 0">
                                 <div class="min-w-[600px]">
-                                    <div class="relative h-[220px] border-b border-l border-slate-300 ml-10 mr-2 flex items-end justify-around gap-6 px-4 pt-6">
-                                        <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'cg-' + g">
+                                    <div class="relative h-[220px] border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-6 px-4 pt-6">
+                                        <template x-for="tk in compYTicks" :key="'cg-' + tk.value">
                                             <div class="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none"
-                                                 :style="'bottom:' + (g * 175) + 'px'">
-                                                <span class="num text-[10px] text-slate-400 absolute -left-10 -top-2 w-8 text-right"
-                                                      x-text="Math.round(compYMax * g)"></span>
+                                                 :style="'bottom:' + Math.round(tk.ratio * 175) + 'px'">
+                                                <span class="num text-[10px] text-slate-400 absolute -left-12 -top-2 w-10 text-right whitespace-nowrap"
+                                                      x-text="formatDelayAxisTick(tk.value)"></span>
                                             </div>
                                         </template>
-                                        <span class="num text-[10px] text-slate-400 absolute -left-10 -bottom-2 w-8 text-right">0</span>
+                                        <span class="num text-[10px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
 
                                         <template x-for="cGrp in companyGroups" :key="cGrp.company_id">
                                             <div class="flex flex-col items-center justify-end h-[175px] flex-1">
@@ -1398,7 +1446,7 @@
                                         </template>
                                     </div>
 
-                                    <div class="ml-10 mr-2 flex items-start justify-around gap-6 px-4 pt-2.5">
+                                    <div class="ml-12 mr-2 flex items-start justify-around gap-6 px-4 pt-2.5">
                                         <template x-for="cGrp in companyGroups" :key="'clbl-' + cGrp.company_id">
                                             <div class="flex-1 text-center">
                                                 <div class="font-bold text-xs text-accent" x-text="cGrp.company_code"></div>
@@ -1472,15 +1520,15 @@
 
                             <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto" x-show="reasonGroups.length > 0">
                                 <div class="min-w-[600px]">
-                                    <div class="relative h-[220px] border-b border-l border-slate-300 ml-10 mr-2 flex items-end justify-around gap-4 px-3 pt-6">
-                                        <template x-for="g in [0.25, 0.5, 0.75, 1]" :key="'rg-' + g">
+                                    <div class="relative h-[220px] border-b border-l border-slate-300 ml-12 mr-2 flex items-end justify-around gap-4 px-3 pt-6">
+                                        <template x-for="tk in reasonYTicks" :key="'rg-' + tk.value">
                                             <div class="absolute left-0 right-0 border-t border-dashed border-slate-200 pointer-events-none"
-                                                 :style="'bottom:' + (g * 175) + 'px'">
-                                                <span class="num text-[10px] text-slate-400 absolute -left-10 -top-2 w-8 text-right"
-                                                      x-text="Math.round(reasonYMax * g)"></span>
+                                                 :style="'bottom:' + Math.round(tk.ratio * 175) + 'px'">
+                                                <span class="num text-[10px] text-slate-400 absolute -left-12 -top-2 w-10 text-right whitespace-nowrap"
+                                                      x-text="formatDelayAxisTick(tk.value)"></span>
                                             </div>
                                         </template>
-                                        <span class="num text-[10px] text-slate-400 absolute -left-10 -bottom-2 w-8 text-right">0</span>
+                                        <span class="num text-[10px] text-slate-400 absolute -left-12 -bottom-2 w-10 text-right">0</span>
 
                                         <template x-for="rGrp in reasonGroups" :key="rGrp.reason">
                                             <div class="flex flex-col items-center justify-end h-[175px] flex-1">
@@ -1501,7 +1549,7 @@
                                         </template>
                                     </div>
 
-                                    <div class="ml-10 mr-2 flex items-start justify-around gap-4 px-3 pt-2.5">
+                                    <div class="ml-12 mr-2 flex items-start justify-around gap-4 px-3 pt-2.5">
                                         <template x-for="rGrp in reasonGroups" :key="'rlbl-' + rGrp.reason">
                                             <div class="flex-1 text-center">
                                                 <span class="pill pill-neu" x-text="rGrp.reason"></span>
@@ -1561,6 +1609,67 @@
     <x-material-info-modal />
 
     <script>
+        function computeNiceAxis(rawMax, opts = {}) {
+            const integerOnly = Boolean(opts.integerOnly);
+            const headroom = Number(opts.headroom || 1.08);
+            const fallbackMax = Number(opts.fallbackMax || (integerOnly ? 4 : 10));
+            const raw = Number(rawMax || 0);
+            const target = raw > 0 ? raw * headroom : fallbackMax;
+
+            const mantissas = [1, 2, 2.5, 5];
+            const counts = [4, 5];
+            const expBase = Math.floor(Math.log10(Math.max(target / 5, 1e-6)));
+
+            let best = null;
+            for (let e = expBase - 1; e <= expBase + 2; e++) {
+                const mag = Math.pow(10, e);
+                for (let mIdx = 0; mIdx < mantissas.length; mIdx++) {
+                    const step = Number((mantissas[mIdx] * mag).toPrecision(10));
+                    if (step <= 0) continue;
+                    if (integerOnly && (step < 1 || Math.abs(step - Math.round(step)) > 1e-9)) continue;
+
+                    for (let cIdx = 0; cIdx < counts.length; cIdx++) {
+                        const count = counts[cIdx];
+                        const max = Number((step * count).toPrecision(10));
+                        if (max + 1e-9 < target) continue;
+
+                        const isHalfStep = mantissas[mIdx] === 2.5 ? 1 : 0;
+                        if (
+                            !best
+                            || max < best.max - 1e-9
+                            || (Math.abs(max - best.max) <= 1e-9 && isHalfStep < best.isHalfStep)
+                        ) {
+                            best = { max, step, count, isHalfStep };
+                        }
+                    }
+                }
+            }
+
+            if (!best) {
+                const fallbackStep = integerOnly ? Math.max(1, Math.ceil(target / 4)) : (target / 4);
+                best = { max: fallbackStep * 4, step: fallbackStep, count: 4 };
+            }
+
+            const ticks = [];
+            for (let i = 1; i <= best.count; i++) {
+                ticks.push({
+                    ratio: i / best.count,
+                    value: Number((best.step * i).toPrecision(10))
+                });
+            }
+
+            return { max: best.max, step: best.step, count: best.count, ticks };
+        }
+
+        function formatNiceAxisNumber(val) {
+            const n = Number(val || 0);
+            if (!Number.isFinite(n)) return '0';
+            if (Math.abs(n - Math.round(n)) < 1e-6) {
+                return Math.round(n).toLocaleString('id-ID');
+            }
+            return Number(n.toFixed(2)).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+        }
+
         function morningPriorityTable(items, companies, exportBase, waMeta) {
             return {
                 items: items || [],
@@ -1797,6 +1906,7 @@
                 chartItems: [],
                 pageItems: [],
                 yMax: 100,
+                yTicks: [],
                 materialBarsCache: {},
                 stackedCache: {},
 
@@ -1923,9 +2033,9 @@
                 },
                 formatAxisTick(val) {
                     if (this.scaleMode === 'days') {
-                        return this.fmtCompactNum(val) + ' Hr';
+                        return formatNiceAxisNumber(val) + ' Hr';
                     }
-                    return String(Math.round(Number(val || 0)));
+                    return formatNiceAxisNumber(val);
                 },
                 fgPlotVal(it) {
                     const raw = this.activeStock(it);
@@ -2061,7 +2171,7 @@
                     const pageList = list.slice(start, start + per);
 
                     const barsCache = {};
-                    let maxVal = this.scaleMode === 'days' ? 2.5 : 10;
+                    let maxVal = 0;
 
                     for (let i = 0; i < pageList.length; i++) {
                         const it = pageList[i];
@@ -2089,13 +2199,17 @@
                     this.chartItems = list;
                     this.pageItems = pageList;
 
-                    if (pageList.length === 0) {
-                        this.yMax = this.scaleMode === 'days' ? 5 : 100;
-                    } else if (this.scaleMode === 'days') {
-                        this.yMax = Math.ceil(maxVal * 1.15 * 2) / 2;
-                    } else {
-                        this.yMax = Math.ceil(maxVal * 1.15);
-                    }
+                    const axis = pageList.length === 0
+                        ? computeNiceAxis(0, {
+                            integerOnly: this.scaleMode !== 'days',
+                            fallbackMax: this.scaleMode === 'days' ? 4 : 100
+                        })
+                        : computeNiceAxis(maxVal, {
+                            integerOnly: this.scaleMode !== 'days' && (maxVal <= 0 || maxVal >= 4),
+                            fallbackMax: this.scaleMode === 'days' ? 4 : 10
+                        });
+                    this.yMax = axis.max;
+                    this.yTicks = axis.ticks;
 
                     const nextStacked = {};
                     for (let i = 0; i < pageList.length; i++) {
@@ -2323,6 +2437,7 @@
                 pageDistItems: [],
                 selectedItem: null,
                 distYMax: 100,
+                distYTicks: [],
                 distStackedCache: {},
                 expandedWipKeys: {},
 
@@ -2440,9 +2555,9 @@
                 },
                 formatDistAxisTick(val) {
                     if (this.scaleMode === 'days') {
-                        return this.fmtCompactNum(val) + ' Hr';
+                        return formatNiceAxisNumber(val) + ' Hr';
                     }
-                    return String(Math.round(Number(val || 0)));
+                    return formatNiceAxisNumber(val);
                 },
                 distTotalLabel(it) {
                     if (this.scaleMode === 'days') {
@@ -2549,7 +2664,7 @@
                     const start = (this.page - 1) * per;
                     const pageList = list.slice(start, start + per);
 
-                    let maxVal = this.scaleMode === 'days' ? 2.5 : 10;
+                    let maxVal = 0;
                     for (let i = 0; i < pageList.length; i++) {
                         const tot = this.dsTotalPlotVal(pageList[i]);
                         if (tot > maxVal) maxVal = tot;
@@ -2558,13 +2673,17 @@
                     this.distItems = list;
                     this.pageDistItems = pageList;
 
-                    if (pageList.length === 0) {
-                        this.distYMax = this.scaleMode === 'days' ? 5 : 100;
-                    } else if (this.scaleMode === 'days') {
-                        this.distYMax = Math.ceil(maxVal * 1.15 * 2) / 2;
-                    } else {
-                        this.distYMax = Math.ceil(maxVal * 1.15);
-                    }
+                    const axis = pageList.length === 0
+                        ? computeNiceAxis(0, {
+                            integerOnly: this.scaleMode !== 'days',
+                            fallbackMax: this.scaleMode === 'days' ? 4 : 100
+                        })
+                        : computeNiceAxis(maxVal, {
+                            integerOnly: this.scaleMode !== 'days' && (maxVal <= 0 || maxVal >= 4),
+                            fallbackMax: this.scaleMode === 'days' ? 4 : 10
+                        });
+                    this.distYMax = axis.max;
+                    this.distYTicks = axis.ticks;
 
                     const nextSegs = {};
                     for (let i = 0; i < pageList.length; i++) {
@@ -2695,10 +2814,12 @@
                 activeMonthsLegend: [],
                 monthColorMap: {},
                 companyGroups: [],
-                compYMax: 5,
+                compYMax: 4,
+                compYTicks: [],
                 partFrequencyList: [],
                 reasonGroups: [],
-                reasonYMax: 5,
+                reasonYMax: 4,
+                reasonYTicks: [],
                 reasonSummaryList: [],
 
                 init() {
@@ -2741,6 +2862,9 @@
                 },
                 tyClass(t) {
                     return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : t);
+                },
+                formatDelayAxisTick(val) {
+                    return formatNiceAxisNumber(val);
                 },
                 refreshDelayData() {
                     const filtered = this.delays.filter(d => {
@@ -2849,7 +2973,7 @@
                     });
                     this.monthColorMap = colorMap;
 
-                    let cMax = 4;
+                    let cMax = 0;
                     this.companyGroups = Object.values(compMap)
                         .map(g => {
                             const months = Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key));
@@ -2857,11 +2981,13 @@
                             return { ...g, months };
                         })
                         .sort((a, b) => b.total - a.total);
-                    this.compYMax = Math.ceil(cMax * 1.15);
+                    const compAxis = computeNiceAxis(cMax, { integerOnly: true, fallbackMax: 4 });
+                    this.compYMax = compAxis.max;
+                    this.compYTicks = compAxis.ticks;
 
                     this.partFrequencyList = Object.values(partMap).sort((a, b) => b.count - a.count);
 
-                    let rMax = 4;
+                    let rMax = 0;
                     this.reasonGroups = Object.values(reasonMap)
                         .map(g => {
                             const months = Object.values(g.monthMap).sort((a, b) => a.month_key.localeCompare(b.month_key));
@@ -2869,7 +2995,9 @@
                             return { ...g, months };
                         })
                         .sort((a, b) => b.total - a.total);
-                    this.reasonYMax = Math.ceil(rMax * 1.15);
+                    const reasonAxis = computeNiceAxis(rMax, { integerOnly: true, fallbackMax: 4 });
+                    this.reasonYMax = reasonAxis.max;
+                    this.reasonYTicks = reasonAxis.ticks;
 
                     this.reasonSummaryList = Object.values(reasonSumMap)
                         .map(g => ({
