@@ -714,8 +714,40 @@ class ExportController extends Controller
      */
     public function lotTracers(Request $request)
     {
+        $historyPeriod = $this->resolveHistoryPeriod($request, 'all');
+
         $query = LotTracer::with(['process', 'materialItem', 'targetItem', 'finishedBy'])
             ->orderByDesc('id');
+
+        // Selaras dengan LotTracerController::index(): Lot ON PROGRESS selalu dimuat penuh;
+        // bila parameter period (30d / 90d / month) dikirim, batasi hanya Lot FINISH sesuai periode
+        if (in_array($historyPeriod['period'], ['30d', '90d', 'month'], true)) {
+            $fromDt = $historyPeriod['from_dt'];
+            $toDt   = $historyPeriod['to_dt'];
+
+            $query->where(function ($q) use ($fromDt, $toDt) {
+                $q->where('status_lot', 'ON PROGRESS')
+                  ->orWhere(function ($finQ) use ($fromDt, $toDt) {
+                      $finQ->where('status_lot', 'FINISH');
+
+                      if ($fromDt) {
+                          $finQ->where(function ($dtQ) use ($fromDt) {
+                              $dtQ->where('finished_at', '>=', $fromDt)
+                                  ->orWhere('created_at', '>=', $fromDt);
+                          });
+                      }
+                      if ($toDt) {
+                          $finQ->where(function ($dtQ) use ($toDt) {
+                              $dtQ->where('finished_at', '<=', $toDt)
+                                  ->orWhere(function ($sub) use ($toDt) {
+                                      $sub->whereNull('finished_at')
+                                          ->where('created_at', '<=', $toDt);
+                                  });
+                          });
+                      }
+                  });
+            });
+        }
 
         if ($request->filled('status')) {
             $query->where('status_lot', $request->query('status'));
@@ -781,17 +813,27 @@ class ExportController extends Controller
             })->values();
         }
 
+        // Preload sibling Lot & daftar BOM sebelum filter kata kunci agar komponen pendamping & tipe BOM ikut terindeks (0 N+1)
+        LotTracer::preloadForCollection($records);
+
         $q = mb_strtolower(trim((string) $request->query('q', '')), 'UTF-8');
         if ($q !== '') {
             $records = $records->filter(function ($lt) use ($q, $groupMetaByLot) {
                 $meta     = $groupMetaByLot->get($lt->lot_number);
                 $closedBy = ($meta && ($meta['finished_by_name'] ?? '-') !== '-') ? $meta['finished_by_name'] : '';
+                $compText = collect($lt->companion_items)
+                    ->map(fn ($c) => trim(($c['part_no'] ?? '') . ' ' . ($c['part_name'] ?? '')))
+                    ->filter()
+                    ->implode(' ');
+
                 $haystack = mb_strtolower(implode(' ', [
                     $lt->lot_number,
                     $lt->bom_group,
+                    $this->resolveBomType($lt->bom_group),
                     $lt->process?->process_name ?? '',
                     $lt->materialItem?->part_no ?? '',
                     $lt->materialItem?->part_name ?? '',
+                    $compText,
                     $lt->targetItem?->part_no ?? '',
                     $lt->targetItem?->part_name ?? '',
                     $closedBy,
@@ -804,10 +846,10 @@ class ExportController extends Controller
             $records = $records->filter(fn ($lt) => $lt->is_coil)->values();
         }
 
-        // Preload sibling Lot & daftar BOM dalam 2 query untuk menghindari N+1 di loop export
-        LotTracer::preloadForCollection($records);
-
         $filterParts = [];
+        if ($startDate === '' && $endDate === '' && in_array($historyPeriod['period'], ['30d', '90d', 'month'], true)) {
+            $filterParts[] = 'Periode: Aktif + ' . $historyPeriod['label'];
+        }
         if ($q !== '') {
             $filterParts[] = 'Pencarian: "' . trim((string) $request->query('q')) . '"';
         }
@@ -1558,8 +1600,8 @@ class ExportController extends Controller
                 ];
             }
 
-            $gt           = $recap['totals'];
-            $recapTotals  = !empty($recapRows) ? [
+            $gt          = $recap['totals'];
+            $recapTotals = !empty($recapRows) ? [
                 '',
                 'GRAND TOTAL',
                 $gt['summary_text'],
@@ -1996,8 +2038,12 @@ class ExportController extends Controller
             });
         }
         if ($endDate !== '') {
-            $query->where(function ($sub) use ($endDate) {
-                $sub->where('incident_date', '<=', $endDate . ' 23:59:59')
+            // MySQL/MariaDB menggunakan tipe DATE murni; SQLite menyimpan cast 'date' sebagai 'Y-m-d 00:00:00'
+            $isMySql     = in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true);
+            $incidentEnd = $isMySql ? $endDate : ($endDate . ' 23:59:59');
+
+            $query->where(function ($sub) use ($incidentEnd, $endDate) {
+                $sub->where('incident_date', '<=', $incidentEnd)
                     ->orWhere(function ($fallback) use ($endDate) {
                         $fallback->whereNull('incident_date')
                             ->where('date_time', '<=', $endDate . ' 23:59:59');
@@ -2657,7 +2703,12 @@ class ExportController extends Controller
             return $records;
         }
 
-        $allBoms = ($q !== '' && $records->isNotEmpty())
+        $needsBomLookup = $records->isNotEmpty() && (
+            $q !== ''
+            || ($bomType !== '' && $records->contains(fn ($r) => trim((string) ($r->bom_group ?? '')) === ''))
+        );
+
+        $allBoms = $needsBomLookup
             ? Bom::withTrashed()
                 ->with('inputItem')
                 ->orderByRaw('deleted_at IS NULL DESC')
@@ -2666,20 +2717,25 @@ class ExportController extends Controller
             : null;
 
         return $records->filter(function ($r) use ($q, $bomType, $allBoms) {
-            $resolvedType = $this->resolveBomType($r->bom_group);
+            $meta = null;
+            if ($allBoms !== null && $r->material_item_id && $r->target_item_id) {
+                $meta = Bom::resolveMeta((int) $r->material_item_id, (int) $r->target_item_id, $allBoms, $r->bom_group);
+            }
+
+            $resolvedType = trim((string) ($r->bom_group ?? '')) !== ''
+                ? $this->resolveBomType($r->bom_group)
+                : ($meta['bom_type'] ?? 'SINGLE');
+
             if ($bomType !== '' && $resolvedType !== $bomType) {
                 return false;
             }
             if ($q !== '') {
                 $companionText = '';
-                if ($allBoms !== null && $r->material_item_id && $r->target_item_id) {
-                    $meta = Bom::resolveMeta((int) $r->material_item_id, (int) $r->target_item_id, $allBoms, $r->bom_group);
-                    if ($meta['companions']->isNotEmpty()) {
-                        $companionText = $meta['companions']
-                            ->map(fn ($cb) => trim(($cb->inputItem?->part_no ?? '') . ' ' . ($cb->inputItem?->part_name ?? '')))
-                            ->filter()
-                            ->implode(' ');
-                    }
+                if ($meta !== null && $meta['companions']->isNotEmpty()) {
+                    $companionText = $meta['companions']
+                        ->map(fn ($cb) => trim(($cb->inputItem?->part_no ?? '') . ' ' . ($cb->inputItem?->part_name ?? '')))
+                        ->filter()
+                        ->implode(' ');
                 }
 
                 $haystack = mb_strtolower(implode(' ', [

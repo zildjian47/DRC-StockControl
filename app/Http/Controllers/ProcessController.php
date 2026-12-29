@@ -6,6 +6,8 @@ use App\Models\Bom;
 use App\Models\LotTracer;
 use App\Models\Process;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 
 class ProcessController extends Controller
 {
@@ -43,10 +45,20 @@ class ProcessController extends Controller
             'process_code.unique'   => 'Kode proses tersebut sudah digunakan oleh proses lain.',
         ]);
 
-        Process::create([
-            'process_name' => $request->process_name,
-            'process_code' => $request->process_code,
-        ]);
+        try {
+            Process::create([
+                'process_name' => $request->process_name,
+                'process_code' => $request->process_code,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan proses manufaktur baru.', [
+                'user_id'      => Auth::id(),
+                'process_name' => $request->process_name,
+                'error'        => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan proses manufaktur. Silakan coba lagi.');
+        }
 
         return redirect()->route('processes.index')->with('success', 'Proses manufaktur berhasil ditambahkan.');
     }
@@ -75,10 +87,20 @@ class ProcessController extends Controller
             return back()->withInput()->with('error', 'Kode proses tidak dapat diubah karena sudah digunakan pada riwayat Lot Tracer.');
         }
 
-        $process->update([
-            'process_name' => $request->process_name,
-            'process_code' => $request->process_code,
-        ]);
+        try {
+            $process->update([
+                'process_name' => $request->process_name,
+                'process_code' => $request->process_code,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui proses manufaktur.', [
+                'user_id'    => Auth::id(),
+                'process_id' => $process->id,
+                'error'      => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui proses manufaktur. Silakan coba lagi.');
+        }
 
         return redirect()->route('processes.index')->with('success', 'Data proses berhasil diperbarui.');
     }
@@ -93,7 +115,18 @@ class ProcessController extends Controller
             return back()->with('error', 'Proses tidak dapat dihapus karena sudah digunakan pada BOM (aktif/arsip) atau Lot Tracer.');
         }
 
-        $process->delete();
+        try {
+            $process->delete();
+        } catch (\Throwable $e) {
+            Log::error('Gagal menghapus proses manufaktur.', [
+                'user_id'    => Auth::id(),
+                'process_id' => $process->id,
+                'error'      => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat menghapus proses manufaktur. Silakan coba lagi.');
+        }
+
         return redirect()->route('processes.index')->with('success', 'Proses berhasil dihapus.');
     }
 }

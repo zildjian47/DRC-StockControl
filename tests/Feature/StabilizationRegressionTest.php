@@ -2301,4 +2301,392 @@ class StabilizationRegressionTest extends TestCase
         }
     }
 
+    public function test_audit_batch1_bom_opsi1_blocks_duplicate_active_pair_on_store_and_restore_while_allowing_shared_and_separating(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP-B1', 'company_name' => 'PT Supplier B1', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS-B1', 'company_name' => 'PT Customer B1', 'type_company' => 'CUSTOMER']);
+        $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+        $sheet1 = Item::create(['part_no' => 'RM-B1-1', 'part_name' => 'SHEET B1 A', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $sheet2 = Item::create(['part_no' => 'RM-B1-2', 'part_name' => 'SHEET B1 B', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $partA  = Item::create(['part_no' => 'FG-B1-A', 'part_name' => 'PART A', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+        $partB  = Item::create(['part_no' => 'FG-B1-B', 'part_name' => 'PART B', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+        $partC  = Item::create(['part_no' => 'FG-B1-C', 'part_name' => 'PART C', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        // 1. Separating / Multi-Output (1 Sheet -> Part A + Part B dalam 1 resep) -> DITERIMA
+        $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $pStamp->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $sheet1->id]],
+            'outputs'       => [
+                ['item_id' => $partA->id, 'usages' => [0 => '1']],
+                ['item_id' => $partB->id, 'usages' => [0 => '1']],
+            ],
+        ])->assertSessionHas('success');
+        $this->assertDatabaseCount('boms', 2);
+
+        // 2. Opsi 1: Multi-Output beririsan (Sheet 1 -> Part A + Part C) -> DITOLAK karena pasangan Sheet 1 -> Part A sudah aktif
+        $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $pStamp->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $sheet1->id]],
+            'outputs'       => [
+                ['item_id' => $partA->id, 'usages' => [0 => '1']],
+                ['item_id' => $partC->id, 'usages' => [0 => '1']],
+            ],
+        ])->assertSessionHas('error');
+        $this->assertStringContainsString('sudah terdaftar', (string) session('error'));
+        $this->assertDatabaseCount('boms', 2);
+
+        // 3. Shared RM untuk target output berbeda (Sheet 1 -> Part C) -> DITERIMA
+        $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $pStamp->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $sheet1->id]],
+            'outputs'       => [['item_id' => $partC->id, 'usages' => [0 => '1']]],
+        ])->assertSessionHas('success');
+        $this->assertDatabaseCount('boms', 3);
+
+        // 4. Material alternatif (Sheet 2 -> Part A) -> DITERIMA
+        $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $pStamp->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $sheet2->id]],
+            'outputs'       => [['item_id' => $partA->id, 'usages' => [0 => '1']]],
+        ])->assertSessionHas('success');
+        $this->assertDatabaseCount('boms', 4);
+
+        // 5. Nonaktifkan BOM 1 (berriwayat Lot), buat BOM pengganti Sheet 1 -> Part A, lalu uji guard Restore
+        $bom1 = Bom::where('input_item_id', $sheet1->id)->where('output_item_id', $partA->id)->firstOrFail();
+        LotTracer::create([
+            'lot_number'          => '26LS9101',
+            'bom_group'           => $bom1->bom_group,
+            'process_id'          => $pStamp->id,
+            'material_item_id'    => $sheet1->id,
+            'target_item_id'      => $partA->id,
+            'qty_material_out'    => 10,
+            'qty_material_return' => 0,
+            'target_qty_estimasi' => 10,
+            'actual_qty_prod'     => 0,
+            'qty_ng'              => 0,
+            'qty_wip'             => 10,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        $this->actingAs($ppic)->delete(route('boms.destroy', $bom1->id))->assertSessionHas('success');
+        $this->assertSoftDeleted('boms', ['id' => $bom1->id]);
+
+        $this->actingAs($ppic)->post(route('boms.store'), [
+            'process_id'    => $pStamp->id,
+            'trigger_index' => 0,
+            'inputs'        => [['item_id' => $sheet1->id]],
+            'outputs'       => [['item_id' => $partA->id, 'usages' => [0 => '0.5']]],
+        ])->assertSessionHas('success');
+
+        $bomReplacement = Bom::where('input_item_id', $sheet1->id)->where('output_item_id', $partA->id)->firstOrFail();
+
+        // Restore BOM 1 ditolak selama penggantinya masih aktif
+        $this->actingAs($ppic)->post(route('boms.restore', $bom1->id))->assertSessionHas('error');
+        $this->assertStringContainsString('sudah aktif', (string) session('error'));
+        $this->assertSoftDeleted('boms', ['id' => $bom1->id]);
+
+        // Hapus BOM pengganti (belum dipakai -> forceDelete, tidak salah mewarisi histori bom_group lama) lalu Restore BOM 1
+        $this->actingAs($ppic)->delete(route('boms.destroy', $bomReplacement->id))->assertSessionHas('success');
+        $this->assertDatabaseMissing('boms', ['id' => $bomReplacement->id]);
+
+        $this->actingAs($ppic)->post(route('boms.restore', $bom1->id))->assertSessionHas('success');
+        $this->assertNull($bom1->fresh()->deleted_at);
+    }
+
+    public function test_audit_batch1_and_2_legacy_bom_group_isolation_on_destroy_restore_resolve_meta_and_material_out(): void
+    {
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP-B2', 'company_name' => 'PT Supplier B2', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS-B2', 'company_name' => 'PT Customer B2', 'type_company' => 'CUSTOMER']);
+        $pAssy    = Process::create(['process_name' => 'ASSY', 'process_code' => 'A']);
+
+        $rmLegacy   = Item::create(['part_no' => 'RM-LG2', 'part_name' => 'RM LEGACY 2', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $rmModern   = Item::create(['part_no' => 'RM-MD2', 'part_name' => 'RM MODERN 2', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $compLegacy = Item::create(['part_no' => 'KM-LG2', 'part_name' => 'NUT LEGACY 2', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+        $compModern = Item::create(['part_no' => 'KM-MD2', 'part_name' => 'NUT MODERN 2', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+        $fg         = Item::create(['part_no' => 'FG-IS2', 'part_name' => 'ASSY ISOLASI 2', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        foreach ([$rmLegacy, $rmModern, $compLegacy, $compModern] as $it) {
+            InventoryStock::create(['item_id' => $it->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
+        }
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        // BOM Legacy (bom_group = null) & BOM Baru (MI-9-MOD01) berbagi process_id dan output_item_id yang sama
+        $legTrig = Bom::create([
+            'bom_group' => null, 'process_id' => $pAssy->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rmLegacy->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+        $legComp = Bom::create([
+            'bom_group' => null, 'process_id' => $pAssy->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $compLegacy->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false,
+        ]);
+        $modTrig = Bom::create([
+            'bom_group' => 'MI-9-MOD01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $rmModern->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+        ]);
+        $modComp = Bom::create([
+            'bom_group' => 'MI-9-MOD01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id,
+            'input_item_id' => $compModern->id, 'qty_usage' => 3, 'qty_usage_display' => '3', 'is_trigger' => false,
+        ]);
+
+        // 1. Bom::resolveMeta() memisahkan pendamping legacy vs modern & mengoreksi fallback group
+        $allBoms      = Bom::withTrashed()->orderByRaw('deleted_at IS NULL DESC')->orderBy('id', 'asc')->get();
+        $metaLegacy   = Bom::resolveMeta($rmLegacy->id, $fg->id, $allBoms, null);
+        $metaFallback = Bom::resolveMeta($rmLegacy->id, $fg->id, $allBoms, 'NON-EXISTENT-GROUP');
+
+        $this->assertNull($metaLegacy['bom_group']);
+        $this->assertSame([$compLegacy->id], $metaLegacy['companions']->pluck('input_item_id')->all());
+        $this->assertNull($metaFallback['bom_group']);
+        $this->assertSame([$compLegacy->id], $metaFallback['companions']->pluck('input_item_id')->all());
+
+        // 2. MaterialOutController::lookup() step 2 hanya memuat pendamping legacy (tidak bocor ke compModern)
+        $lookup = $this->actingAs($ppic)->getJson(route('material_outs.lookup', [
+            'step'             => 2,
+            'code'             => 'ITEM:' . $fg->id,
+            'material_item_id' => $rmLegacy->id,
+        ]))->assertOk()->assertJsonPath('ok', true);
+
+        $compIds = collect($lookup->json('candidate_groups.0.companions'))->pluck('input_item_id')->all();
+        $this->assertSame([$compLegacy->id], $compIds);
+
+        // 3. BomController::destroy() & restore() pada BOM legacy tidak boleh menyentuh MI-9-MOD01
+        LotTracer::create([
+            'lot_number'          => '26LA9201',
+            'bom_group'           => null,
+            'process_id'          => $pAssy->id,
+            'material_item_id'    => $rmLegacy->id,
+            'target_item_id'      => $fg->id,
+            'qty_material_out'    => 10,
+            'qty_material_return' => 0,
+            'target_qty_estimasi' => 10,
+            'actual_qty_prod'     => 0,
+            'qty_ng'              => 0,
+            'qty_wip'             => 10,
+            'status_lot'          => 'ON PROGRESS',
+        ]);
+
+        $this->actingAs($ppic)->delete(route('boms.destroy', $legTrig->id))->assertSessionHas('success');
+        $this->assertSoftDeleted('boms', ['id' => $legTrig->id]);
+        $this->assertSoftDeleted('boms', ['id' => $legComp->id]);
+        $this->assertNull($modTrig->fresh()->deleted_at);
+        $this->assertNull($modComp->fresh()->deleted_at);
+
+        $this->actingAs($ppic)->post(route('boms.restore', $legTrig->id))->assertSessionHas('success');
+        $this->assertNull($legTrig->fresh()->deleted_at);
+        $this->assertNull($legComp->fresh()->deleted_at);
+        $this->assertNull($modTrig->fresh()->deleted_at);
+        $this->assertNull($modComp->fresh()->deleted_at);
+    }
+
+    public function test_audit_batch2_client_side_filters_not_truncated_by_sql_and_company_ordering(): void
+    {
+        $this->withoutVite();
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP-Z', 'company_name' => 'PT Supplier Z', 'type_company' => 'SUPPLIER']);
+            $internal = Company::create(['company_code' => 'INT-M', 'company_name' => 'PT Internal M', 'type_company' => 'INTERNAL']);
+            $customer = Company::create(['company_code' => 'CUS-A', 'company_name' => 'PT Customer A', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-B2F', 'part_name' => 'SHEET B2F', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-B2F', 'part_name' => 'PART B2F', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 50, 'status_stock' => 'NORMAL STOCK']);
+
+            \App\Models\StockAdjustment::create([
+                'date_time' => now()->copy()->subHours(2), 'item_id' => $rm->id, 'user_id' => $ppic->id,
+                'qty_system' => 50, 'qty_actual' => 50, 'qty_diff' => 0, 'adjustment_type' => 'STOCK OPNAME', 'notes' => 'STO',
+            ]);
+            \App\Models\StockAdjustment::create([
+                'date_time' => now()->copy()->subHour(), 'item_id' => $rm->id, 'user_id' => $ppic->id,
+                'qty_system' => 50, 'qty_actual' => 48, 'qty_diff' => -2, 'adjustment_type' => 'LOSS', 'notes' => 'Hilang',
+            ]);
+
+            ProductionNg::create([
+                'date_time' => now()->copy()->subHours(2), 'lot_number' => '26LS9210', 'item_id' => $fg->id,
+                'user_id' => $ppic->id, 'qty_ng' => 1, 'problem_reason' => 'MATERIAL', 'qty_check' => 'TERCATAT',
+            ]);
+            ProductionNg::create([
+                'date_time' => now()->copy()->subHour(), 'lot_number' => '26LS9210', 'item_id' => $fg->id,
+                'user_id' => $ppic->id, 'qty_ng' => 2, 'problem_reason' => 'PROSES', 'qty_check' => 'TERCATAT',
+            ]);
+
+            \App\Models\ProblemDelay::create([
+                'incident_date' => '2026-12-22', 'date_time' => now(), 'company_id' => $customer->id,
+                'item_id' => $fg->id, 'user_id' => $ppic->id, 'problem_reason' => 'MATERIAL',
+            ]);
+            \App\Models\ProblemDelay::create([
+                'incident_date' => '2026-12-20', 'date_time' => now()->copy()->subDays(2), 'company_id' => $customer->id,
+                'item_id' => $fg->id, 'user_id' => $ppic->id, 'problem_reason' => 'QC',
+            ]);
+
+            // 1. Urutan Master Companies seragam CUSTOMER -> INTERNAL -> SUPPLIER
+            $compResp = $this->actingAs($ppic)->get(route('companies.index'))->assertOk();
+            $this->assertSame(['CUSTOMER', 'INTERNAL', 'SUPPLIER'], $compResp->viewData('companies')->pluck('type_company')->all());
+
+            // 2. StockAdjustmentController::index() tidak memangkas kategori lewat SQL; initialAdjType tetap meneruskan query
+            $adjResp = $this->actingAs($ppic)->get(route('stock_adjustments.index', [
+                'adjustment_type' => 'LOSS',
+                'search'          => 'TIDAK-ADA',
+            ]))->assertOk();
+            $this->assertCount(2, $adjResp->viewData('adjustments'));
+            $this->assertSame('LOSS', $adjResp->viewData('initialAdjType'));
+
+            // 3. ProductionNgController::index() tidak memangkas kategori lewat SQL
+            $ngResp = $this->actingAs($ppic)->get(route('production_ngs.index', [
+                'problem_reason' => 'MATERIAL',
+                'search'         => 'TIDAK-ADA',
+            ]))->assertOk();
+            $this->assertCount(2, $ngResp->viewData('ngs'));
+
+            // 4. ProblemDelayController::index() memuat semua kategori + incident_date hari ini + urutan perusahaan seragam
+            $delResp = $this->actingAs($ppic)->get(route('problem_delays.index', [
+                'problem_reason' => 'MATERIAL',
+                'search'         => 'TIDAK-ADA',
+            ]))->assertOk();
+            $this->assertCount(2, $delResp->viewData('delays'));
+            $this->assertSame(['CUSTOMER', 'INTERNAL', 'SUPPLIER'], $delResp->viewData('companies')->pluck('type_company')->all());
+
+            $delToday = $this->actingAs($ppic)->get(route('problem_delays.index', [
+                'start_date' => '2026-12-22',
+                'end_date'   => '2026-12-22',
+            ]))->assertOk();
+            $this->assertCount(1, $delToday->viewData('delays'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_audit_batch3_and_4_lot_tracer_export_period_sync_and_pdf_07_wip_consistency(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 22, 10, 0, 0, config('app.timezone')));
+
+        try {
+            $ppic     = $this->createPpic();
+            $supplier = Company::create(['company_code' => 'SUP-B3', 'company_name' => 'PT Supplier B3', 'type_company' => 'SUPPLIER']);
+            $customer = Company::create(['company_code' => 'CUS-B3', 'company_name' => 'PT Customer B3', 'type_company' => 'CUSTOMER']);
+            $pStamp   = Process::create(['process_name' => 'STAMPING', 'process_code' => 'S']);
+
+            $rm = Item::create(['part_no' => 'RM-B3', 'part_name' => 'SHEET B3', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+            $fg = Item::create(['part_no' => 'FG-B3', 'part_name' => 'PART B3', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+            InventoryStock::create(['item_id' => $rm->id, 'current_stock' => 60, 'status_stock' => 'NORMAL STOCK']);
+            InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 10, 'status_stock' => 'NORMAL STOCK']);
+
+            Bom::create([
+                'bom_group' => 'SG-B3-01', 'process_id' => $pStamp->id, 'output_item_id' => $fg->id,
+                'input_item_id' => $rm->id, 'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true,
+            ]);
+
+            $makeLot = function (string $lotNo, string $status, Carbon $createdAt, ?Carbon $finishedAt = null, float $qtyOut = 20, float $wip = 0) use ($pStamp, $rm, $fg, $ppic): LotTracer {
+                $lot = LotTracer::create([
+                    'lot_number'          => $lotNo,
+                    'bom_group'           => 'SG-B3-01',
+                    'process_id'          => $pStamp->id,
+                    'material_item_id'    => $rm->id,
+                    'target_item_id'      => $fg->id,
+                    'qty_material_out'    => $qtyOut,
+                    'qty_material_return' => 0,
+                    'target_qty_estimasi' => $qtyOut,
+                    'actual_qty_prod'     => max(0, $qtyOut - $wip),
+                    'qty_ng'              => 0,
+                    'qty_wip'             => $wip,
+                    'status_lot'          => $status,
+                    'finished_at'         => $finishedAt,
+                    'finished_by'         => $finishedAt ? $ppic->id : null,
+                ]);
+                DB::table('lot_tracers')->where('id', $lot->id)->update([
+                    'created_at' => $createdAt,
+                    'updated_at' => $finishedAt ?? $createdAt,
+                ]);
+                return $lot->fresh();
+            };
+
+            // 1. Lot ON PROGRESS dibuka 08:30 hari ini (WIP Live = 40, WIP 07:00 = 0)
+            MaterialOut::create([
+                'date_time'        => Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')),
+                'user_id'          => $ppic->id,
+                'material_item_id' => $rm->id,
+                'target_item_id'   => $fg->id,
+                'lot_number'       => '26LS9301',
+                'bom_group'        => 'SG-B3-01',
+                'qty'              => 40,
+                'qty_check'        => 'TERCATAT',
+            ]);
+            $makeLot('26LS9301', 'ON PROGRESS', Carbon::create(2026, 12, 22, 8, 30, 0, config('app.timezone')), null, 40, 40);
+            // 2. Lot FINISH baru ditutup 5 hari lalu (masuk 30d & all)
+            $makeLot('26LS9302', 'FINISH', now()->copy()->subDays(10), now()->copy()->subDays(5));
+            // 3. Lot FINISH lama ditutup 60 hari lalu (keluar dari 30d, masuk all)
+            $makeLot('26JS9303', 'FINISH', now()->copy()->subDays(70), now()->copy()->subDays(60));
+
+            $readLotCol = function ($resp): array {
+                $tmp = tempnam(sys_get_temp_dir(), 'lt_p_');
+                file_put_contents($tmp, $resp->streamedContent());
+                try {
+                    $sheet = IOFactory::load($tmp)->getActiveSheet();
+                    $vals  = [];
+                    for ($r = 6; $r <= $sheet->getHighestDataRow(); $r++) {
+                        $vals[] = (string) $sheet->getCell("B{$r}")->getValue();
+                    }
+                    return $vals;
+                } finally {
+                    @unlink($tmp);
+                }
+            };
+
+            // Export Lot Tracer period=30d hanya memuat ON PROGRESS + FINISH 30 hari terakhir
+            $exp30 = $this->actingAs($ppic)->get(route('exports.lot_tracers', ['period' => '30d']))->assertOk();
+            $lots30 = $readLotCol($exp30);
+            $this->assertContains('26LS9301', $lots30);
+            $this->assertContains('26LS9302', $lots30);
+            $this->assertNotContains('26JS9303', $lots30);
+
+            // Export Lot Tracer period=all memuat seluruh Lot
+            $expAll  = $this->actingAs($ppic)->get(route('exports.lot_tracers', ['period' => 'all']))->assertOk();
+            $lotsAll = $readLotCol($expAll);
+            $this->assertContains('26LS9301', $lotsAll);
+            $this->assertContains('26LS9302', $lotsAll);
+            $this->assertContains('26JS9303', $lotsAll);
+
+            // PDF stock-snapshot mode 07:00 menampilkan header WIP 07:00 dan nilai WIP 07:00 (= 0), bukan WIP Live (= 40)
+            $built   = app(StockSnapshotService::class)->buildAll();
+            $fgItems = $built['items']->where('id', $fg->id)->values();
+            $this->assertEquals(40.0, (float) $fgItems->first()['wip_active']);
+            $this->assertEquals(0.0, (float) $fgItems->first()['wip_07']);
+
+            $html07 = view('exports.pdf.stock-snapshot', [
+                'title'         => 'Laporan Posisi Stock 07:00 (Dashboard)',
+                'sourceLabel'   => 'Dashboard — Stock 07:00',
+                'filterSummary' => 'Mode: Stock 07:00',
+                'cutoffLabel'   => $built['cutoff_label'],
+                'snapshotMode'  => '07',
+                'items'         => $fgItems,
+                'summary'       => ['total' => 1, 'empty' => 0, 'very_low' => 0, 'low' => 0, 'normal' => 1, 'overstock' => 0],
+                'exportedAt'    => '22 Des 2026, 10:00 WIB',
+                'exportedBy'    => 'Admin PPIC',
+            ])->render();
+
+            $this->assertStringContainsString('WIP 07:00', $html07);
+            $this->assertDoesNotMatchRegularExpression('/<td[^>]*>\s*40\s*<\/td>/', $html07);
+
+            $pdfResp = $this->actingAs($ppic)->get(route('exports.stock', [
+                'format'        => 'pdf',
+                'source'        => 'dashboard_stock_07',
+                'snapshot_mode' => '07',
+            ]))->assertOk();
+            $this->assertStringContainsString('application/pdf', (string) $pdfResp->headers->get('Content-Type'));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
 }

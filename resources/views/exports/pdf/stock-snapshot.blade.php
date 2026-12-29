@@ -81,13 +81,13 @@
             <tr>
                 <th class="text-center" style="width:3%;">No</th>
                 <th style="width:10%;">Part No</th>
-                <th style="width:18%;">Part Name</th>
+                <th style="width:17%;">Part Name</th>
                 <th class="text-center" style="width:7%;">Tipe</th>
                 <th class="text-center" style="width:5%;">UOM</th>
                 <th style="width:8%;">Perusahaan</th>
                 <th class="text-right" style="width:7%;">Stock 07:00</th>
                 <th class="text-right" style="width:7%;">Current</th>
-                <th class="text-right" style="width:5%;">WIP</th>
+                <th class="text-right" style="width:6%;">{{ $snapshotMode === '07' ? 'WIP 07:00' : 'WIP' }}</th>
                 <th class="text-right" style="width:5%;">Std 1</th>
                 <th class="text-right" style="width:5%;">Std 2</th>
                 <th class="text-right" style="width:5%;">Std 3</th>
@@ -100,6 +100,7 @@
                 @php
                     $activeStatus = $snapshotMode === '07' ? $r['status_07'] : $r['status_stock'];
                     $activeRatio  = $snapshotMode === '07' ? $r['ratio_07'] : $r['ratio_stock'];
+                    $activeWip    = $snapshotMode === '07' ? ($r['wip_07'] ?? $r['wip_active']) : $r['wip_active'];
                 @endphp
                 <tr>
                     <td class="text-center num">{{ $idx + 1 }}</td>
@@ -110,7 +111,7 @@
                     <td>{{ $r['company_code'] }}</td>
                     <td class="text-right num {{ $snapshotMode === '07' ? 'bold' : '' }}">{{ $fmtNum($r['stock_07']) }}</td>
                     <td class="text-right num {{ $snapshotMode === 'now' ? 'bold' : '' }}">{{ $fmtNum($r['current_stock']) }}</td>
-                    <td class="text-right num">{{ $fmtNum($r['wip_active']) }}</td>
+                    <td class="text-right num">{{ $fmtNum($activeWip) }}</td>
                     <td class="text-right num">{{ $fmtNum($r['std_day_1']) }}</td>
                     <td class="text-right num">{{ $fmtNum($r['std_day_2']) }}</td>
                     <td class="text-right num">{{ $fmtNum($r['std_day_3']) }}</td>

@@ -122,22 +122,22 @@
             <table class="tbl">
                 <thead>
                     <tr>
-                        <th class="w-[4%] text-center">No</th>
-                        <th class="w-[9%]">No. Lot &amp; Waktu</th>
-                        <th class="w-[9%]">Proses</th>
-                        <th class="w-[18%]">Material &amp; Pendamping</th>
-                        <th class="num w-[6%]">Mat. Out</th>
-                        <th class="num w-[7%]">Material Saat Ini</th>
-                        <th class="num w-[6%]">Mat. Return</th>
-                        <th class="num w-[6%]">Top/End Coil</th>
-                        <th class="w-[13%]">Target Output</th>
+                        <th class="w-[3%] text-center">No</th>
+                        <th class="w-[8%]">No. Lot &amp; Waktu</th>
+                        <th class="w-[6%]">Proses</th>
+                        <th class="w-[15%]">Material &amp; Pendamping</th>
+                        <th class="num w-[5%]">Mat. Out</th>
+                        <th class="num w-[6%]">Material Saat Ini</th>
+                        <th class="num w-[5%]">Mat. Return</th>
+                        <th class="num w-[5%]">Top/End Coil</th>
+                        <th class="w-[12%]">Target Output</th>
                         <th class="num w-[5%]">Target Est</th>
                         <th class="num w-[5%]">Act Prod</th>
                         <th class="num w-[4%]">NG</th>
-                        <th class="num w-[5%]">Act FG</th>
-                        <th class="num w-[5%]">WIP</th>
-                        <th class="w-[9%]">Progres</th>
-                        <th class="w-[7%] text-center">Status &amp; Aksi</th>
+                        <th class="num w-[4%]">Act FG</th>
+                        <th class="num w-[4%]">WIP</th>
+                        <th class="w-[7%]">Progres</th>
+                        <th class="w-[6%] text-center">Status &amp; Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -780,6 +780,9 @@
                 },
                 exportData() {
                     const params = new URLSearchParams();
+                    if (!this.startDate && !this.endDate && this.loadedPeriod && !['all', 'custom'].includes(this.loadedPeriod)) {
+                        params.set('period', this.loadedPeriod);
+                    }
                     if (this.q.trim()) params.set('q', this.q.trim());
                     if (this.startDate) params.set('start_date', this.startDate);
                     if (this.endDate) params.set('end_date', this.endDate);

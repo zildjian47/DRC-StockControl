@@ -72,8 +72,8 @@ class BomController extends Controller
             ->select('bom_group', 'process_id', 'output_item_id')
             ->distinct()
             ->get()
-            ->groupBy(fn ($b) => !empty($b->bom_group)
-                ? $b->bom_group
+            ->groupBy(fn ($b) => trim((string) ($b->bom_group ?? '')) !== ''
+                ? trim((string) $b->bom_group)
                 : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id))
             ->count();
 
@@ -195,7 +195,8 @@ class BomController extends Controller
             $prefix = 'CB';
         }
 
-        $bomGroup     = $prefix . '-' . $processId . '-' . strtoupper(Str::random(5));
+        $bomGroup     = $this->generateUniqueBomGroup($prefix, $processId);
+        $now          = now();
         $rowsToInsert = [];
 
         if ($outCount === 1) {
@@ -226,8 +227,8 @@ class BomController extends Controller
                     'qty_usage'         => $qtyVal,
                     'qty_usage_display' => Bom::formatDisplayInput($rawExpr, $qtyVal),
                     'is_trigger'        => ((string) $idx === $requestedTriggerKey),
-                    'created_at'        => now(),
-                    'updated_at'        => now(),
+                    'created_at'        => $now,
+                    'updated_at'        => $now,
                 ];
             }
         } else {
@@ -271,23 +272,37 @@ class BomController extends Controller
                             'qty_usage'         => $qtyVal,
                             'qty_usage_display' => Bom::formatDisplayInput($rawExpr, $qtyVal),
                             'is_trigger'        => $isTrigger,
-                            'created_at'        => now(),
-                            'updated_at'        => now(),
+                            'created_at'        => $now,
+                            'updated_at'        => $now,
                         ];
                     }
                 }
             }
         }
 
-        if ($this->hasCircularDependency($rowsToInsert)) {
-            return back()->withInput()->with('error', 'Resep BOM ditolak karena membentuk siklus melingkar (Circular BOM) antar item.');
+        if (empty($rowsToInsert)) {
+            return back()->withInput()->with('error', 'Minimal wajib terdapat 1 pasangan Material Input dan Target Output dengan Qty Usage lebih dari 0.');
         }
 
         try {
             DB::transaction(function () use ($rowsToInsert) {
+                // Guardrail Opsi 1: tolak duplikat pasangan (Material Input, Target Output) pada BOM aktif
+                $conflictMsg = $this->findActivePairConflictMessage($rowsToInsert, true);
+                if ($conflictMsg !== null) {
+                    throw new \RuntimeException(
+                        "Pasangan Material Input → Target Output berikut sudah terdaftar pada resep BOM aktif: {$conflictMsg}. Nonaktifkan resep BOM lama terlebih dahulu jika ingin mengganti pola resep."
+                    );
+                }
+
+                if ($this->hasCircularDependency($rowsToInsert)) {
+                    throw new \RuntimeException('Resep BOM ditolak karena membentuk siklus melingkar (Circular BOM) antar item.');
+                }
+
                 Bom::insert($rowsToInsert);
                 InventoryStock::refreshAllActiveStatuses();
             }, 3);
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
         } catch (\Throwable $e) {
             Log::error('Gagal menyimpan resep BOM.', [
                 'user_id'   => Auth::id(),
@@ -303,49 +318,54 @@ class BomController extends Controller
 
     public function destroy(Bom $bom)
     {
-        $groupRows = !empty($bom->bom_group)
-            ? Bom::where('bom_group', $bom->bom_group)->get()
-            : Bom::where('process_id', $bom->process_id)
-                ->where('output_item_id', $bom->output_item_id)
-                ->get();
-
-        $groupLabel = !empty($bom->bom_group)
-            ? $bom->bom_group
-            : ('LEGACY-' . $bom->process_id . '-' . $bom->output_item_id);
-
-        $isUsed = false;
-
-        if (!empty($bom->bom_group)) {
-            $isUsed = LotTracer::where('bom_group', $bom->bom_group)->exists()
-                || MaterialOut::where('bom_group', $bom->bom_group)->exists()
-                || MaterialReturn::where('bom_group', $bom->bom_group)->exists();
-        }
-
-        if (!$isUsed) {
-            foreach ($groupRows->where('is_trigger', true) as $row) {
-                $usedByTrigger = LotTracer::where('process_id', $row->process_id)
-                    ->where('material_item_id', $row->input_item_id)
-                    ->where('target_item_id', $row->output_item_id)
-                    ->exists()
-                    || MaterialOut::where('material_item_id', $row->input_item_id)
-                        ->where('target_item_id', $row->output_item_id)
-                        ->exists()
-                    || MaterialReturn::where('material_item_id', $row->input_item_id)
-                        ->where('target_item_id', $row->output_item_id)
-                        ->exists();
-
-                if ($usedByTrigger) {
-                    $isUsed = true;
-                    break;
-                }
-            }
-        }
+        $bomGroup   = trim((string) ($bom->bom_group ?? ''));
+        $groupLabel = $this->formatGroupLabel($bom);
+        $isUsed     = false;
 
         try {
-            DB::transaction(function () use ($bom, $isUsed) {
-                $query = !empty($bom->bom_group)
-                    ? Bom::where('bom_group', $bom->bom_group)
-                    : Bom::where('process_id', $bom->process_id)->where('output_item_id', $bom->output_item_id);
+            DB::transaction(function () use ($bom, $bomGroup, &$isUsed) {
+                $groupRows = $this->scopeBomGroup(Bom::query(), $bom)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($groupRows->isEmpty()) {
+                    throw new \RuntimeException('Kelompok resep BOM aktif tidak ditemukan.');
+                }
+
+                $isUsed = false;
+
+                if ($bomGroup !== '') {
+                    $isUsed = LotTracer::where('bom_group', $bom->bom_group)->exists()
+                        || MaterialOut::where('bom_group', $bom->bom_group)->exists()
+                        || MaterialReturn::where('bom_group', $bom->bom_group)->exists();
+                }
+
+                // Fallback hanya memeriksa transaksi legacy (bom_group NULL/kosong) agar histori BOM arsip lain tidak terbawa ke BOM baru
+                if (!$isUsed) {
+                    foreach ($groupRows->where('is_trigger', true) as $row) {
+                        $usedByLegacy = LotTracer::where('process_id', $row->process_id)
+                            ->where('material_item_id', $row->input_item_id)
+                            ->where('target_item_id', $row->output_item_id)
+                            ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
+                            ->exists()
+                            || MaterialOut::where('material_item_id', $row->input_item_id)
+                                ->where('target_item_id', $row->output_item_id)
+                                ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
+                                ->exists()
+                            || MaterialReturn::where('material_item_id', $row->input_item_id)
+                                ->where('target_item_id', $row->output_item_id)
+                                ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
+                                ->exists();
+
+                        if ($usedByLegacy) {
+                            $isUsed = true;
+                            break;
+                        }
+                    }
+                }
+
+                $query = $this->scopeBomGroup(Bom::query(), $bom);
 
                 if ($isUsed) {
                     $query->delete();
@@ -355,6 +375,8 @@ class BomController extends Controller
 
                 InventoryStock::refreshAllActiveStatuses();
             }, 3);
+        } catch (\RuntimeException $e) {
+            return redirect()->route('boms.index')->with('error', $e->getMessage());
         } catch (\Throwable $e) {
             Log::error('Gagal menghapus/menonaktifkan resep BOM.', [
                 'user_id'   => Auth::id(),
@@ -376,63 +398,63 @@ class BomController extends Controller
 
     public function restore(int $id)
     {
-        $bom = Bom::onlyTrashed()->findOrFail($id);
-
-        $groupRows = !empty($bom->bom_group)
-            ? Bom::onlyTrashed()->with(['inputItem', 'outputItem'])->where('bom_group', $bom->bom_group)->get()
-            : Bom::onlyTrashed()->with(['inputItem', 'outputItem'])
-                ->where('process_id', $bom->process_id)
-                ->where('output_item_id', $bom->output_item_id)
-                ->get();
-
-        $groupLabel = !empty($bom->bom_group)
-            ? $bom->bom_group
-            : ('LEGACY-' . $bom->process_id . '-' . $bom->output_item_id);
-
-        if ($groupRows->isEmpty()) {
-            return redirect()->route('boms.trashed')->with('error', 'Kelompok resep BOM arsip tidak ditemukan.');
-        }
-
-        // Guardrail 1: Seluruh item Input & Output pada resep BOM wajib aktif
-        $inactiveLabels = [];
-        foreach ($groupRows as $row) {
-            if (!$row->inputItem || $row->inputItem->trashed()) {
-                $inactiveLabels[$row->input_item_id] = $row->inputItem?->part_name ?? ('Item #' . $row->input_item_id);
-            }
-            if (!$row->outputItem || $row->outputItem->trashed()) {
-                $inactiveLabels[$row->output_item_id] = $row->outputItem?->part_name ?? ('Item #' . $row->output_item_id);
-            }
-        }
-
-        if (!empty($inactiveLabels)) {
-            $listText = implode(', ', array_values($inactiveLabels));
-            return redirect()->route('boms.trashed')
-                ->with('error', "Resep BOM ({$groupLabel}) belum dapat diaktifkan kembali karena item berikut masih berstatus nonaktif: {$listText}.");
-        }
-
-        // Guardrail 2: Pastikan pengaktifan kembali tidak membentuk siklus melingkar (Circular BOM) dengan BOM aktif
-        $candidateRows = $groupRows->map(fn ($r) => [
-            'input_item_id'  => (int) $r->input_item_id,
-            'output_item_id' => (int) $r->output_item_id,
-        ])->all();
-
-        if ($this->hasCircularDependency($candidateRows)) {
-            return redirect()->route('boms.trashed')
-                ->with('error', "Resep BOM ({$groupLabel}) tidak dapat diaktifkan kembali karena membentuk siklus melingkar (Circular BOM) dengan resep BOM aktif saat ini.");
-        }
+        $bom        = Bom::onlyTrashed()->findOrFail($id);
+        $groupLabel = $this->formatGroupLabel($bom);
 
         try {
-            DB::transaction(function () use ($bom) {
-                if (!empty($bom->bom_group)) {
-                    Bom::onlyTrashed()->where('bom_group', $bom->bom_group)->restore();
-                } else {
-                    Bom::onlyTrashed()
-                        ->where('process_id', $bom->process_id)
-                        ->where('output_item_id', $bom->output_item_id)
-                        ->restore();
+            DB::transaction(function () use ($bom, $groupLabel) {
+                $lockedTrashed = $this->scopeBomGroup(Bom::onlyTrashed()->with(['inputItem', 'outputItem']), $bom)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($lockedTrashed->isEmpty()) {
+                    throw new \RuntimeException('Kelompok resep BOM arsip tidak ditemukan.');
                 }
+
+                // Guardrail 1: Seluruh item Input & Output pada resep BOM wajib aktif
+                $inactiveLabels = [];
+                foreach ($lockedTrashed as $row) {
+                    if (!$row->inputItem || $row->inputItem->trashed()) {
+                        $inactiveLabels[$row->input_item_id] = $row->inputItem?->part_name ?? ('Item #' . $row->input_item_id);
+                    }
+                    if (!$row->outputItem || $row->outputItem->trashed()) {
+                        $inactiveLabels[$row->output_item_id] = $row->outputItem?->part_name ?? ('Item #' . $row->output_item_id);
+                    }
+                }
+
+                if (!empty($inactiveLabels)) {
+                    $listText = implode(', ', array_values($inactiveLabels));
+                    throw new \RuntimeException(
+                        "Resep BOM ({$groupLabel}) belum dapat diaktifkan kembali karena item berikut masih berstatus nonaktif: {$listText}."
+                    );
+                }
+
+                $candidateRows = $lockedTrashed->map(fn ($r) => [
+                    'input_item_id'  => (int) $r->input_item_id,
+                    'output_item_id' => (int) $r->output_item_id,
+                ])->all();
+
+                // Guardrail 2 (Opsi 1): Cegah duplikat pasangan (Material Input, Target Output) dengan BOM aktif lain
+                $conflictMsg = $this->findActivePairConflictMessage($candidateRows, true);
+                if ($conflictMsg !== null) {
+                    throw new \RuntimeException(
+                        "Resep BOM ({$groupLabel}) belum dapat diaktifkan kembali karena pasangan Material Input → Target Output berikut sudah aktif pada resep BOM lain: {$conflictMsg}."
+                    );
+                }
+
+                // Guardrail 3: Pastikan pengaktifan kembali tidak membentuk siklus melingkar (Circular BOM) dengan BOM aktif
+                if ($this->hasCircularDependency($candidateRows)) {
+                    throw new \RuntimeException(
+                        "Resep BOM ({$groupLabel}) tidak dapat diaktifkan kembali karena membentuk siklus melingkar (Circular BOM) dengan resep BOM aktif saat ini."
+                    );
+                }
+
+                $this->scopeBomGroup(Bom::onlyTrashed(), $bom)->restore();
                 InventoryStock::refreshAllActiveStatuses();
             }, 3);
+        } catch (\RuntimeException $e) {
+            return redirect()->route('boms.trashed')->with('error', $e->getMessage());
         } catch (\Throwable $e) {
             Log::error('Gagal mengaktifkan kembali resep BOM.', [
                 'user_id'   => Auth::id(),
@@ -446,6 +468,100 @@ class BomController extends Controller
 
         return redirect()->route('boms.trashed')
             ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil diaktifkan kembali.");
+    }
+
+    /**
+     * Hasilkan kode bom_group unik terhadap seluruh data BOM (aktif maupun arsip).
+     */
+    private function generateUniqueBomGroup(string $prefix, int $processId): string
+    {
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $candidate = $prefix . '-' . $processId . '-' . strtoupper(Str::random(5));
+            if (!Bom::withTrashed()->where('bom_group', $candidate)->exists()) {
+                return $candidate;
+            }
+        }
+
+        return $prefix . '-' . $processId . '-' . strtoupper(Str::random(8));
+    }
+
+    /**
+     * Batasi query ke satu kelompok BOM yang tepat (mencegah BOM legacy ber-bom_group NULL/kosong
+     * ikut menyentuh resep BOM baru yang memiliki bom_group pada proses dan output yang sama).
+     */
+    private function scopeBomGroup($query, Bom $bom)
+    {
+        $bomGroup = trim((string) ($bom->bom_group ?? ''));
+        if ($bomGroup !== '') {
+            return $query->where('bom_group', $bom->bom_group);
+        }
+
+        return $query->where('process_id', $bom->process_id)
+            ->where('output_item_id', $bom->output_item_id)
+            ->where(function ($q) {
+                $q->whereNull('bom_group')->orWhere('bom_group', '');
+            });
+    }
+
+    private function formatGroupLabel(Bom $bom): string
+    {
+        $bomGroup = trim((string) ($bom->bom_group ?? ''));
+        return $bomGroup !== ''
+            ? $bomGroup
+            : ('LEGACY-' . $bom->process_id . '-' . $bom->output_item_id);
+    }
+
+    /**
+     * Guardrail Opsi 1: cari pasangan (input_item_id, output_item_id) yang sudah aktif di BOM lain.
+     *
+     * @param  array<int, array<string, mixed>>  $candidateRows
+     */
+    private function findActivePairConflictMessage(array $candidateRows, bool $forUpdate = false): ?string
+    {
+        $pairMap = [];
+        $inIds   = [];
+        $outIds  = [];
+
+        foreach ($candidateRows as $row) {
+            $inId  = (int) ($row['input_item_id'] ?? 0);
+            $outId = (int) ($row['output_item_id'] ?? 0);
+            if ($inId <= 0 || $outId <= 0) {
+                continue;
+            }
+            $pairMap[$inId . '|' . $outId] = true;
+            $inIds[$inId]                  = true;
+            $outIds[$outId]                = true;
+        }
+
+        if (empty($pairMap)) {
+            return null;
+        }
+
+        $query = Bom::with(['inputItem', 'outputItem', 'process'])
+            ->whereIn('input_item_id', array_keys($inIds))
+            ->whereIn('output_item_id', array_keys($outIds))
+            ->orderBy('id');
+
+        if ($forUpdate) {
+            $query->lockForUpdate();
+        }
+
+        $conflicts = [];
+        foreach ($query->get() as $existing) {
+            $key = ((int) $existing->input_item_id) . '|' . ((int) $existing->output_item_id);
+            if (!isset($pairMap[$key]) || isset($conflicts[$key])) {
+                continue;
+            }
+
+            $inName   = $existing->inputItem?->part_name ?? ('Item #' . $existing->input_item_id);
+            $outName  = $existing->outputItem?->part_name ?? ('Item #' . $existing->output_item_id);
+            $grpLabel = $this->formatGroupLabel($existing);
+            $procName = $existing->process?->process_name ?? '-';
+
+            $conflicts[$key] = "{$inName} → {$outName} ({$grpLabel} · {$procName})";
+        }
+
+        return empty($conflicts) ? null : implode(', ', array_values($conflicts));
     }
 
     /**
@@ -517,13 +633,18 @@ class BomController extends Controller
         $legacyMrPairs         = [];
 
         $groupedRaw = $boms->groupBy(function ($b) {
-            return !empty($b->bom_group)
-                ? $b->bom_group
+            return trim((string) ($b->bom_group ?? '')) !== ''
+                ? trim((string) $b->bom_group)
                 : ('LEGACY-' . $b->process_id . '-' . $b->output_item_id);
         });
 
         if ($includeUsageStats && $boms->isNotEmpty()) {
-            $bomGroups = $boms->pluck('bom_group')->filter()->unique()->values()->all();
+            $bomGroups = $boms->pluck('bom_group')
+                ->map(fn ($v) => trim((string) ($v ?? '')))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
 
             if (!empty($bomGroups)) {
                 // Agregasi langsung di SQL agar tidak menarik seluruh baris lot_tracers ke memori PHP
@@ -551,13 +672,13 @@ class BomController extends Controller
                     ->all();
             }
 
-            // Jalankan fallback legacy hanya untuk pasangan item dari kelompok BOM yang belum terdeteksi lewat bom_group
+            // Fallback hanya untuk transaksi legacy (bom_group NULL/kosong) agar histori BOM arsip lain tidak terbawa ke BOM baru
             $unresolvedMatIds = [];
             $unresolvedTgtIds = [];
 
             foreach ($groupedRaw as $rows) {
                 $first        = $rows->first();
-                $rawBg        = (string) ($first->bom_group ?? '');
+                $rawBg        = trim((string) ($first->bom_group ?? ''));
                 $foundByGroup = $rawBg !== '' && (
                     ((int) ($lotCountByGroup[$rawBg] ?? 0)) > 0
                     || ((int) ($moCountByGroup[$rawBg] ?? 0)) > 0
@@ -579,6 +700,7 @@ class BomController extends Controller
                 foreach (
                     LotTracer::whereIn('material_item_id', $matIds)
                         ->whereIn('target_item_id', $tgtIds)
+                        ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
                         ->select('process_id', 'material_item_id', 'target_item_id', 'lot_number', 'status_lot')
                         ->distinct()
                         ->get() as $lt
@@ -590,6 +712,7 @@ class BomController extends Controller
                 foreach (
                     MaterialOut::whereIn('material_item_id', $matIds)
                         ->whereIn('target_item_id', $tgtIds)
+                        ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
                         ->select('material_item_id', 'target_item_id')
                         ->distinct()
                         ->get() as $mo
@@ -600,6 +723,7 @@ class BomController extends Controller
                 foreach (
                     MaterialReturn::whereIn('material_item_id', $matIds)
                         ->whereIn('target_item_id', $tgtIds)
+                        ->where(fn ($q) => $q->whereNull('bom_group')->orWhere('bom_group', ''))
                         ->select('material_item_id', 'target_item_id')
                         ->distinct()
                         ->get() as $mr
@@ -668,7 +792,7 @@ class BomController extends Controller
             $hasHistory     = false;
 
             if ($includeUsageStats) {
-                $rawBg = (string) ($first->bom_group ?? '');
+                $rawBg = trim((string) ($first->bom_group ?? ''));
                 if ($rawBg !== '') {
                     $lotCount       = (int) ($lotCountByGroup[$rawBg] ?? 0);
                     $activeLotCount = (int) ($activeLotCountByGroup[$rawBg] ?? 0);

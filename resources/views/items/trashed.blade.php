@@ -62,11 +62,13 @@
                 <tbody>
                     @forelse($items as $idx => $item)
                         @php
-                            $tyCls    = 'ty-' . ($item->type === 'FG/KOMPONEN' ? 'FGK' : $item->type);
-                            $compCode = $item->company->company_code ?? 'INTERNAL';
+                            $tyCls       = 'ty-' . ($item->type === 'FG/KOMPONEN' ? 'FGK' : $item->type);
+                            $compCode    = $item->company->company_code ?? 'INTERNAL';
+                            $compName    = $item->company->company_name ?? '';
+                            $boxTypeName = $item->boxType?->name ?? '';
                         @endphp
                         <tr data-row
-                            data-search="{{ strtolower(($item->part_no ?? '') . ' ' . $item->part_name . ' ' . $compCode) }}"
+                            data-search="{{ strtolower(($item->part_no ?? '') . ' ' . $item->part_name . ' ' . $compCode . ' ' . $compName . ' ' . $boxTypeName) }}"
                             data-type="{{ $item->type }}"
                             x-show="matchRow($el)">
                             <td class="text-center num font-semibold text-slate-500" data-col-no>{{ $idx + 1 }}</td>

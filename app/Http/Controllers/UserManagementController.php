@@ -72,9 +72,17 @@ class UserManagementController extends Controller
                     'approved_at'       => now(),
                     'email_verified_at' => $lockedUser->email_verified_at ?? now(),
                 ]);
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyetujui akun user.', [
+                'user_id'        => Auth::id(),
+                'target_user_id' => $user->id,
+                'error'          => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyetujui akun. Silakan coba lagi.');
         }
 
         $user->refresh();
@@ -161,9 +169,17 @@ class UserManagementController extends Controller
                         ->where('user_id', $lockedUser->id)
                         ->delete();
                 }
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui data akun user.', [
+                'user_id'        => Auth::id(),
+                'target_user_id' => $user->id,
+                'error'          => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui data akun. Silakan coba lagi.');
         }
 
         $user->refresh();
@@ -186,9 +202,17 @@ class UserManagementController extends Controller
 
                 $name = $lockedUser->name;
                 $lockedUser->delete();
-            });
+            }, 3);
         } catch (\RuntimeException $e) {
             return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            Log::error('Gagal menghapus pendaftaran akun user.', [
+                'user_id'        => Auth::id(),
+                'target_user_id' => $user->id,
+                'error'          => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat menghapus pendaftaran akun. Silakan coba lagi.');
         }
 
         return redirect()->route('users.index')

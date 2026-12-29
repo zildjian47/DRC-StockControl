@@ -1,7 +1,7 @@
 <x-app-layout>
     <x-slot name="header">
         <x-page-header title="Master Companies"
-                       subtitle="Master perusahaan Supplier, Internal, dan Customer.">
+                       subtitle="Master perusahaan Customer, Internal, dan Supplier.">
             <x-slot name="actions">
                 <button type="button" class="btn btn-primary" @click="$dispatch('open-add-company')">
                     <x-icon name="plus" />
@@ -14,6 +14,8 @@
     <x-flash />
 
     @php
+        $companyTypesOrdered = ['CUSTOMER', 'INTERNAL', 'SUPPLIER'];
+
         $companiesJs = $companies->map(fn ($c) => [
             'id'   => $c->id,
             'code' => strtoupper(trim((string) $c->company_code)),
@@ -24,7 +26,7 @@
         $oldAddPayload = [
             'code' => $reopenAdd ? strtoupper((string) old('company_code', '')) : '',
             'name' => $reopenAdd ? (string) old('company_name', '') : '',
-            'type' => $reopenAdd ? strtoupper((string) old('type_company', 'SUPPLIER')) : 'SUPPLIER',
+            'type' => $reopenAdd ? strtoupper((string) old('type_company', 'CUSTOMER')) : 'CUSTOMER',
         ];
     @endphp
 
@@ -47,9 +49,9 @@
 
                 <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe</option>
-                    <option value="SUPPLIER">SUPPLIER</option>
-                    <option value="INTERNAL">INTERNAL</option>
-                    <option value="CUSTOMER">CUSTOMER</option>
+                    @foreach($companyTypesOrdered as $t)
+                        <option value="{{ $t }}">{{ $t }}</option>
+                    @endforeach
                 </select>
 
                 <button type="button" x-show="q || fType" x-cloak
@@ -80,12 +82,12 @@
                             <td class="num text-left font-bold text-accent">{{ $comp->company_code }}</td>
                             <td class="text-left font-semibold text-slate-900">{{ $comp->company_name }}</td>
                             <td class="text-center">
-                                @if($comp->type_company === 'SUPPLIER')
-                                    <span class="pill pill-info">SUPPLIER</span>
+                                @if($comp->type_company === 'CUSTOMER')
+                                    <span class="pill pill-good">CUSTOMER</span>
                                 @elseif($comp->type_company === 'INTERNAL')
                                     <span class="pill pill-warn">INTERNAL</span>
                                 @else
-                                    <span class="pill pill-good">CUSTOMER</span>
+                                    <span class="pill pill-info">SUPPLIER</span>
                                 @endif
                             </td>
                             <td class="text-center">
@@ -157,7 +159,7 @@
                             <div>
                                 <span class="lbl">Tipe Perusahaan</span>
                                 <div class="opt-chips">
-                                    @foreach(['SUPPLIER', 'INTERNAL', 'CUSTOMER'] as $t)
+                                    @foreach($companyTypesOrdered as $t)
                                         <label>
                                             <input type="radio" name="type_company" value="{{ $t }}" x-model="addType" required>
                                             <span>{{ $t }}</span>
@@ -227,7 +229,7 @@
                             <div>
                                 <span class="lbl">Tipe Perusahaan</span>
                                 <div class="opt-chips">
-                                    @foreach(['SUPPLIER', 'INTERNAL', 'CUSTOMER'] as $t)
+                                    @foreach($companyTypesOrdered as $t)
                                         <label>
                                             <input type="radio" name="type_company" value="{{ $t }}" x-model="editType" required>
                                             <span>{{ $t }}</span>
@@ -261,13 +263,13 @@
                 addOpen: openInitially,
                 addCode: (oldAdd && oldAdd.code) ? oldAdd.code : '',
                 addName: (oldAdd && oldAdd.name) ? oldAdd.name : '',
-                addType: (oldAdd && oldAdd.type) ? oldAdd.type : 'SUPPLIER',
+                addType: (oldAdd && oldAdd.type) ? oldAdd.type : 'CUSTOMER',
                 addError: '',
                 editOpen: false,
                 editId: null,
                 editCode: '',
                 editName: '',
-                editType: 'SUPPLIER',
+                editType: 'CUSTOMER',
                 editError: '',
                 visibleCount: initialCount,
                 typePill(t) {
@@ -291,7 +293,7 @@
                         this.addError = 'Kode Perusahaan wajib diisi.';
                         return;
                     }
-                    if (!['SUPPLIER', 'INTERNAL', 'CUSTOMER'].includes(type)) {
+                    if (!['CUSTOMER', 'INTERNAL', 'SUPPLIER'].includes(type)) {
                         this.addError = 'Tipe Perusahaan wajib dipilih.';
                         return;
                     }
@@ -316,7 +318,7 @@
                         this.editError = 'Kode Perusahaan wajib diisi.';
                         return;
                     }
-                    if (!['SUPPLIER', 'INTERNAL', 'CUSTOMER'].includes(type)) {
+                    if (!['CUSTOMER', 'INTERNAL', 'SUPPLIER'].includes(type)) {
                         this.editError = 'Tipe Perusahaan wajib dipilih.';
                         return;
                     }

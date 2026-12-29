@@ -61,10 +61,16 @@ Route::middleware(['auth', 'active'])->group(function () {
     // =========================================================================
     Route::middleware('role:PPIC')->group(function () {
         // 1. Manufacture Process
-        Route::resource('processes', ProcessController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('processes', ProcessController::class)->only(['index']);
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::resource('processes', ProcessController::class)->only(['store', 'update', 'destroy']);
+        });
 
         // 2. Master Companies
-        Route::resource('companies', CompanyController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('companies', CompanyController::class)->only(['index']);
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::resource('companies', CompanyController::class)->only(['store', 'update', 'destroy']);
+        });
 
         // 3. Master Items & Archive (Soft Deletes) + AJAX Info Modal + Cetak Label QR + Import PO & WD
         Route::get('/items/trashed', [ItemController::class, 'trashed'])->name('items.trashed');
@@ -83,16 +89,21 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::post('/items/po-import/commit', [ItemPoImportController::class, 'commit'])
             ->middleware('throttle:30,1,po-import')
             ->name('items.po_import.commit');
-        Route::post('/items/po-import/cancel', [ItemPoImportController::class, 'cancel'])->name('items.po_import.cancel');
+        Route::post('/items/po-import/cancel', [ItemPoImportController::class, 'cancel'])
+            ->middleware('throttle:30,1,po-import')
+            ->name('items.po_import.cancel');
 
-        Route::post('/items/{id}/restore', [ItemController::class, 'restore'])
-            ->whereNumber('id')
-            ->name('items.restore');
         Route::get('/items/{item}/info', [ItemController::class, 'info'])
             ->whereNumber('item')
             ->middleware('throttle:120,1,item-info')
             ->name('items.info');
-        Route::resource('items', ItemController::class)->only(['index', 'store', 'update', 'destroy']);
+        Route::resource('items', ItemController::class)->only(['index']);
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::post('/items/{id}/restore', [ItemController::class, 'restore'])
+                ->whereNumber('id')
+                ->name('items.restore');
+            Route::resource('items', ItemController::class)->only(['store', 'update', 'destroy']);
+        });
 
         // 3B. Master Tipe Box (Opsional pada Master Item, dikelola PPIC)
         Route::middleware('throttle:60,1,tx-store')->group(function () {
@@ -107,10 +118,13 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // 4. Bill of Materials (BOM) & Arsip BOM Nonaktif (Soft Deletes)
         Route::get('/boms/trashed', [BomController::class, 'trashed'])->name('boms.trashed');
-        Route::post('/boms/{id}/restore', [BomController::class, 'restore'])
-            ->whereNumber('id')
-            ->name('boms.restore');
-        Route::resource('boms', BomController::class)->only(['index', 'store', 'destroy']);
+        Route::resource('boms', BomController::class)->only(['index']);
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::post('/boms/{id}/restore', [BomController::class, 'restore'])
+                ->whereNumber('id')
+                ->name('boms.restore');
+            Route::resource('boms', BomController::class)->only(['store', 'destroy']);
+        });
 
         // 5. Inventory Stocks
         Route::get('/inventory-stocks', [InventoryStockController::class, 'index'])->name('inventory_stocks.index');
@@ -119,6 +133,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/lot-tracers', [LotTracerController::class, 'index'])->name('lot_tracers.index');
         Route::patch('/lot-tracers/{lotTracer}/set-finish', [LotTracerController::class, 'finish'])
             ->whereNumber('lotTracer')
+            ->middleware('throttle:60,1,tx-store')
             ->name('lot_tracers.set_finish');
         Route::post('/lot-tracers/bulk-finish', [LotTracerController::class, 'bulkFinish'])
             ->middleware('throttle:30,1,lot-bulk')
@@ -146,25 +161,31 @@ Route::middleware(['auth', 'active'])->group(function () {
 
         // 9. Problem Delays / Delay Delivery (Desktop khusus PPIC)
         Route::resource('problem-delays', ProblemDelayController::class)
-            ->only(['index', 'store', 'update', 'destroy'])
-            ->names([
-                'index'   => 'problem_delays.index',
-                'store'   => 'problem_delays.store',
-                'update'  => 'problem_delays.update',
-                'destroy' => 'problem_delays.destroy',
-            ]);
+            ->only(['index'])
+            ->names(['index' => 'problem_delays.index']);
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::resource('problem-delays', ProblemDelayController::class)
+                ->only(['store', 'update', 'destroy'])
+                ->names([
+                    'store'   => 'problem_delays.store',
+                    'update'  => 'problem_delays.update',
+                    'destroy' => 'problem_delays.destroy',
+                ]);
+        });
 
         // 10. Manajemen User (ACC Pendaftar, Edit Role, Nonaktifkan, Kirim Link Reset)
         Route::get('/users', [UserManagementController::class, 'index'])->name('users.index');
-        Route::patch('/users/{user}/approve', [UserManagementController::class, 'approve'])
-            ->whereNumber('user')
-            ->name('users.approve');
-        Route::put('/users/{user}', [UserManagementController::class, 'update'])
-            ->whereNumber('user')
-            ->name('users.update');
-        Route::delete('/users/{user}', [UserManagementController::class, 'destroy'])
-            ->whereNumber('user')
-            ->name('users.destroy');
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::patch('/users/{user}/approve', [UserManagementController::class, 'approve'])
+                ->whereNumber('user')
+                ->name('users.approve');
+            Route::put('/users/{user}', [UserManagementController::class, 'update'])
+                ->whereNumber('user')
+                ->name('users.update');
+            Route::delete('/users/{user}', [UserManagementController::class, 'destroy'])
+                ->whereNumber('user')
+                ->name('users.destroy');
+        });
         Route::post('/users/{user}/send-reset-link', [UserManagementController::class, 'sendResetLink'])
             ->whereNumber('user')
             ->middleware('throttle:10,1,reset-link')

@@ -374,7 +374,10 @@
                 <div x-show="waFallbackText !== ''" x-cloak class="px-4 py-3 bg-slate-50 border-b border-slate-200 space-y-2">
                     <div class="flex items-center justify-between gap-2 text-xs">
                         <span class="font-semibold text-slate-700">Browser membatasi salin otomatis. Tekan Ctrl+C untuk menyalin ringkasan WhatsApp di bawah:</span>
-                        <button type="button" class="btn btn-sm" @click="waFallbackText = ''">Tutup</button>
+                        <button type="button" class="act-btn flex-none" @click="waFallbackText = ''"
+                                title="Tutup pratinjau WhatsApp" aria-label="Tutup pratinjau WhatsApp">
+                            <x-icon name="x" />
+                        </button>
                     </div>
                     <textarea x-ref="waFallbackArea" readonly rows="7"
                               class="w-full text-xs font-mono p-2.5 rounded border border-slate-300 bg-white text-slate-800"

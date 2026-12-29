@@ -405,12 +405,12 @@ class MaterialOutController extends Controller
         $inactiveItems   = [];
 
         foreach ($matchedTriggers as $mt) {
-            $groupKey   = $mt->bom_group;
-            $displayKey = $groupKey ?: ('LEGACY-' . $mt->process_id . '-' . $mt->output_item_id);
+            $groupKey   = trim((string) ($mt->bom_group ?? ''));
+            $displayKey = $groupKey !== '' ? $groupKey : ('LEGACY-' . $mt->process_id . '-' . $mt->output_item_id);
 
-            if (!empty($groupKey) && (str_starts_with($groupKey, 'MO-') || str_starts_with($groupKey, 'CB-'))) {
+            if ($groupKey !== '' && (str_starts_with($groupKey, 'MO-') || str_starts_with($groupKey, 'CB-'))) {
                 $triggerBomsInGroup = Bom::with(['outputItem', 'process'])
-                    ->where('bom_group', $groupKey)
+                    ->where('bom_group', $mt->bom_group)
                     ->where('input_item_id', $materialItem->id)
                     ->where('is_trigger', true)
                     ->get();
@@ -445,8 +445,13 @@ class MaterialOutController extends Controller
                     ->where('output_item_id', $tBom->output_item_id)
                     ->where('is_trigger', false);
 
-                if (!empty($tBom->bom_group)) {
+                $tBomGroup = trim((string) ($tBom->bom_group ?? ''));
+                if ($tBomGroup !== '') {
                     $compQuery->where('bom_group', $tBom->bom_group);
+                } else {
+                    $compQuery->where(function ($q) {
+                        $q->whereNull('bom_group')->orWhere('bom_group', '');
+                    });
                 }
 
                 foreach ($compQuery->get() as $cBom) {
@@ -479,7 +484,7 @@ class MaterialOutController extends Controller
 
             $candidateGroups[] = [
                 'bom_group'     => $displayKey,
-                'bom_group_raw' => $groupKey ?: '',
+                'bom_group_raw' => $groupKey,
                 'group_type'    => $mt->group_type,
                 'process_name'  => $mt->process?->process_name ?? '-',
                 'process_code'  => strtoupper(trim((string) ($mt->process?->process_code ?? ''))),
@@ -598,10 +603,10 @@ class MaterialOutController extends Controller
             return back()->withInput()->with('error', "Kode proses pada Nomor Lot ({$lotProcCode}) tidak sesuai dengan proses {$procName} (wajib huruf {$expectedCode}, contoh: {$sampleLot}).");
         }
 
-        $groupKey = $triggerBom->bom_group;
-        if (!empty($groupKey) && (str_starts_with($groupKey, 'MO-') || str_starts_with($groupKey, 'CB-'))) {
+        $groupKey = trim((string) ($triggerBom->bom_group ?? ''));
+        if ($groupKey !== '' && (str_starts_with($groupKey, 'MO-') || str_starts_with($groupKey, 'CB-'))) {
             $triggerBomsInGroup = Bom::with('outputItem')
-                ->where('bom_group', $groupKey)
+                ->where('bom_group', $triggerBom->bom_group)
                 ->where('input_item_id', $materialItem->id)
                 ->where('is_trigger', true)
                 ->get();
@@ -628,8 +633,13 @@ class MaterialOutController extends Controller
                 ->where('output_item_id', $tBom->output_item_id)
                 ->where('is_trigger', false);
 
-            if (!empty($tBom->bom_group)) {
+            $tBomGroup = trim((string) ($tBom->bom_group ?? ''));
+            if ($tBomGroup !== '') {
                 $compQuery->where('bom_group', $tBom->bom_group);
+            } else {
+                $compQuery->where(function ($q) {
+                    $q->whereNull('bom_group')->orWhere('bom_group', '');
+                });
             }
 
             foreach ($compQuery->get() as $compBom) {
@@ -656,7 +666,7 @@ class MaterialOutController extends Controller
         $stdMap = Item::computeStdDay1Map();
 
         try {
-            DB::transaction(function () use ($request, $materialItem, $triggerBomsInGroup, $groupKey, $qtyOut, $companionDeductions, $stdMap) {
+            DB::transaction(function () use ($request, $materialItem, $triggerBomsInGroup, $triggerBom, $groupKey, $qtyOut, $companionDeductions, $stdMap) {
                 if (LotTracer::where('lot_number', $request->lot_number)->lockForUpdate()->exists()) {
                     throw new \RuntimeException("Nomor Lot {$request->lot_number} sudah terdaftar.");
                 }
@@ -709,7 +719,8 @@ class MaterialOutController extends Controller
                 }
 
                 foreach ($triggerBomsInGroup as $tBom) {
-                    $savedGroup = $tBom->bom_group ?: $groupKey;
+                    $tBomGrp    = trim((string) ($tBom->bom_group ?? ''));
+                    $savedGroup = $tBomGrp !== '' ? $tBom->bom_group : ($groupKey !== '' ? $triggerBom->bom_group : null);
 
                     MaterialOut::create([
                         'date_time'        => now(),

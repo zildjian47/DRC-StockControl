@@ -8,6 +8,7 @@ use App\Models\Item;
 use App\Models\ProblemDelay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class ProblemDelayController extends Controller
@@ -25,7 +26,10 @@ class ProblemDelayController extends Controller
 
     public function index(Request $request)
     {
-        $companies     = Company::orderBy('company_code')->get();
+        $companies = Company::orderByRaw("CASE type_company WHEN 'CUSTOMER' THEN 1 WHEN 'INTERNAL' THEN 2 ELSE 3 END")
+            ->orderBy('company_code')
+            ->get();
+
         $items         = Item::with('company')->orderBy('part_name')->get();
         $historyPeriod = $this->resolveHistoryPeriod($request);
 
@@ -44,10 +48,12 @@ class ProblemDelayController extends Controller
         }
 
         if (!empty($historyPeriod['to_dt'])) {
-            $toDateEnd = $historyPeriod['to_dt']->format('Y-m-d H:i:s');
-            $toDt      = $historyPeriod['to_dt'];
-            $query->where(function ($q) use ($toDateEnd, $toDt) {
-                $q->where('incident_date', '<=', $toDateEnd)
+            $isMySql     = in_array($query->getConnection()->getDriverName(), ['mysql', 'mariadb'], true);
+            $toDateStr   = $historyPeriod['to_dt']->toDateString();
+            $incidentEnd = $isMySql ? $toDateStr : ($toDateStr . ' 23:59:59');
+            $toDt        = $historyPeriod['to_dt'];
+            $query->where(function ($q) use ($incidentEnd, $toDt) {
+                $q->where('incident_date', '<=', $incidentEnd)
                   ->orWhere(function ($sub) use ($toDt) {
                       $sub->whereNull('incident_date')
                           ->where('date_time', '<=', $toDt);
@@ -55,25 +61,7 @@ class ProblemDelayController extends Controller
             });
         }
 
-        if ($request->filled('search')) {
-            $s = trim($request->search);
-            $query->where(function ($q) use ($s) {
-                $q->where('problem_reason', 'like', "%{$s}%")
-                  ->orWhereHas('company', function ($cq) use ($s) {
-                      $cq->where('company_code', 'like', "%{$s}%")
-                         ->orWhere('company_name', 'like', "%{$s}%");
-                  })
-                  ->orWhereHas('item', function ($iq) use ($s) {
-                      $iq->where('part_no', 'like', "%{$s}%")
-                         ->orWhere('part_name', 'like', "%{$s}%");
-                  });
-            });
-        }
-
-        if ($request->filled('problem_reason')) {
-            $query->where('problem_reason', $request->problem_reason);
-        }
-
+        // Muat seluruh kategori pada periode & jam aktif agar filter client-side Alpine tetap utuh saat direset
         $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
         $delays  = $query->orderByDesc('incident_date')->orderByDesc('id')->get();
@@ -110,14 +98,25 @@ class ProblemDelayController extends Controller
             }
         }
 
-        ProblemDelay::create([
-            'date_time'      => now(),
-            'incident_date'  => $request->incident_date,
-            'company_id'     => $request->company_id,
-            'item_id'        => $request->item_id,
-            'user_id'        => Auth::id(),
-            'problem_reason' => strtoupper(trim($request->problem_reason)),
-        ]);
+        try {
+            ProblemDelay::create([
+                'date_time'      => now(),
+                'incident_date'  => $request->incident_date,
+                'company_id'     => $request->company_id,
+                'item_id'        => $request->item_id,
+                'user_id'        => Auth::id(),
+                'problem_reason' => strtoupper(trim($request->problem_reason)),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal menyimpan log Delay Delivery.', [
+                'user_id'    => Auth::id(),
+                'company_id' => $request->company_id,
+                'item_id'    => $request->item_id,
+                'error'      => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat menyimpan log Delay Delivery. Silakan coba lagi.');
+        }
 
         return redirect()->route('problem_delays.index')
             ->with('success', "Log kendala pengiriman untuk {$item->part_name} berhasil dicatat.");
@@ -151,12 +150,22 @@ class ProblemDelayController extends Controller
             }
         }
 
-        $problemDelay->update([
-            'incident_date'  => $request->incident_date,
-            'company_id'     => $request->company_id,
-            'item_id'        => $request->item_id,
-            'problem_reason' => strtoupper(trim($request->problem_reason)),
-        ]);
+        try {
+            $problemDelay->update([
+                'incident_date'  => $request->incident_date,
+                'company_id'     => $request->company_id,
+                'item_id'        => $request->item_id,
+                'problem_reason' => strtoupper(trim($request->problem_reason)),
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal memperbarui log Delay Delivery.', [
+                'user_id'          => Auth::id(),
+                'problem_delay_id' => $problemDelay->id,
+                'error'            => $e->getMessage(),
+            ]);
+
+            return back()->withInput()->with('error', 'Terjadi kesalahan sistem saat memperbarui log Delay Delivery. Silakan coba lagi.');
+        }
 
         return redirect()->route('problem_delays.index')
             ->with('success', "Log kendala pengiriman untuk {$item->part_name} berhasil diperbarui.");
@@ -165,7 +174,18 @@ class ProblemDelayController extends Controller
     public function destroy(ProblemDelay $problemDelay)
     {
         $partName = $problemDelay->item?->part_name ?? 'Item';
-        $problemDelay->delete();
+
+        try {
+            $problemDelay->delete();
+        } catch (\Throwable $e) {
+            Log::error('Gagal menghapus log Delay Delivery.', [
+                'user_id'          => Auth::id(),
+                'problem_delay_id' => $problemDelay->id,
+                'error'            => $e->getMessage(),
+            ]);
+
+            return back()->with('error', 'Terjadi kesalahan sistem saat menghapus log Delay Delivery. Silakan coba lagi.');
+        }
 
         return redirect()->route('problem_delays.index')
             ->with('success', "Log kendala pengiriman untuk {$partName} berhasil dihapus.");

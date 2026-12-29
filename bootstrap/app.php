@@ -15,9 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        // Percayai reverse proxy lokal (Cloudflare Tunnel / Laragon) agar IP klien & HTTPS terbaca akurat
-        $middleware->trustProxies(at: ['127.0.0.1', '::1']);
-
+        // Daftar Trusted Proxies dikelola terpusat melalui config/security.php & AppServiceProvider (TRUSTED_PROXIES di .env)
         $middleware->web(append: [
             AddSecurityHeaders::class,
         ]);

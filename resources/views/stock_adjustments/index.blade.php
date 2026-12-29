@@ -88,7 +88,7 @@
          @open-add-adj.window="addOpen = true; addError = ''"
          @export-stock-adj.window="exportData($event.detail)"
          x-init="initOld(); recalc()"
-         @table-refreshed.window="recalc()">
+         @table-refreshed.window="onTableRefreshed()">
 
         <div class="panel-head">
             <div class="panel-title">
@@ -244,6 +244,7 @@
                             $diff     = floatval($adj->qty_diff);
                             $accPct   = $adj->accuracy_pct;
                             $accLabel = $adj->accuracy_label;
+                            $noteText = trim((string) ($adj->notes ?? '')) !== '' ? trim((string) $adj->notes) : '-';
                             $catPill  = match ($adj->adjustment_type) {
                                 'LOSS'                       => 'pill-crit',
                                 'SURPLUS', 'FOUND', 'REPAIR' => 'pill-good',
@@ -253,10 +254,20 @@
                         @endphp
                         <tr data-row
                             data-orig-idx="{{ $idx }}"
+                            data-id="{{ (int) $adj->id }}"
+                            data-item-id="{{ (int) $adj->item_id }}"
                             data-search="{{ strtolower($partNo . ' ' . $partName . ' ' . $compCode . ' ' . $compName . ' ' . $uName . ' ' . $adj->adjustment_type . ' ' . ($adj->notes ?? '')) }}"
                             data-date="{{ $dt->format('Y-m-d') }}"
                             data-time="{{ $dt->format('H:i') }}"
+                            data-date-fmt="{{ $dt->format('d M Y') }}"
+                            data-ts="{{ $dt->timestamp }}"
                             data-adjtype="{{ $adj->adjustment_type }}"
+                            data-qty-sys="{{ floatval($adj->qty_system) }}"
+                            data-qty-act="{{ floatval($adj->qty_actual) }}"
+                            data-qty-diff="{{ $diff }}"
+                            data-user-name="{{ $uName }}"
+                            data-user-role="{{ $uRole }}"
+                            data-notes="{{ $noteText }}"
                             data-acc="{{ $accPct !== null ? $accPct : '' }}"
                             x-show="matchRow($el)">
                             <td class="text-center num font-semibold text-slate-500" data-col-no>{{ $idx + 1 }}</td>
@@ -295,7 +306,7 @@
                                 {{ $accLabel }}
                             </td>
                             <td class="text-xs text-slate-600 break-words">
-                                {{ $adj->notes ?: '-' }}
+                                {{ $noteText }}
                             </td>
                         </tr>
                     @empty
@@ -918,6 +929,50 @@
                         if (this.$refs.periodSelect) this.$refs.periodSelect.value = this.period;
                         this.recalc();
                     });
+                },
+                syncAdjustmentsFromDom() {
+                    const tbody = this.$refs.historyTbody;
+                    if (!tbody) return;
+
+                    const prevIds = new Set(this.adjustmentsList.map(a => Number(a.id)));
+                    const domRows = Array.from(tbody.querySelectorAll('tr[data-row]'));
+                    const nextList = domRows.map(tr => ({
+                        id: Number(tr.dataset.id || 0),
+                        item_id: Number(tr.dataset.itemId || 0),
+                        date_ymd: tr.dataset.date || '',
+                        time_hm: tr.dataset.time || '',
+                        date_fmt: tr.dataset.dateFmt || '-',
+                        ts: Number(tr.dataset.ts || 0),
+                        adjustment_type: String(tr.dataset.adjtype || '').toUpperCase().trim(),
+                        qty_system: parseFloat(tr.dataset.qtySys || '0') || 0,
+                        qty_actual: parseFloat(tr.dataset.qtyAct || '0') || 0,
+                        qty_diff: parseFloat(tr.dataset.qtyDiff || '0') || 0,
+                        user_name: tr.dataset.userName || 'PPIC',
+                        user_role: tr.dataset.userRole || 'PPIC',
+                        notes: tr.dataset.notes || '-'
+                    }));
+                    this.adjustmentsList = nextList;
+
+                    // Perbarui saldo stok di itemsList khusus untuk transaksi baru yang masuk saat auto-refresh
+                    const latestNewByItem = {};
+                    for (let i = 0; i < nextList.length; i++) {
+                        const a = nextList[i];
+                        if (!a.item_id || prevIds.has(a.id)) continue;
+                        const prev = latestNewByItem[a.item_id];
+                        if (!prev || a.ts > prev.ts || (a.ts === prev.ts && a.id > prev.id)) {
+                            latestNewByItem[a.item_id] = a;
+                        }
+                    }
+                    for (let i = 0; i < this.itemsList.length; i++) {
+                        const it = this.itemsList[i];
+                        if (latestNewByItem[it.id]) {
+                            it.stock = latestNewByItem[it.id].qty_actual;
+                        }
+                    }
+                },
+                onTableRefreshed() {
+                    this.syncAdjustmentsFromDom();
+                    this.recalc();
                 },
                 matchTime(hm) {
                     if (window.DRCFilter) {

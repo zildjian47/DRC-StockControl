@@ -26,6 +26,12 @@
 
     <x-flash />
 
+    @php
+        $orderedCompanyTypes = collect(['CUSTOMER', 'INTERNAL', 'SUPPLIER'])
+            ->filter(fn ($ct) => in_array($ct, $companyTypes ?? [], true))
+            ->values();
+    @endphp
+
     <div class="panel"
          x-data="invStockPage({{ $stocks->count() }}, {{ Js::from(route('exports.stock')) }})"
          @export-inv-stock.window="exportData($event.detail)"
@@ -52,7 +58,7 @@
 
                 <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Perusahaan</option>
-                    @foreach($companyTypes as $ct)
+                    @foreach($orderedCompanyTypes as $ct)
                         <option value="{{ $ct }}">{{ $ct }}</option>
                     @endforeach
                 </select>
@@ -93,6 +99,7 @@
                         @php
                             $itm      = $st->item;
                             $compCode = $itm->company?->company_code ?? 'INTERNAL';
+                            $compName = $itm->company?->company_name ?? '';
                             $compType = $itm->company?->type_company ?? 'INTERNAL';
                             $std1     = $itm->calculated_std_day_1;
                             $std2     = $itm->std_day_2;
@@ -102,7 +109,7 @@
                             $tyCls    = 'ty-' . ($itm->type === 'FG/KOMPONEN' ? 'FGK' : $itm->type);
                         @endphp
                         <tr data-inv-row
-                            data-search="{{ strtolower(($itm->part_no ?? '') . ' ' . $itm->part_name . ' ' . $compCode) }}"
+                            data-search="{{ strtolower(($itm->part_no ?? '') . ' ' . $itm->part_name . ' ' . $compCode . ' ' . $compName) }}"
                             data-type="{{ $itm->type }}"
                             data-comptype="{{ $compType }}"
                             data-status="{{ $status }}"

@@ -145,13 +145,18 @@ class Bom extends Model
         Collection $allBoms,
         ?string $bomGroup = null
     ): array {
-        $index      = self::buildLookupIndex($allBoms);
-        $triggerBom = null;
+        $index          = self::buildLookupIndex($allBoms);
+        $bomGroupClean  = trim((string) ($bomGroup ?? ''));
+        $triggerBom     = null;
+        $matchedByGroup = false;
 
-        if (!empty($bomGroup)) {
-            $kGrp       = $bomGroup . '|' . $materialItemId . '|' . $targetItemId;
+        if ($bomGroupClean !== '') {
+            $kGrp       = $bomGroupClean . '|' . $materialItemId . '|' . $targetItemId;
             $entry      = $index['by_group_in_out'][$kGrp] ?? null;
             $triggerBom = $entry ? ($entry['trigger'] ?? $entry['any']) : null;
+            if ($triggerBom !== null) {
+                $matchedByGroup = true;
+            }
         }
 
         if (!$triggerBom) {
@@ -163,16 +168,22 @@ class Bom extends Model
         if (!$triggerBom) {
             return [
                 'bom_type'   => 'SINGLE',
-                'bom_group'  => $bomGroup,
+                'bom_group'  => $bomGroupClean !== '' ? $bomGroupClean : null,
                 'qty_usage'  => 1.0,
                 'companions' => collect(),
             ];
         }
 
-        $groupKey  = $bomGroup ?: $triggerBom->bom_group;
-        $groupRows = !empty($groupKey)
-            ? ($index['by_group'][(string) $groupKey] ?? [])
-            : ($index['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? []);
+        $groupKey = $matchedByGroup ? $bomGroupClean : trim((string) ($triggerBom->bom_group ?? ''));
+        if ($groupKey !== '') {
+            $groupRows = $index['by_group'][$groupKey] ?? [];
+        } else {
+            $candidates = $index['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? [];
+            $groupRows  = array_values(array_filter(
+                $candidates,
+                fn (self $r) => trim((string) ($r->bom_group ?? '')) === ''
+            ));
+        }
 
         $inSet      = [];
         $outSet     = [];
@@ -190,11 +201,11 @@ class Bom extends Model
         $uIn  = count($inSet);
         $uOut = count($outSet);
 
-        if (($groupKey && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
+        if (($groupKey !== '' && str_starts_with($groupKey, 'CB-')) || ($uIn > 1 && $uOut > 1)) {
             $bomType = 'KOMBINASI';
-        } elseif (($groupKey && str_starts_with($groupKey, 'MO-')) || ($uIn === 1 && $uOut > 1)) {
+        } elseif (($groupKey !== '' && str_starts_with($groupKey, 'MO-')) || ($uIn === 1 && $uOut > 1)) {
             $bomType = 'MULTI-OUTPUT';
-        } elseif (($groupKey && str_starts_with($groupKey, 'MI-')) || ($uIn > 1 && $uOut === 1)) {
+        } elseif (($groupKey !== '' && str_starts_with($groupKey, 'MI-')) || ($uIn > 1 && $uOut === 1)) {
             $bomType = 'MULTI-INPUT';
         } else {
             $bomType = 'SINGLE';
@@ -202,7 +213,7 @@ class Bom extends Model
 
         return [
             'bom_type'   => $bomType,
-            'bom_group'  => $groupKey,
+            'bom_group'  => $groupKey !== '' ? $groupKey : null,
             'qty_usage'  => (float) $triggerBom->qty_usage,
             'companions' => collect($companions),
         ];

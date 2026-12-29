@@ -101,27 +101,14 @@ class ProductionNgController extends Controller
         $historyPeriod = $this->resolveHistoryPeriod($request);
         $query         = ProductionNg::with(['item.company', 'user', 'correctedBy']);
 
+        // Muat seluruh kategori pada periode & jam aktif agar filter client-side Alpine tetap utuh saat direset
         $this->applyHistoryPeriodFilter($query, $historyPeriod);
-
-        if ($request->filled('search')) {
-            $s = trim($request->search);
-            $query->where(function ($q) use ($s) {
-                $q->where('lot_number', 'like', "%{$s}%")
-                  ->orWhere('problem_reason', 'like', "%{$s}%")
-                  ->orWhereHas('item', function ($iq) use ($s) {
-                      $iq->where('part_no', 'like', "%{$s}%")
-                         ->orWhere('part_name', 'like', "%{$s}%");
-                  });
-            });
-        }
-
-        if ($request->filled('problem_reason')) {
-            $query->where('problem_reason', $request->problem_reason);
-        }
-
         $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
-        $ngs = $query->orderBy('id', 'desc')->get();
+        $ngs = $query
+            ->orderBy('date_time', 'desc')
+            ->orderBy('id', 'desc')
+            ->get();
 
         $stockMap = InventoryStock::whereIn('item_id', $ngs->pluck('item_id')->unique())
             ->pluck('current_stock', 'item_id');

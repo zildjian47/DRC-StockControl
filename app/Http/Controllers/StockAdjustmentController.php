@@ -185,24 +185,8 @@ class StockAdjustmentController extends Controller
         $historyPeriod = $this->resolveHistoryPeriod($request);
         $query         = StockAdjustment::with(['item.company', 'user']);
 
+        // Muat seluruh kategori pada periode & jam aktif agar filter client-side Alpine (Riwayat & Rekap per Item) tidak kehilangan baris
         $this->applyHistoryPeriodFilter($query, $historyPeriod);
-
-        if ($request->filled('search')) {
-            $s = trim($request->search);
-            $query->where(function ($q) use ($s) {
-                $q->where('notes', 'like', "%{$s}%")
-                  ->orWhere('adjustment_type', 'like', "%{$s}%")
-                  ->orWhereHas('item', function ($iq) use ($s) {
-                      $iq->where('part_no', 'like', "%{$s}%")
-                         ->orWhere('part_name', 'like', "%{$s}%");
-                  });
-            });
-        }
-
-        if ($request->filled('adjustment_type')) {
-            $query->where('adjustment_type', $request->adjustment_type);
-        }
-
         $this->applyHistoryTimeFilter($query, $request, 'date_time');
 
         $adjustments = $query
@@ -211,7 +195,10 @@ class StockAdjustmentController extends Controller
             ->get();
 
         $initialView    = strtolower(trim((string) $request->query('view', 'history'))) === 'recap' ? 'recap' : 'history';
-        $initialAdjType = trim((string) $request->query('adjustment_type', ''));
+        $initialAdjType = strtoupper(trim((string) $request->query('adjustment_type', '')));
+        if ($initialAdjType !== '' && !in_array($initialAdjType, self::TYPES, true)) {
+            $initialAdjType = '';
+        }
         if ($initialView === 'recap' && $initialAdjType === '' && !$request->query->has('adjustment_type')) {
             $initialAdjType = 'STOCK OPNAME';
         }
