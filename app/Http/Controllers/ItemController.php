@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\BoxType;
 use App\Models\Company;
 use App\Models\InventoryStock;
 use App\Models\Item;
@@ -20,11 +21,13 @@ class ItemController extends Controller
     public function index(Request $request)
     {
         $companies = Company::orderBy('company_code')->get();
+        $boxTypes  = BoxType::withCount('items')->orderBy('name')->get();
         $uoms      = ['PCS', 'KG', 'SHEET', 'BATANG', 'MTR', 'LTR', 'SET'];
         $types     = ['FG', 'FG/KOMPONEN', 'KOMPONEN', 'RM', 'TRANSIT'];
 
         $query = Item::with([
             'company',
+            'boxType',
             'inventoryStock',
         ]);
 
@@ -66,13 +69,14 @@ class ItemController extends Controller
 
         $trashedCount = Item::onlyTrashed()->count();
 
-        return view('items.index', compact('items', 'companies', 'uoms', 'types', 'trashedCount'));
+        return view('items.index', compact('items', 'companies', 'boxTypes', 'uoms', 'types', 'trashedCount'));
     }
 
     public function info(Item $item)
     {
         $item->load([
             'company',
+            'boxType',
             'inventoryStock',
             'bomsAsOutput.inputItem.inventoryStock',
             'bomsAsOutput.process',
@@ -121,6 +125,7 @@ class ItemController extends Controller
 
         $eager = [
             'company',
+            'boxType',
             'bomsAsOutput.inputItem',
             'bomsAsOutput.process',
             'bomsAsInput.outputItem.company',
@@ -395,6 +400,7 @@ class ItemController extends Controller
                 'part_name'             => $it->part_name,
                 'material_self_display' => ($it->part_no ? $it->part_no . ' - ' : '') . $it->part_name,
                 'image_url'             => $it->image_url,
+                'box_type'              => $it->boxType?->name ?? '',
                 'type'                  => $it->type,
                 'uom'                   => $it->uom,
                 'qty_kanban'            => floatval($it->qty_kanban),
@@ -468,7 +474,7 @@ class ItemController extends Controller
 
     public function trashed(Request $request)
     {
-        $query = Item::onlyTrashed()->with(['company', 'inventoryStock']);
+        $query = Item::onlyTrashed()->with(['company', 'boxType', 'inventoryStock']);
 
         if ($request->filled('search')) {
             $s = trim($request->search);
@@ -512,10 +518,11 @@ class ItemController extends Controller
                 'max:255',
                 Rule::unique('items', 'part_name')->whereNull('deleted_at'),
             ],
-            'image'      => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
-            'type'       => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
-            'uom'        => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
-            'company_id' => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
+            'image'       => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
+            'box_type_id' => ['nullable', 'integer', Rule::exists('box_types', 'id')],
+            'type'        => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
+            'uom'         => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
+            'company_id'  => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
         ];
 
         if ($allowsPo) {
@@ -527,15 +534,16 @@ class ItemController extends Controller
         }
 
         $request->validate($rules, [
-            'part_no.required'  => 'Part No wajib diisi untuk tipe item selain RM.',
-            'part_no.unique'    => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
-            'part_name.unique'  => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
-            'image.image'       => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
-            'image.mimes'       => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
-            'image.max'         => 'Ukuran file foto part maksimal 5 MB.',
-            'company_id.exists' => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
-            'qty_po.max'        => 'Qty PO maksimal 99.999.999,99.',
-            'qty_kanban.max'    => 'Qty Kanban maksimal 99.999.999,99.',
+            'part_no.required'   => 'Part No wajib diisi untuk tipe item selain RM.',
+            'part_no.unique'     => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
+            'part_name.unique'   => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
+            'image.image'        => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+            'image.mimes'        => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+            'image.max'          => 'Ukuran file foto part maksimal 5 MB.',
+            'box_type_id.exists' => 'Tipe Box tidak ditemukan atau sudah dihapus.',
+            'company_id.exists'  => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
+            'qty_po.max'         => 'Qty PO maksimal 99.999.999,99.',
+            'qty_kanban.max'     => 'Qty Kanban maksimal 99.999.999,99.',
         ]);
 
         // Validasi kesesuaian Type Item vs Type Company
@@ -552,9 +560,10 @@ class ItemController extends Controller
         $uploadedImagePath = $request->hasFile('image')
             ? $this->storeOptimizedItemImage($request->file('image'))
             : null;
+        $boxTypeId = $request->filled('box_type_id') ? (int) $request->box_type_id : null;
 
         try {
-            DB::transaction(function () use ($request, $allowsPo, $allowsKanban, $uploadedImagePath) {
+            DB::transaction(function () use ($request, $allowsPo, $allowsKanban, $uploadedImagePath, $boxTypeId) {
                 $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
                 $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
                 $qtyKanban   = ($allowsKanban && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
@@ -567,6 +576,7 @@ class ItemController extends Controller
                     'part_no'         => $request->part_no,
                     'part_name'       => $request->part_name,
                     'image_path'      => $uploadedImagePath,
+                    'box_type_id'     => $boxTypeId,
                     'type'            => $request->type,
                     'uom'             => $request->uom,
                     'company_id'      => $request->company_id,
@@ -626,6 +636,7 @@ class ItemController extends Controller
                 ],
                 'image'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
                 'remove_image' => 'nullable|boolean',
+                'box_type_id'  => ['nullable', 'integer', Rule::exists('box_types', 'id')],
                 'type'         => 'required|in:RM,FG,FG/KOMPONEN,KOMPONEN,TRANSIT',
                 'uom'          => 'required|in:PCS,KG,SHEET,BATANG,MTR,LTR,SET',
                 'company_id'   => ['required', 'integer', Rule::exists('companies', 'id')->whereNull('deleted_at')],
@@ -640,15 +651,16 @@ class ItemController extends Controller
             }
 
             $request->validate($rules, [
-                'part_no.required'  => 'Part No wajib diisi untuk tipe item selain RM.',
-                'part_no.unique'    => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
-                'part_name.unique'  => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
-                'image.image'       => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
-                'image.mimes'       => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
-                'image.max'         => 'Ukuran file foto part maksimal 5 MB.',
-                'company_id.exists' => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
-                'qty_po.max'        => 'Qty PO maksimal 99.999.999,99.',
-                'qty_kanban.max'    => 'Qty Kanban maksimal 99.999.999,99.',
+                'part_no.required'   => 'Part No wajib diisi untuk tipe item selain RM.',
+                'part_no.unique'     => "Part No {$request->part_no} sudah terdaftar pada item aktif lain.",
+                'part_name.unique'   => "Part Name {$request->part_name} sudah terdaftar pada item aktif lain.",
+                'image.image'        => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+                'image.mimes'        => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+                'image.max'          => 'Ukuran file foto part maksimal 5 MB.',
+                'box_type_id.exists' => 'Tipe Box tidak ditemukan atau sudah dihapus.',
+                'company_id.exists'  => 'Perusahaan tidak ditemukan atau sudah dinonaktifkan.',
+                'qty_po.max'         => 'Qty PO maksimal 99.999.999,99.',
+                'qty_kanban.max'     => 'Qty Kanban maksimal 99.999.999,99.',
             ]);
 
             $company      = Company::findOrFail($request->company_id);
@@ -664,6 +676,9 @@ class ItemController extends Controller
             $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
             $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
             $qtyKanban   = ($allowsKanban && $request->filled('qty_kanban')) ? round((float) $request->qty_kanban, 2) : 0;
+            $boxTypeId   = $request->has('box_type_id')
+                ? ($request->filled('box_type_id') ? (int) $request->box_type_id : null)
+                : $item->box_type_id;
 
             $calc = $allowsPo
                 ? Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban)
@@ -683,11 +698,12 @@ class ItemController extends Controller
             }
 
             try {
-                DB::transaction(function () use ($item, $request, $type, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath) {
+                DB::transaction(function () use ($item, $request, $type, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath, $boxTypeId) {
                     $item->update([
                         'part_no'         => $request->part_no,
                         'part_name'       => $request->part_name,
                         'image_path'      => $newImagePath,
+                        'box_type_id'     => $boxTypeId,
                         'type'            => $type,
                         'uom'             => $request->uom,
                         'company_id'      => $request->company_id,
@@ -718,28 +734,34 @@ class ItemController extends Controller
             $request->validate([
                 'image'        => 'nullable|image|mimes:jpg,jpeg,png,webp|max:5120',
                 'remove_image' => 'nullable|boolean',
+                'box_type_id'  => ['nullable', 'integer', Rule::exists('box_types', 'id')],
                 'qty_po'       => 'nullable|numeric|min:0|max:' . Item::MAX_QTY,
                 'working_days' => 'nullable|integer|min:0|max:366',
                 'qty_kanban'   => 'nullable|numeric|min:0|max:' . Item::MAX_QTY,
             ], [
-                'image.image'    => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
-                'image.mimes'    => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
-                'image.max'      => 'Ukuran file foto part maksimal 5 MB.',
-                'qty_po.max'     => 'Qty PO maksimal 99.999.999,99.',
-                'qty_kanban.max' => 'Qty Kanban maksimal 99.999.999,99.',
+                'image.image'        => 'File foto part harus berupa gambar (JPG, PNG, atau WebP).',
+                'image.mimes'        => 'Format foto part yang didukung hanya JPG, JPEG, PNG, atau WebP.',
+                'image.max'          => 'Ukuran file foto part maksimal 5 MB.',
+                'box_type_id.exists' => 'Tipe Box tidak ditemukan atau sudah dihapus.',
+                'qty_po.max'         => 'Qty PO maksimal 99.999.999,99.',
+                'qty_kanban.max'     => 'Qty Kanban maksimal 99.999.999,99.',
             ]);
 
             if (in_array($item->type, ['RM', 'KOMPONEN'], true)) {
-                $hasImageChange  = $request->hasFile('image') || $request->boolean('remove_image');
-                $hasKanbanChange = $request->has('qty_kanban');
+                $hasImageChange   = $request->hasFile('image') || $request->boolean('remove_image');
+                $hasKanbanChange  = $request->has('qty_kanban');
+                $hasBoxTypeChange = $request->has('box_type_id');
 
-                if (!$hasImageChange && !$hasKanbanChange) {
+                if (!$hasImageChange && !$hasKanbanChange && !$hasBoxTypeChange) {
                     return back()->with('error', 'Parameter item bertipe ' . $item->type . ' yang sudah memiliki riwayat transaksi mengikuti perhitungan BOM secara otomatis.');
                 }
 
                 $qtyKanban = $hasKanbanChange
                     ? ($request->filled('qty_kanban') ? round((float) $request->qty_kanban, 2) : 0)
                     : (float) $item->qty_kanban;
+                $boxTypeId = $hasBoxTypeChange
+                    ? ($request->filled('box_type_id') ? (int) $request->box_type_id : null)
+                    : $item->box_type_id;
 
                 $newImagePath   = $oldImage;
                 $uploadedPath   = null;
@@ -755,10 +777,11 @@ class ItemController extends Controller
                 }
 
                 try {
-                    DB::transaction(function () use ($item, $qtyKanban, $newImagePath) {
+                    DB::transaction(function () use ($item, $qtyKanban, $newImagePath, $boxTypeId) {
                         $item->update([
-                            'image_path' => $newImagePath,
-                            'qty_kanban' => $qtyKanban,
+                            'image_path'  => $newImagePath,
+                            'box_type_id' => $boxTypeId,
+                            'qty_kanban'  => $qtyKanban,
                         ]);
                     }, 3);
                 } catch (Throwable $e) {
@@ -782,6 +805,9 @@ class ItemController extends Controller
             $qtyPo       = $request->filled('qty_po') ? round((float) $request->qty_po, 2) : 0;
             $workingDays = $request->filled('working_days') ? (int) $request->working_days : 0;
             $qtyKanban   = $request->filled('qty_kanban') ? round((float) $request->qty_kanban, 2) : 0;
+            $boxTypeId   = $request->has('box_type_id')
+                ? ($request->filled('box_type_id') ? (int) $request->box_type_id : null)
+                : $item->box_type_id;
 
             $calc = Item::calculatePoKanbanStd($qtyPo, $workingDays, $qtyKanban);
 
@@ -799,9 +825,10 @@ class ItemController extends Controller
             }
 
             try {
-                DB::transaction(function () use ($item, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath) {
+                DB::transaction(function () use ($item, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath, $boxTypeId) {
                     $item->update([
                         'image_path'      => $newImagePath,
+                        'box_type_id'     => $boxTypeId,
                         'qty_po'          => $qtyPo,
                         'working_days'    => $workingDays,
                         'qty_kanban'      => $qtyKanban,

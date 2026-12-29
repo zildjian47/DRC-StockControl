@@ -6,6 +6,7 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProcessController;
 use App\Http\Controllers\CompanyController;
+use App\Http\Controllers\BoxTypeController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemCardController;
 use App\Http\Controllers\ItemPoImportController;
@@ -92,6 +93,17 @@ Route::middleware(['auth', 'active'])->group(function () {
             ->middleware('throttle:120,1,item-info')
             ->name('items.info');
         Route::resource('items', ItemController::class)->only(['index', 'store', 'update', 'destroy']);
+
+        // 3B. Master Tipe Box (Opsional pada Master Item, dikelola PPIC)
+        Route::middleware('throttle:60,1,tx-store')->group(function () {
+            Route::post('/box-types', [BoxTypeController::class, 'store'])->name('box_types.store');
+            Route::put('/box-types/{boxType}', [BoxTypeController::class, 'update'])
+                ->whereNumber('boxType')
+                ->name('box_types.update');
+            Route::delete('/box-types/{boxType}', [BoxTypeController::class, 'destroy'])
+                ->whereNumber('boxType')
+                ->name('box_types.destroy');
+        });
 
         // 4. Bill of Materials (BOM) & Arsip BOM Nonaktif (Soft Deletes)
         Route::get('/boms/trashed', [BomController::class, 'trashed'])->name('boms.trashed');

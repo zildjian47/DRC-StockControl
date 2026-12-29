@@ -2207,7 +2207,7 @@ class ExportController extends Controller
      */
     public function items(Request $request)
     {
-        $items = Item::with(['company', 'inventoryStock'])
+        $items = Item::with(['company', 'boxType', 'inventoryStock'])
             ->orderByDesc('id')
             ->get();
 
@@ -2218,11 +2218,12 @@ class ExportController extends Controller
         $compType = trim((string) $request->query('company_type', ''));
 
         $items = $items->filter(function ($it) use ($q, $type, $compType) {
-            $cCode = $it->company->company_code ?? 'INTERNAL';
-            $cType = $it->company->type_company ?? 'INTERNAL';
+            $cCode   = $it->company->company_code ?? 'INTERNAL';
+            $cType   = $it->company->type_company ?? 'INTERNAL';
+            $boxName = $it->boxType?->name ?? '';
 
             if ($q !== '') {
-                $haystack = mb_strtolower(($it->part_no ?? '') . ' ' . $it->part_name . ' ' . $cCode, 'UTF-8');
+                $haystack = mb_strtolower(($it->part_no ?? '') . ' ' . $it->part_name . ' ' . $cCode . ' ' . $boxName, 'UTF-8');
                 if (!str_contains($haystack, $q)) {
                     return false;
                 }
@@ -2259,6 +2260,7 @@ class ExportController extends Controller
             ['label' => 'Qty PO', 'type' => 'number', 'width' => 12],
             ['label' => 'WD', 'type' => 'int', 'width' => 8],
             ['label' => 'Kanban', 'type' => 'number', 'width' => 11],
+            ['label' => 'Tipe Box', 'type' => 'text', 'width' => 16],
             ['label' => 'Std Day 1', 'type' => 'number', 'width' => 12],
             ['label' => 'Std Day 2', 'type' => 'number', 'width' => 12],
             ['label' => 'Std Day 3', 'type' => 'number', 'width' => 12],
@@ -2287,6 +2289,7 @@ class ExportController extends Controller
                 (float) $it->qty_po,
                 (int) $it->working_days,
                 (float) $it->qty_kanban,
+                $it->boxType?->name ?: '-',
                 $std1,
                 $std2,
                 $std3,

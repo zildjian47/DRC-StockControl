@@ -373,8 +373,18 @@
             padding: 0 2mm;
             display: flex;
             align-items: center;
+            justify-content: space-between;
+            gap: 2mm;
             line-height: 1;
             overflow: hidden;
+        }
+        .rack-mon-box {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 50%;
+            text-align: right;
+            font-weight: 800;
         }
         .rack-mon-tbl {
             width: 100%;
@@ -563,6 +573,24 @@
             display: flex;
             flex-direction: column;
             overflow: hidden;
+        }
+        .rm-spec-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 2mm;
+            min-width: 0;
+        }
+        .rm-box-tag {
+            font-size: 6pt;
+            font-weight: 800;
+            color: #0F172A;
+            text-transform: uppercase;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 52%;
+            line-height: 1;
         }
         .rm-v-spec {
             flex: 1 1 auto;
@@ -994,8 +1022,21 @@
             font-size: 5.5pt;
             font-weight: 700;
             color: #475569;
-            margin-top: 0.5mm;
+            margin-top: 0.4mm;
             text-align: center;
+            line-height: 1;
+        }
+        .prod-val-box {
+            font-size: 5pt;
+            font-weight: 800;
+            color: #0F172A;
+            margin-top: 0.45mm;
+            text-align: center;
+            text-transform: uppercase;
+            line-height: 1.05;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .prod-qr-img {
             width: 18.4mm;
@@ -1246,7 +1287,7 @@
                                @keydown.up.prevent="moveActive(-1)"
                                @keydown.enter.prevent="pickActiveOrSelected()"
                                @keydown.escape="dropdownOpen = false"
-                               placeholder="Cari Part No, Part Name, Tipe, atau Perusahaan..."
+                               placeholder="Cari Part No, Part Name, Tipe, Perusahaan, atau Tipe Box..."
                                autocomplete="off"
                                class="w-full h-9 text-xs px-2.5">
 
@@ -1260,7 +1301,7 @@
                                     <div class="min-w-0 truncate">
                                         <span class="num font-bold text-accent" x-show="opt.part_no !== '-'" x-text="opt.part_no + ' — '"></span>
                                         <span x-text="opt.part_name"></span>
-                                        <span class="text-slate-500" x-text="' (' + opt.company_code + ' · ' + opt.uom + ')'"></span>
+                                        <span class="text-slate-500" x-text="' (' + opt.company_code + ' · ' + opt.uom + (opt.box_type ? ' · ' + opt.box_type : '') + ')'"></span>
                                     </div>
                                     <div class="flex items-center gap-1.5 flex-none">
                                         <span class="ty" :class="tyClass(opt.type)" x-text="opt.type"></span>
@@ -1300,7 +1341,7 @@
                                     <div class="min-w-0 truncate">
                                         <span class="num font-bold text-accent" x-show="item.part_no !== '-'" x-text="item.part_no + ' — '"></span>
                                         <span class="font-semibold text-slate-900" x-text="item.part_name"></span>
-                                        <span class="text-slate-500 num" x-text="' (' + item.company_code + ' · ' + item.uom + ')'"></span>
+                                        <span class="text-slate-500 num" x-text="' (' + item.company_code + ' · ' + item.uom + (item.box_type ? ' · ' + item.box_type : '') + ')'"></span>
                                     </div>
                                     <span class="pill pill-neu flex-none"
                                           x-show="template === 'rack'"
@@ -1410,7 +1451,10 @@
                                             </div>
                                         </div>
 
-                                        <div class="rack-mon-head" x-text="'MONITORING STOK ' + card.type"></div>
+                                        <div class="rack-mon-head">
+                                            <span class="truncate" x-text="'MONITORING STOK ' + card.type"></span>
+                                            <span class="rack-mon-box" x-show="card.box_type" x-text="'TIPE BOX: ' + card.box_type"></span>
+                                        </div>
                                         <table class="rack-mon-tbl">
                                             <thead>
                                                 <tr>
@@ -1469,7 +1513,10 @@
                                                 </div>
                                                 <div class="rm-row-spec">
                                                     <div class="rm-spec-box">
-                                                        <span class="rm-k">SPEC RAW MATERIAL :</span>
+                                                        <div class="rm-spec-head">
+                                                            <span class="rm-k">SPEC RAW MATERIAL :</span>
+                                                            <span class="rm-box-tag" x-show="card.box_type" x-text="'TIPE BOX: ' + card.box_type"></span>
+                                                        </div>
                                                         <div class="rm-v-spec">
                                                             <span class="rm-v-clamp" x-text="card.part_name"></span>
                                                         </div>
@@ -1580,6 +1627,7 @@
                                                     <td>
                                                         <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
                                                         <div class="prod-val-uom" x-text="card.uom"></div>
+                                                        <div class="prod-val-box" x-show="card.box_type" x-text="card.box_type"></div>
                                                     </td>
                                                 </tr>
                                                 <tr style="height: 10%;">
@@ -1654,7 +1702,10 @@
                                                 <tr style="height: 9%;">
                                                     <td class="mat-k">MATERIAL</td>
                                                     <td class="mat-v" colspan="2">
-                                                        <div class="mat-clamp-2" x-text="card.material_self_display"></div>
+                                                        <div class="mat-clamp-2">
+                                                            <span x-text="card.material_self_display"></span>
+                                                            <span class="mat-shared-tag" x-show="card.box_type" x-text="card.box_type"></span>
+                                                        </div>
                                                     </td>
                                                 </tr>
                                                 <tr style="height: 7.5%;">
@@ -1855,7 +1906,7 @@
                     const kw = this.searchAdd.trim().toLowerCase();
                     if (!kw) return this.catalog.slice(0, 60);
                     return this.catalog.filter(it => {
-                        const hay = `${it.part_no} ${it.part_name} ${it.type} ${it.company_code} ${it.uom}`.toLowerCase();
+                        const hay = `${it.part_no} ${it.part_name} ${it.type} ${it.company_code} ${it.uom} ${it.box_type || ''}`.toLowerCase();
                         return hay.includes(kw);
                     }).slice(0, 60);
                 },

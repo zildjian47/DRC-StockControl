@@ -64,8 +64,9 @@ class BomController extends Controller
             ->orderBy('id', 'asc')
             ->get();
 
-        $groupedBoms = $this->buildGroupedBoms($boms, true);
-        $groups      = $groupedBoms;
+        $groupedBoms    = $this->buildGroupedBoms($boms, true);
+        $groups         = $groupedBoms;
+        $bomChainGroups = $this->buildChainGroupsPayload($groupedBoms);
 
         $trashedGroupCount = Bom::onlyTrashed()
             ->select('bom_group', 'process_id', 'output_item_id')
@@ -80,6 +81,7 @@ class BomController extends Controller
             'boms',
             'groupedBoms',
             'groups',
+            'bomChainGroups',
             'processes',
             'outputItems',
             'inputItems',
@@ -444,6 +446,61 @@ class BomController extends Controller
 
         return redirect()->route('boms.trashed')
             ->with('success', "Kelompok resep BOM ({$groupLabel}) berhasil diaktifkan kembali.");
+    }
+
+    /**
+     * Susun payload ringan seluruh kelompok BOM aktif untuk modal Detail Rantai BOM multi-tahap.
+     *
+     * @param  Collection<int, array<string, mixed>>  $groupedBoms
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildChainGroupsPayload(Collection $groupedBoms): array
+    {
+        return $groupedBoms->map(function (array $g): array {
+            $inputs = collect($g['inputs'] ?? [])->map(function (array $inRow): array {
+                $it = $inRow['item'] ?? null;
+                return [
+                    'item_id'      => (int) ($it?->id ?? 0),
+                    'part_no'      => $it?->part_no ?: '-',
+                    'part_name'    => $it?->part_name ?? '-',
+                    'type'         => $it?->type ?? 'RM',
+                    'uom'          => $it?->uom ?? '',
+                    'company_code' => $it?->company?->company_code ?? 'INTERNAL',
+                    'is_trigger'   => (bool) ($inRow['is_trigger'] ?? false),
+                ];
+            })->values()->all();
+
+            $outputs = collect($g['outputs'] ?? [])->map(function (array $outRow): array {
+                $it = $outRow['item'] ?? null;
+                return [
+                    'item_id'      => (int) ($it?->id ?? 0),
+                    'part_no'      => $it?->part_no ?: '-',
+                    'part_name'    => $it?->part_name ?? '-',
+                    'type'         => $it?->type ?? 'FG',
+                    'uom'          => $it?->uom ?? 'PCS',
+                    'company_code' => $it?->company?->company_code ?? 'INTERNAL',
+                ];
+            })->values()->all();
+
+            $edges = collect($g['rows'] ?? [])->map(fn ($r) => [
+                'input_item_id'     => (int) $r->input_item_id,
+                'output_item_id'    => (int) $r->output_item_id,
+                'is_trigger'        => (bool) $r->is_trigger,
+                'qty_usage_display' => $r->formatted_qty_usage,
+                'input_uom'         => $r->inputItem?->uom ?? '',
+                'output_uom'        => $r->outputItem?->uom ?? 'PCS',
+            ])->values()->all();
+
+            return [
+                'group_key'    => (string) $g['group_key'],
+                'bom_type'     => (string) $g['bom_type'],
+                'process_id'   => (int) $g['process_id'],
+                'process_name' => (string) $g['process_name'],
+                'inputs'       => $inputs,
+                'outputs'      => $outputs,
+                'edges'        => $edges,
+            ];
+        })->values()->all();
     }
 
     /**

@@ -19,6 +19,15 @@
                         <x-icon name="qr" />
                         <span>Cetak QR</span>
                     </button>
+                    <button type="button" class="btn" @click="$dispatch('open-box-types')"
+                            title="Kelola daftar master Tipe Box (box, pallet, trolley)">
+                        <x-icon name="box" />
+                        <span>Tipe Box</span>
+                        <span class="count-chip"
+                              x-data="{ cnt: {{ $boxTypes->count() }} }"
+                              @box-types-count.window="cnt = $event.detail"
+                              x-text="cnt">{{ $boxTypes->count() }}</span>
+                    </button>
                     <a href="{{ route('items.trashed') }}" class="btn">
                         <x-icon name="ban" />
                         <span>Item Nonaktif</span>
@@ -36,11 +45,17 @@
     <x-flash />
 
     @php
-        $companiesJs = $companies->map(fn($c) => [
+        $companiesJs = $companies->map(fn ($c) => [
             'id'   => $c->id,
             'code' => $c->company_code,
             'name' => $c->company_name,
             'type' => $c->type_company,
+        ])->values();
+
+        $boxTypesJs = $boxTypes->map(fn ($bt) => [
+            'id'          => (int) $bt->id,
+            'name'        => $bt->name,
+            'items_count' => (int) ($bt->items_count ?? 0),
         ])->values();
 
         $defaultUom = collect($uoms)->first() ?? 'PCS';
@@ -51,6 +66,7 @@
             'type'         => $reopenAdd ? (string) old('type', 'FG') : 'FG',
             'uom'          => $reopenAdd ? (string) old('uom', $defaultUom) : $defaultUom,
             'company_id'   => $reopenAdd ? (string) old('company_id', '') : '',
+            'box_type_id'  => $reopenAdd ? (string) old('box_type_id', '') : '',
             'qty_po'       => $reopenAdd ? (string) old('qty_po', '') : '',
             'working_days' => $reopenAdd ? (string) old('working_days', '') : '',
             'qty_kanban'   => $reopenAdd ? (string) old('qty_kanban', '') : '',
@@ -58,11 +74,12 @@
     @endphp
 
     <div class="panel"
-         x-data="masterItemPage({{ $items->count() }}, {{ Js::from($companiesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('items.qr_print')) }}, {{ Js::from(route('exports.items')) }})"
+         x-data="masterItemPage({{ $items->count() }}, {{ Js::from($companiesJs) }}, {{ Js::from($boxTypesJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('items.qr_print')) }}, {{ Js::from(route('exports.items')) }}, {{ Js::from(route('box_types.store')) }})"
          @open-add-item.window="openAddModal()"
+         @open-box-types.window="openBoxModal()"
          @print-qr-smart.window="openQrPrint('smart')"
          @export-items.window="exportData()"
-         x-init="syncAddCompany(); recalc()"
+         x-init="syncAddCompany(); syncAddBoxType(); recalc()"
          @table-refreshed.window="recalc()">
 
         <div class="panel-head">
@@ -73,7 +90,7 @@
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
-                       placeholder="Cari Part No / Part Name..."
+                       placeholder="Cari Part No / Part Name / Box..."
                        class="h-8 text-xs px-2.5 w-full sm:w-48">
 
                 <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
@@ -141,26 +158,29 @@
                 <tbody>
                     @forelse($items as $idx => $item)
                         @php
-                            $std1     = $item->calculated_std_day_1;
-                            $std2     = $item->std_day_2;
-                            $std3     = $item->std_day_3;
-                            $hasHist  = $item->hasTransactionHistory();
-                            $compCode = $item->company?->company_code ?? 'INTERNAL';
-                            $compType = $item->company?->type_company ?? 'INTERNAL';
-                            $tyCls    = 'ty-' . ($item->type === 'FG/KOMPONEN' ? 'FGK' : $item->type);
+                            $std1        = $item->calculated_std_day_1;
+                            $std2        = $item->std_day_2;
+                            $std3        = $item->std_day_3;
+                            $hasHist     = $item->hasTransactionHistory();
+                            $compCode    = $item->company?->company_code ?? 'INTERNAL';
+                            $compType    = $item->company?->type_company ?? 'INTERNAL';
+                            $boxTypeName = $item->boxType?->name ?? '';
+                            $tyCls       = 'ty-' . ($item->type === 'FG/KOMPONEN' ? 'FGK' : $item->type);
 
                             $editPayload = [
-                                'id'           => $item->id,
-                                'part_no'      => $item->part_no ?? '',
-                                'part_name'    => $item->part_name,
-                                'image_url'    => $item->image_url ?? '',
-                                'type'         => $item->type,
-                                'uom'          => $item->uom,
-                                'company_id'   => $item->company_id !== null ? (string) $item->company_id : '',
-                                'qty_po'       => floatval($item->qty_po),
-                                'working_days' => intval($item->working_days),
-                                'qty_kanban'   => floatval($item->qty_kanban),
-                                'has_history'  => $hasHist,
+                                'id'            => $item->id,
+                                'part_no'       => $item->part_no ?? '',
+                                'part_name'     => $item->part_name,
+                                'image_url'     => $item->image_url ?? '',
+                                'box_type_id'   => $item->box_type_id !== null ? (string) $item->box_type_id : '',
+                                'box_type_name' => $boxTypeName,
+                                'type'          => $item->type,
+                                'uom'           => $item->uom,
+                                'company_id'    => $item->company_id !== null ? (string) $item->company_id : '',
+                                'qty_po'        => floatval($item->qty_po),
+                                'working_days'  => intval($item->working_days),
+                                'qty_kanban'    => floatval($item->qty_kanban),
+                                'has_history'   => $hasHist,
                             ];
 
                             $txCount = (int) ($item->inbounds_count ?? 0)
@@ -195,7 +215,7 @@
                         @endphp
                         <tr data-item-row
                             data-item-id="{{ $item->id }}"
-                            data-search="{{ strtolower(($item->part_no ?? '') . ' ' . $item->part_name . ' ' . $compCode) }}"
+                            data-search="{{ strtolower(($item->part_no ?? '') . ' ' . $item->part_name . ' ' . $compCode . ' ' . $boxTypeName) }}"
                             data-type="{{ $item->type }}"
                             data-comptype="{{ $compType }}"
                             x-show="matchRow($el)">
@@ -229,7 +249,13 @@
                             </td>
                             <td class="num text-slate-700">{{ floatval($item->qty_po) }}</td>
                             <td class="num text-slate-700">{{ $item->working_days }}</td>
-                            <td class="num text-slate-700">{{ floatval($item->qty_kanban) }}</td>
+                            <td class="num text-slate-700">
+                                <div>{{ floatval($item->qty_kanban) }}</div>
+                                @if($boxTypeName !== '')
+                                    <div class="text-[10.5px] font-semibold text-slate-500 truncate max-w-[110px] ml-auto"
+                                         title="Tipe Box: {{ $boxTypeName }}">{{ $boxTypeName }}</div>
+                                @endif
+                            </td>
                             <td class="num font-bold text-slate-900">{{ floatval($std1) }}</td>
                             <td class="num text-slate-700">{{ floatval($std2) }}</td>
                             <td class="num text-slate-700">{{ floatval($std3) }}</td>
@@ -289,9 +315,12 @@
                                 </div>
                                 <div class="dlg-code num" x-text="addPartNo || '–'"></div>
                                 <div class="dlg-name uppercase" x-text="addPartName || 'NAMA PART'"></div>
-                                <div class="flex items-center gap-2 mt-1">
+                                <div class="flex items-center gap-2 mt-1 flex-wrap">
                                     <span class="ty" :class="tyClass(addType)" x-text="addType"></span>
                                     <span class="num text-xs font-semibold text-slate-600" x-text="addUom"></span>
+                                </div>
+                                <div x-show="boxTypeNameById(addBoxTypeId)" x-cloak class="text-[11px] text-slate-600 mt-1">
+                                    Tipe Box: <b class="text-slate-800" x-text="boxTypeNameById(addBoxTypeId)"></b>
                                 </div>
                             </div>
                             <div>
@@ -372,20 +401,68 @@
                                 </div>
                             </div>
 
-                            <div class="pt-1 border-t border-slate-100">
-                                <label class="lbl" for="add_image">
-                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
-                                </label>
-                                <div class="flex flex-wrap items-center gap-2">
+                            {{-- FOTO VISUAL PART (HITBOX RINGKAS) & TIPE BOX (OPSIONAL) --}}
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start pt-1 border-t border-slate-100">
+                                <div class="min-w-0">
+                                    <span class="lbl">
+                                        Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
+                                    </span>
                                     <input id="add_image" x-ref="addImageInput" type="file" name="image"
                                            accept="image/jpeg,image/png,image/webp"
                                            @change="onAddImageChange($event)"
-                                           class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
-                                    <button type="button" x-show="addImagePreview" x-cloak @click="clearAddImage()" class="act-btn" title="Hapus pilihan foto" aria-label="Hapus pilihan foto">
-                                        <x-icon name="x" />
-                                    </button>
+                                           class="sr-only">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <label for="add_image" class="btn btn-sm flex-none">
+                                            <x-icon name="upload" />
+                                            <span>Pilih Foto</span>
+                                        </label>
+                                        <span class="text-xs text-slate-500 truncate min-w-0 flex-1"
+                                              :title="addImageName || 'Belum ada file dipilih'"
+                                              x-text="addImageName || 'Belum dipilih'"></span>
+                                        <button type="button" x-show="addImagePreview" x-cloak @click="clearAddImage()"
+                                                class="act-btn flex-none" title="Hapus pilihan foto" aria-label="Hapus pilihan foto">
+                                            <x-icon name="x" />
+                                        </button>
+                                    </div>
+                                    <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                                 </div>
-                                <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
+
+                                <div class="min-w-0">
+                                    <label class="lbl" for="add_box_type">
+                                        Tipe Box <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
+                                    </label>
+                                    <div class="flex items-center gap-1.5">
+                                        <select id="add_box_type" x-ref="addBoxTypeSelect" name="box_type_id" x-model="addBoxTypeId" class="flex-1 min-w-0 h-9">
+                                            <option value="">-- Tanpa Tipe Box --</option>
+                                            <template x-for="bt in boxTypesList" :key="'abt-' + bt.id">
+                                                <option :value="String(bt.id)"
+                                                        :selected="String(bt.id) === String(addBoxTypeId)"
+                                                        x-text="bt.name"></option>
+                                            </template>
+                                        </select>
+                                        <button type="button" @click="toggleQuickBox('add')"
+                                                class="btn flex-none px-2.5" style="height: 36px; min-height: 36px;"
+                                                title="Tambah Tipe Box baru" aria-label="Tambah Tipe Box baru">
+                                            <x-icon name="plus" />
+                                        </button>
+                                    </div>
+
+                                    <div x-show="quickBoxTarget === 'add'" x-cloak class="mt-2 flex items-center gap-1.5">
+                                        <input type="text" x-ref="quickBoxAddInput" x-model="quickBoxName"
+                                               @keydown.enter.prevent="submitQuickBox()"
+                                               placeholder="Contoh: BOX BIRU M / PALLET"
+                                               maxlength="100"
+                                               oninput="this.value = this.value.toUpperCase()"
+                                               class="uppercase flex-1 min-w-0 h-8 text-xs px-2">
+                                        <button type="button" @click="submitQuickBox()" :disabled="quickBoxSaving" class="btn btn-sm btn-primary flex-none">
+                                            <span x-text="quickBoxSaving ? '...' : 'Simpan'"></span>
+                                        </button>
+                                        <button type="button" @click="closeQuickBox()" class="act-btn flex-none" title="Batal" aria-label="Batal">
+                                            <x-icon name="x" />
+                                        </button>
+                                    </div>
+                                    <p x-show="quickBoxTarget === 'add' && quickBoxError" x-cloak class="text-[11px] font-semibold text-rose-700 mt-1" x-text="quickBoxError"></p>
+                                </div>
                             </div>
 
                             <div x-show="allowsKanban(addType)" class="space-y-2 pt-1 border-t border-slate-100">
@@ -460,9 +537,12 @@
                                 </div>
                                 <div class="dlg-code num" x-text="editData.part_no || '–'"></div>
                                 <div class="dlg-name uppercase" x-text="editData.part_name || 'NAMA PART'"></div>
-                                <div class="flex items-center gap-2 mt-1">
+                                <div class="flex items-center gap-2 mt-1 flex-wrap">
                                     <span class="ty" :class="tyClass(editData.type)" x-text="editData.type"></span>
                                     <span class="num text-xs font-semibold text-slate-600" x-text="editData.uom"></span>
+                                </div>
+                                <div x-show="boxTypeNameById(editData.box_type_id)" x-cloak class="text-[11px] text-slate-600 mt-1">
+                                    Tipe Box: <b class="text-slate-800" x-text="boxTypeNameById(editData.box_type_id)"></b>
                                 </div>
                             </div>
                             <div>
@@ -492,8 +572,8 @@
                                 <div class="alert alert-crit text-xs">
                                     <x-icon name="alert" />
                                     <div x-text="allowsPo(editData.type)
-                                        ? 'Identitas utama terkunci karena sudah berriwayat. Foto part, parameter PO, dan Kanban tetap dapat diperbarui.'
-                                        : 'Identitas utama terkunci karena sudah berriwayat. Foto part dan Qty per Kanban tetap dapat diperbarui.'"></div>
+                                        ? 'Identitas utama terkunci karena sudah berriwayat. Foto part, Tipe Box, parameter PO, dan Kanban tetap dapat diperbarui.'
+                                        : 'Identitas utama terkunci karena sudah berriwayat. Foto part, Tipe Box, dan Qty per Kanban tetap dapat diperbarui.'"></div>
                                 </div>
                             </template>
 
@@ -551,28 +631,78 @@
                                 </div>
                             </div>
 
-                            <div class="pt-1 border-t border-slate-100">
-                                <label class="lbl" for="edit_image">
-                                    Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
-                                </label>
-                                <div class="flex flex-wrap items-center gap-2">
+                            {{-- FOTO VISUAL PART (HITBOX RINGKAS) & TIPE BOX (OPSIONAL) --}}
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start pt-1 border-t border-slate-100">
+                                <div class="min-w-0">
+                                    <span class="lbl">
+                                        Foto Visual Part <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
+                                    </span>
                                     <input id="edit_image" x-ref="editImageInput" type="file" name="image"
                                            accept="image/jpeg,image/png,image/webp"
                                            @change="onEditImageChange($event)"
-                                           class="text-xs text-slate-600 file:mr-2.5 file:py-1.5 file:px-3 file:rounded file:border file:border-slate-300 file:bg-slate-50 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-100 flex-1 min-w-0">
-                                    <button type="button" x-show="editNewFile" x-cloak @click="cancelNewEditImage()" class="act-btn" title="Batal pilih foto" aria-label="Batal pilih foto">
-                                        <x-icon name="x" />
-                                    </button>
-                                    <button type="button" x-show="editData.image_url && !editNewFile && !editRemoveImage" x-cloak
-                                            @click="markRemoveEditImage()" class="btn btn-sm btn-danger">
-                                        Hapus Foto
-                                    </button>
-                                    <button type="button" x-show="editRemoveImage && !editNewFile" x-cloak
-                                            @click="undoRemoveEditImage()" class="btn btn-sm">
-                                        Urungkan
-                                    </button>
+                                           class="sr-only">
+                                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                        <label for="edit_image" class="btn btn-sm flex-none">
+                                            <x-icon name="upload" />
+                                            <span>Pilih Foto</span>
+                                        </label>
+                                        <span class="text-xs text-slate-500 truncate min-w-0 flex-1"
+                                              :title="editImageLabel"
+                                              x-text="editImageLabel"></span>
+                                        <button type="button" x-show="editNewFile" x-cloak @click="cancelNewEditImage()"
+                                                class="act-btn flex-none" title="Batal pilih foto" aria-label="Batal pilih foto">
+                                            <x-icon name="x" />
+                                        </button>
+                                        <button type="button" x-show="editData.image_url && !editNewFile && !editRemoveImage" x-cloak
+                                                @click="markRemoveEditImage()" class="act-btn danger flex-none"
+                                                title="Hapus foto part" aria-label="Hapus foto part">
+                                            <x-icon name="trash" />
+                                        </button>
+                                        <button type="button" x-show="editRemoveImage && !editNewFile" x-cloak
+                                                @click="undoRemoveEditImage()" class="act-btn flex-none"
+                                                title="Urungkan hapus foto" aria-label="Urungkan hapus foto">
+                                            <x-icon name="restore" />
+                                        </button>
+                                    </div>
+                                    <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
                                 </div>
-                                <p class="hint">JPG, PNG, atau WebP (maks. 5 MB).</p>
+
+                                <div class="min-w-0">
+                                    <label class="lbl" for="edit_box_type">
+                                        Tipe Box <span style="font-weight:400;color:var(--mut)">(Opsional)</span>
+                                    </label>
+                                    <div class="flex items-center gap-1.5">
+                                        <select id="edit_box_type" x-ref="editBoxTypeSelect" name="box_type_id" x-model="editData.box_type_id" class="flex-1 min-w-0 h-9">
+                                            <option value="">-- Tanpa Tipe Box --</option>
+                                            <template x-for="bt in boxTypesList" :key="'ebt-' + bt.id">
+                                                <option :value="String(bt.id)"
+                                                        :selected="String(bt.id) === String(editData.box_type_id)"
+                                                        x-text="bt.name"></option>
+                                            </template>
+                                        </select>
+                                        <button type="button" @click="toggleQuickBox('edit')"
+                                                class="btn flex-none px-2.5" style="height: 36px; min-height: 36px;"
+                                                title="Tambah Tipe Box baru" aria-label="Tambah Tipe Box baru">
+                                            <x-icon name="plus" />
+                                        </button>
+                                    </div>
+
+                                    <div x-show="quickBoxTarget === 'edit'" x-cloak class="mt-2 flex items-center gap-1.5">
+                                        <input type="text" x-ref="quickBoxEditInput" x-model="quickBoxName"
+                                               @keydown.enter.prevent="submitQuickBox()"
+                                               placeholder="Contoh: BOX BIRU M / PALLET"
+                                               maxlength="100"
+                                               oninput="this.value = this.value.toUpperCase()"
+                                               class="uppercase flex-1 min-w-0 h-8 text-xs px-2">
+                                        <button type="button" @click="submitQuickBox()" :disabled="quickBoxSaving" class="btn btn-sm btn-primary flex-none">
+                                            <span x-text="quickBoxSaving ? '...' : 'Simpan'"></span>
+                                        </button>
+                                        <button type="button" @click="closeQuickBox()" class="act-btn flex-none" title="Batal" aria-label="Batal">
+                                            <x-icon name="x" />
+                                        </button>
+                                    </div>
+                                    <p x-show="quickBoxTarget === 'edit' && quickBoxError" x-cloak class="text-[11px] font-semibold text-rose-700 mt-1" x-text="quickBoxError"></p>
+                                </div>
                             </div>
 
                             <div x-show="allowsKanban(editData.type)" class="space-y-2 pt-1 border-t border-slate-100">
@@ -613,12 +743,104 @@
 
                     <div class="panel-foot">
                         <button type="button" class="btn" @click="editOpen = false">Batal</button>
-                        <button type="submit" class="btn btn-primary"
-                                :disabled="editData.has_history && !allowsKanban(editData.type) && !editNewFile && !editRemoveImage">
+                        <button type="submit" class="btn btn-primary">
                             Simpan Perubahan
                         </button>
                     </div>
                 </form>
+            </div>
+        </div>
+
+        {{-- POP-UP MODAL KELOLA MASTER TIPE BOX --}}
+        <div x-show="boxModalOpen" x-cloak class="modal-backdrop" @click.self="boxModalOpen = false" @keydown.escape.window="boxModalOpen = false">
+            <div class="panel dlg w-full max-w-xl" role="dialog" aria-label="Kelola Master Tipe Box">
+                <div class="panel-head">
+                    <div class="panel-title">
+                        <span>Kelola Tipe Box</span>
+                        <span class="count-chip"><span x-text="boxTypesList.length"></span><span>TIPE</span></span>
+                    </div>
+                    <button type="button" class="act-btn" @click="boxModalOpen = false" aria-label="Tutup">
+                        <x-icon name="x" />
+                    </button>
+                </div>
+
+                <div class="dlg-main space-y-4">
+                    <form action="{{ route('box_types.store') }}" method="POST" class="flex items-end gap-2">
+                        @csrf
+                        <div class="flex-1 min-w-0">
+                            <label class="lbl" for="new_box_type_name">Tambah Tipe Box Baru</label>
+                            <input id="new_box_type_name" type="text" name="name" required maxlength="100"
+                                   placeholder="Contoh: BOX BIRU M, PALLET KAYU, TROLLEY GANTUNG"
+                                   oninput="this.value = this.value.toUpperCase()"
+                                   class="uppercase w-full h-9 text-xs">
+                        </div>
+                        <button type="submit" class="btn btn-primary flex-none" style="height: 36px; min-height: 36px;">
+                            <x-icon name="plus" />
+                            <span>Tambah</span>
+                        </button>
+                    </form>
+
+                    <div class="border border-slate-200 rounded overflow-hidden">
+                        <div class="max-h-72 overflow-y-auto divide-y divide-slate-200 bg-white">
+                            <template x-for="bt in boxTypesList" :key="'mbt-' + bt.id">
+                                <div class="px-3 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50">
+                                    <template x-if="editingBoxId !== bt.id">
+                                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                                            <span class="font-semibold text-slate-900 truncate" x-text="bt.name"></span>
+                                            <span class="count-chip count-chip-sub flex-none">
+                                                <span x-text="bt.items_count"></span><span>ITEM</span>
+                                            </span>
+                                        </div>
+                                    </template>
+
+                                    <template x-if="editingBoxId === bt.id">
+                                        <form :action="'{{ url('box-types') }}/' + bt.id" method="POST" class="flex items-center gap-1.5 flex-1 min-w-0">
+                                            @csrf
+                                            @method('PUT')
+                                            <input type="text" name="name" x-model="editingBoxName" required maxlength="100"
+                                                   oninput="this.value = this.value.toUpperCase()"
+                                                   class="uppercase flex-1 min-w-0 h-8 text-xs px-2">
+                                            <button type="submit" class="btn btn-sm btn-primary flex-none">Simpan</button>
+                                            <button type="button" @click="editingBoxId = null; editingBoxName = ''" class="act-btn flex-none" title="Batal" aria-label="Batal">
+                                                <x-icon name="x" />
+                                            </button>
+                                        </form>
+                                    </template>
+
+                                    <div x-show="editingBoxId !== bt.id" class="inline-flex items-center gap-1 flex-none">
+                                        <button type="button" class="act-btn"
+                                                @click="editingBoxId = bt.id; editingBoxName = bt.name"
+                                                title="Ubah nama Tipe Box" aria-label="Ubah nama Tipe Box">
+                                            <x-icon name="edit" />
+                                        </button>
+                                        <form :action="'{{ url('box-types') }}/' + bt.id" method="POST" class="inline"
+                                              @submit.prevent="$dispatch('open-confirm', {
+                                                  form: $el,
+                                                  title: 'Hapus Tipe Box',
+                                                  message: bt.items_count > 0
+                                                      ? ('Hapus Tipe Box ' + bt.name + '? Tipe Box pada ' + bt.items_count + ' item aktif akan otomatis dikosongkan (data item dan stok tetap aman).')
+                                                      : ('Hapus Tipe Box ' + bt.name + '?')
+                                              })">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="act-btn danger" title="Hapus Tipe Box" aria-label="Hapus Tipe Box">
+                                                <x-icon name="trash" />
+                                            </button>
+                                        </form>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <div x-show="boxTypesList.length === 0" class="p-6 text-center text-xs text-slate-500">
+                                Belum ada Tipe Box terdaftar. Tambahkan tipe box, pallet, atau trolley di atas.
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-foot">
+                    <button type="button" class="btn" @click="boxModalOpen = false">Tutup</button>
+                </div>
             </div>
         </div>
 
@@ -692,7 +914,7 @@
     <x-material-info-modal />
 
     <script>
-        function masterItemPage(initialCount, companiesList, openInitially, oldAdd, qrPrintBase, exportBase) {
+        function masterItemPage(initialCount, companiesList, boxTypesList, openInitially, oldAdd, qrPrintBase, exportBase, boxStoreUrl) {
             const MAX_QTY = 99999999.99;
             const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
             const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -706,21 +928,36 @@
                 selectedIds: [],
                 qrPrintBase: qrPrintBase,
                 exportBase: exportBase,
-                companiesList: companiesList,
+                boxStoreUrl: boxStoreUrl,
+                companiesList: companiesList || [],
+                boxTypesList: boxTypesList || [],
+
+                boxModalOpen: false,
+                editingBoxId: null,
+                editingBoxName: '',
+                quickBoxTarget: '',
+                quickBoxName: '',
+                quickBoxError: '',
+                quickBoxSaving: false,
+
                 addOpen: openInitially,
                 addType: (oldAdd && oldAdd.type) ? oldAdd.type : 'FG',
                 addCompanyId: (oldAdd && oldAdd.company_id) ? String(oldAdd.company_id) : '',
+                addBoxTypeId: (oldAdd && oldAdd.box_type_id) ? String(oldAdd.box_type_id) : '',
                 addPartNo: (oldAdd && oldAdd.part_no) ? oldAdd.part_no : '',
                 addPartName: (oldAdd && oldAdd.part_name) ? oldAdd.part_name : '',
                 addUom: (oldAdd && oldAdd.uom) ? oldAdd.uom : {{ Js::from($defaultUom) }},
                 addPo: (oldAdd && oldAdd.qty_po !== undefined) ? oldAdd.qty_po : '',
                 addWd: (oldAdd && oldAdd.working_days !== undefined) ? oldAdd.working_days : '',
                 addKb: (oldAdd && oldAdd.qty_kanban !== undefined) ? oldAdd.qty_kanban : '',
+                addImageName: '',
                 addImagePreview: '',
                 addObjectUrl: '',
                 addError: '',
+
                 editOpen: false,
                 editError: '',
+                editImageName: '',
                 editImagePreview: '',
                 editObjectUrl: '',
                 editNewFile: false,
@@ -730,6 +967,7 @@
                     part_no: '',
                     part_name: '',
                     image_url: '',
+                    box_type_id: '',
                     type: 'FG',
                     uom: 'PCS',
                     company_id: '',
@@ -752,11 +990,116 @@
                     has_history: false
                 },
 
+                get editImageLabel() {
+                    if (this.editNewFile && this.editImageName) return this.editImageName;
+                    if (this.editRemoveImage) return 'Foto akan dihapus';
+                    if (this.editData.image_url) return 'Foto tersimpan';
+                    return 'Belum dipilih';
+                },
+                boxTypeNameById(id) {
+                    if (!id) return '';
+                    const found = this.boxTypesList.find(b => String(b.id) === String(id));
+                    return found ? found.name : '';
+                },
+                openBoxModal() {
+                    this.editingBoxId = null;
+                    this.editingBoxName = '';
+                    this.boxModalOpen = true;
+                },
+                toggleQuickBox(target) {
+                    if (this.quickBoxTarget === target) {
+                        this.closeQuickBox();
+                        return;
+                    }
+                    this.quickBoxTarget = target;
+                    this.quickBoxName = '';
+                    this.quickBoxError = '';
+                    this.$nextTick(() => {
+                        const refEl = target === 'add' ? this.$refs.quickBoxAddInput : this.$refs.quickBoxEditInput;
+                        if (refEl) refEl.focus();
+                    });
+                },
+                closeQuickBox() {
+                    this.quickBoxTarget = '';
+                    this.quickBoxName = '';
+                    this.quickBoxError = '';
+                },
+                async submitQuickBox() {
+                    if (this.quickBoxSaving) return;
+                    const name = String(this.quickBoxName || '').trim().toUpperCase();
+                    if (!name) {
+                        this.quickBoxError = 'Nama Tipe Box wajib diisi.';
+                        return;
+                    }
+
+                    this.quickBoxSaving = true;
+                    this.quickBoxError = '';
+                    const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+                    try {
+                        const res = await fetch(this.boxStoreUrl, {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-CSRF-TOKEN': csrf,
+                                'X-Requested-With': 'XMLHttpRequest'
+                            },
+                            body: JSON.stringify({ name })
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok || !data.ok || !data.box_type) {
+                            const firstErr = data?.errors?.name?.[0] || data?.message || 'Gagal menambah Tipe Box.';
+                            this.quickBoxError = firstErr;
+                            return;
+                        }
+
+                        const created = data.box_type;
+                        const exists = this.boxTypesList.some(b => String(b.id) === String(created.id));
+                        if (!exists) {
+                            this.boxTypesList = [...this.boxTypesList, created].sort((a, b) =>
+                                String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' })
+                            );
+                            window.dispatchEvent(new CustomEvent('box-types-count', { detail: this.boxTypesList.length }));
+                        }
+
+                        const target = this.quickBoxTarget;
+                        if (target === 'add') {
+                            this.addBoxTypeId = String(created.id);
+                            this.syncAddBoxType();
+                        } else if (target === 'edit') {
+                            this.editData.box_type_id = String(created.id);
+                            this.syncEditBoxType();
+                        }
+                        this.closeQuickBox();
+                    } catch (err) {
+                        this.quickBoxError = 'Gagal menghubungi server. Periksa koneksi jaringan.';
+                    } finally {
+                        this.quickBoxSaving = false;
+                    }
+                },
+                syncAddBoxType() {
+                    this.$nextTick(() => {
+                        if (this.$refs.addBoxTypeSelect) {
+                            this.$refs.addBoxTypeSelect.value = String(this.addBoxTypeId || '');
+                        }
+                    });
+                },
+                syncEditBoxType() {
+                    this.$nextTick(() => {
+                        if (this.$refs.editBoxTypeSelect) {
+                            this.$refs.editBoxTypeSelect.value = String(this.editData.box_type_id || '');
+                        }
+                    });
+                },
                 openAddModal() {
                     this.addOpen = true;
                     this.addError = '';
+                    this.closeQuickBox();
                     this.clearAddImage();
                     this.syncAddCompany();
+                    this.syncAddBoxType();
                 },
                 validateImageFile(file) {
                     if (!file) return '';
@@ -776,16 +1119,19 @@
                         this.addObjectUrl = '';
                     }
                     if (!file) {
+                        this.addImageName = '';
                         this.addImagePreview = '';
                         return;
                     }
                     const err = this.validateImageFile(file);
                     if (err) {
                         this.addError = err;
+                        this.addImageName = '';
                         this.addImagePreview = '';
                         e.target.value = '';
                         return;
                     }
+                    this.addImageName = file.name || 'Foto dipilih';
                     this.addObjectUrl = URL.createObjectURL(file);
                     this.addImagePreview = this.addObjectUrl;
                 },
@@ -794,6 +1140,7 @@
                         URL.revokeObjectURL(this.addObjectUrl);
                         this.addObjectUrl = '';
                     }
+                    this.addImageName = '';
                     this.addImagePreview = '';
                     if (this.$refs.addImageInput) {
                         this.$refs.addImageInput.value = '';
@@ -808,6 +1155,7 @@
                     }
                     if (!file) {
                         this.editNewFile = false;
+                        this.editImageName = '';
                         this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
                         return;
                     }
@@ -815,12 +1163,14 @@
                     if (err) {
                         this.editError = err;
                         this.editNewFile = false;
+                        this.editImageName = '';
                         this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
                         e.target.value = '';
                         return;
                     }
                     this.editRemoveImage = false;
                     this.editNewFile = true;
+                    this.editImageName = file.name || 'Foto baru';
                     this.editObjectUrl = URL.createObjectURL(file);
                     this.editImagePreview = this.editObjectUrl;
                 },
@@ -830,6 +1180,7 @@
                         this.editObjectUrl = '';
                     }
                     this.editNewFile = false;
+                    this.editImageName = '';
                     this.editImagePreview = this.editRemoveImage ? '' : (this.editData.image_url || '');
                     if (this.$refs.editImageInput) {
                         this.$refs.editImageInput.value = '';
@@ -1031,6 +1382,9 @@
                     if (this.$refs.addCompanySelect) {
                         this.$refs.addCompanySelect.value = String(this.addCompanyId);
                     }
+                    if (this.$refs.addBoxTypeSelect) {
+                        this.$refs.addBoxTypeSelect.value = String(this.addBoxTypeId || '');
+                    }
                     formEl.submit();
                 },
                 submitEdit(formEl) {
@@ -1042,21 +1396,15 @@
                                 this.editError = poErr;
                                 return;
                             }
-                            formEl.submit();
-                            return;
-                        }
-                        if (this.allowsKanban(this.editData.type)) {
+                        } else if (this.allowsKanban(this.editData.type)) {
                             const kbErr = this.validateKanbanParam(this.editData.qty_kanban);
                             if (kbErr) {
                                 this.editError = kbErr;
                                 return;
                             }
-                            formEl.submit();
-                            return;
                         }
-                        if (!this.editNewFile && !this.editRemoveImage) {
-                            this.editError = 'Parameter item bertipe ' + this.editData.type + ' yang sudah berriwayat mengikuti BOM. Pilih atau hapus foto jika ingin memperbarui foto part.';
-                            return;
+                        if (this.$refs.editBoxTypeSelect) {
+                            this.$refs.editBoxTypeSelect.value = String(this.editData.box_type_id || '');
                         }
                         formEl.submit();
                         return;
@@ -1099,6 +1447,9 @@
                     if (this.$refs.editCompanySelect) {
                         this.$refs.editCompanySelect.value = String(this.editData.company_id);
                     }
+                    if (this.$refs.editBoxTypeSelect) {
+                        this.$refs.editBoxTypeSelect.value = String(this.editData.box_type_id || '');
+                    }
                     formEl.submit();
                 },
                 openEdit(payload) {
@@ -1106,10 +1457,13 @@
                         URL.revokeObjectURL(this.editObjectUrl);
                         this.editObjectUrl = '';
                     }
+                    this.closeQuickBox();
                     this.editData = Object.assign({}, payload, {
                         image_url: payload.image_url || '',
+                        box_type_id: payload.box_type_id !== null && payload.box_type_id !== undefined ? String(payload.box_type_id) : '',
                         company_id: payload.company_id !== null && payload.company_id !== undefined ? String(payload.company_id) : ''
                     });
+                    this.editImageName = '';
                     this.editImagePreview = this.editData.image_url;
                     this.editNewFile = false;
                     this.editRemoveImage = false;
@@ -1121,6 +1475,9 @@
                         }
                         if (this.$refs.editCompanySelect) {
                             this.$refs.editCompanySelect.value = String(this.editData.company_id || '');
+                        }
+                        if (this.$refs.editBoxTypeSelect) {
+                            this.$refs.editBoxTypeSelect.value = String(this.editData.box_type_id || '');
                         }
                     });
                 },

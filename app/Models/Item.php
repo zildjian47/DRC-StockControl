@@ -24,6 +24,7 @@ class Item extends Model
         'part_no',
         'part_name',
         'image_path',
+        'box_type_id',
         'type',
         'uom',
         'company_id',
@@ -243,6 +244,11 @@ class Item extends Model
     public function company()
     {
         return $this->belongsTo(Company::class)->withTrashed();
+    }
+
+    public function boxType()
+    {
+        return $this->belongsTo(BoxType::class, 'box_type_id');
     }
 
     public function inventoryStock()
@@ -1011,6 +1017,7 @@ class Item extends Model
     {
         $this->loadMissing([
             'company',
+            'boxType',
             'inventoryStock',
             'bomsAsOutput.inputItem.inventoryStock',
             'bomsAsOutput.process',
@@ -1088,6 +1095,8 @@ class Item extends Model
             'part_no'       => $this->part_no ?: '-',
             'part_name'     => $this->part_name,
             'image_url'     => $this->image_url,
+            'box_type_id'   => $this->box_type_id ? (int) $this->box_type_id : null,
+            'box_type'      => $this->boxType?->name,
             'type'          => $this->type,
             'uom'           => $this->uom,
             'company'       => $this->company ? ($this->company->company_code . ' — ' . $this->company->company_name) : 'INTERNAL',

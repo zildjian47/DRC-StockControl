@@ -57,7 +57,7 @@
             $restoredTrigIdx = 0;
 
             foreach ($oldInputsRaw as $origKey => $inRow) {
-                $uid                    = ++$uidSeq;
+                $uid                           = ++$uidSeq;
                 $inKeyToUid[(string) $origKey] = $uid;
                 if ((string) $origKey === $reqTrigKey) {
                     $restoredTrigIdx = count($restoredInputs);
@@ -111,7 +111,7 @@
     @endphp
 
     <div class="panel"
-         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.boms')) }})"
+         x-data="bomPage({{ $groupedBoms->count() }}, {{ $boms->count() }}, {{ Js::from($inputItemsJs) }}, {{ Js::from($outputItemsJs) }}, {{ Js::from($bomChainGroups ?? []) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.boms')) }})"
          @open-add-bom.window="addOpen = true; addError = ''"
          @export-boms.window="exportData()"
          x-init="recalc()"
@@ -159,7 +159,7 @@
                         <th class="w-48">Proses &amp; Tipe BOM</th>
                         <th>Material Pembentuk (Trigger &amp; Pendamping)</th>
                         <th>Target Output &amp; Rasio Pemakaian (Qty Usage)</th>
-                        <th class="w-20 text-center">Aksi</th>
+                        <th class="w-24 text-center">Aksi</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -266,12 +266,21 @@
                             </td>
 
                             <td class="text-center">
-                                <button type="button"
-                                        class="act-btn {{ $hasHistory ? 'warn' : 'danger' }}"
-                                        title="{{ $hasHistory ? 'Nonaktifkan Kelompok BOM' : 'Hapus Permanen Kelompok BOM' }}"
-                                        @click="openDelete({{ Js::from($delPayload) }})">
-                                    <x-icon :name="$hasHistory ? 'ban' : 'trash'" />
-                                </button>
+                                <div class="inline-flex items-center justify-center gap-1">
+                                    <button type="button"
+                                            class="act-btn"
+                                            title="Detail Rantai BOM"
+                                            aria-label="Detail Rantai BOM {{ $grp['group_key'] }}"
+                                            @click="openChain({{ Js::from($grp['group_key']) }})">
+                                        <x-icon name="route" />
+                                    </button>
+                                    <button type="button"
+                                            class="act-btn {{ $hasHistory ? 'warn' : 'danger' }}"
+                                            title="{{ $hasHistory ? 'Nonaktifkan Kelompok BOM' : 'Hapus Permanen Kelompok BOM' }}"
+                                            @click="openDelete({{ Js::from($delPayload) }})">
+                                        <x-icon :name="$hasHistory ? 'ban' : 'trash'" />
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     @empty
@@ -279,6 +288,128 @@
                     @endforelse
                 </tbody>
             </table>
+        </div>
+
+        {{-- POP-UP MODAL DETAIL RANTAI BOM (DIAGRAM MULTI-TAHAP HULU -> BOM DIPILIH -> HILIR) --}}
+        <div x-show="chainOpen" x-cloak class="modal-backdrop" @click.self="chainOpen = false" @keydown.escape.window="chainOpen = false">
+            <div class="panel dlg w-full max-w-6xl" role="dialog" aria-label="Detail Rantai BOM">
+                <div class="panel-head">
+                    <div class="flex flex-wrap items-center gap-2 min-w-0">
+                        <h3 class="panel-title">Rantai BOM</h3>
+                        <span class="count-chip num" x-show="chainSelectedGroup" x-text="chainSelectedGroup?.group_key"></span>
+                        <span class="pill pill-info" x-show="chainSelectedGroup" x-text="chainSelectedGroup?.bom_type"></span>
+                        <span class="count-chip count-chip-sub" x-show="chainData.stageCount > 0">
+                            <span x-text="chainData.stageCount"></span><span>TAHAP PROSES</span>
+                        </span>
+                    </div>
+                    <button type="button" class="act-btn flex-none" @click="chainOpen = false" aria-label="Tutup">
+                        <x-icon name="x" />
+                    </button>
+                </div>
+
+                <div class="dlg-main flex-1 min-h-0 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span class="inline-block w-3 h-3 rounded-sm border-2 border-[#0B5CAD] bg-[#E4EEF8]"></span>
+                                <b class="text-slate-900">BOM Dipilih</b>
+                            </span>
+                            <span class="inline-flex items-center gap-1.5" x-show="chainData.hasUpstream" x-cloak>
+                                <span class="inline-block w-3 h-3 rounded-sm border border-slate-400 bg-white"></span>
+                                <span>Tahap Asal (Hulu)</span>
+                            </span>
+                            <span class="inline-flex items-center gap-1.5" x-show="chainData.hasDownstream" x-cloak>
+                                <span class="inline-block w-3 h-3 rounded-sm border border-slate-400 bg-white"></span>
+                                <span>Tahap Lanjutan (Hilir)</span>
+                            </span>
+                        </div>
+                        <span class="text-[11px] text-slate-500" x-show="chainData.stageCount > 1" x-cloak>
+                            Klik kotak proses lain pada diagram untuk memindahkan fokus BOM.
+                        </span>
+                    </div>
+
+                    <div class="bom-chain-scroll" x-ref="chainScroll">
+                        <div class="bom-chain-stage" x-ref="chainStage" @resize.window="drawChainLinks()">
+                            <svg class="bom-chain-svg" x-ref="chainSvg" aria-hidden="true"></svg>
+
+                            <template x-for="col in chainData.columns" :key="col.key">
+                                <div class="bom-chain-col"
+                                     :class="col.kind === 'items' ? 'bom-chain-col-items' : 'bom-chain-col-procs'">
+                                    <div class="bom-chain-col-head" x-text="col.title"></div>
+
+                                    {{-- KOLOM NODE ITEM --}}
+                                    <template x-if="col.kind === 'items'">
+                                        <div class="flex flex-col gap-2.5">
+                                            <template x-for="it in col.items" :key="'ci-' + it.item_id">
+                                                <div class="bom-chain-card"
+                                                     :data-chain-item="it.item_id"
+                                                     :data-chain-selected="(it.isSelectedInput || it.isSelectedOutput) ? '1' : '0'"
+                                                     :class="(it.isSelectedInput || it.isSelectedOutput) ? 'is-selected' : ''">
+                                                    <div class="flex items-center justify-between gap-1 flex-wrap">
+                                                        <span class="ty" :class="tyClass(it.type)" x-text="it.type"></span>
+                                                        <span x-show="it.isSelectedInput && it.selectedRole"
+                                                              class="pill"
+                                                              :class="it.selectedRole === 'TRIGGER' ? 'pill-good' : 'pill-neu'"
+                                                              x-text="it.selectedRole"></span>
+                                                        <span x-show="it.isSelectedOutput"
+                                                              class="pill pill-info">OUTPUT BOM</span>
+                                                    </div>
+                                                    <div class="num text-[11px] font-bold text-accent truncate"
+                                                         x-show="it.part_no && it.part_no !== '-'"
+                                                         x-text="it.part_no"></div>
+                                                    <div class="text-xs font-semibold text-slate-900 leading-snug break-words"
+                                                         x-text="it.part_name"></div>
+                                                    <div class="flex items-center justify-between gap-1 text-[10.5px] text-slate-500 num">
+                                                        <span class="truncate" x-text="it.company_code"></span>
+                                                        <span class="font-semibold flex-none" x-text="it.uom"></span>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+
+                                    {{-- KOLOM NODE PROSES (BOM GROUP) --}}
+                                    <template x-if="col.kind === 'procs'">
+                                        <div class="flex flex-col gap-3">
+                                            <template x-for="pr in col.groups" :key="'cp-' + pr.group_key">
+                                                <button type="button"
+                                                        class="bom-chain-proc"
+                                                        :data-chain-proc="pr.group_key"
+                                                        :data-chain-selected="pr.isSelected ? '1' : '0'"
+                                                        :class="pr.isSelected ? 'is-selected' : ''"
+                                                        @click="selectChainGroup(pr.group_key)">
+                                                    <div class="flex items-center justify-between gap-1 flex-wrap">
+                                                        <span class="pill"
+                                                              :class="pr.isSelected ? 'pill-info' : 'pill-neu'"
+                                                              x-text="pr.isSelected ? 'BOM DIPILIH' : (pr.direction === 'upstream' ? 'ASAL' : 'LANJUTAN')"></span>
+                                                        <span class="pill"
+                                                              :class="bomTypePillClass(pr.bom_type)"
+                                                              x-text="pr.bom_type"></span>
+                                                    </div>
+                                                    <div class="text-xs font-bold text-slate-900 leading-snug" x-text="pr.process_name"></div>
+                                                    <div class="num text-[10.5px] font-semibold text-accent" x-text="pr.group_key"></div>
+                                                    <div class="pt-1.5 border-t border-slate-100 space-y-1">
+                                                        <template x-for="(u, uIdx) in pr.usageSummary" :key="pr.group_key + '-u-' + uIdx">
+                                                            <div class="text-[10.5px] leading-tight text-slate-600 flex items-baseline justify-between gap-1.5">
+                                                                <span class="truncate" :title="u.input_name" x-text="u.input_name"></span>
+                                                                <b class="num text-slate-900 whitespace-nowrap flex-none" x-text="u.usage_text"></b>
+                                                            </div>
+                                                        </template>
+                                                    </div>
+                                                </button>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-foot">
+                    <button type="button" class="btn" @click="chainOpen = false">Tutup</button>
+                </div>
+            </div>
         </div>
 
         {{-- POP-UP MODAL INPUT BOM: ALUR NODE (Input -> Proses -> Output, Rasio Selalu di Kanan) --}}
@@ -515,7 +646,7 @@
     </div>
 
     <script>
-        function bomPage(initialGroups, initialRows, inputItemsList, outputItemsList, openInitially, oldAdd, exportBase) {
+        function bomPage(initialGroups, initialRows, inputItemsList, outputItemsList, chainGroupsList, openInitially, oldAdd, exportBase) {
             const MAX_QTY = 99999999.99;
             const hasOld = Boolean(oldAdd && Array.isArray(oldAdd.inputs) && Array.isArray(oldAdd.outputs));
             return {
@@ -528,12 +659,23 @@
                 addError: '',
                 visibleGroups: initialGroups,
                 visibleRows: initialRows,
-                inputItemsList: inputItemsList,
-                outputItemsList: outputItemsList,
+                inputItemsList: inputItemsList || [],
+                outputItemsList: outputItemsList || [],
+                chainGroups: chainGroupsList || [],
                 triggerIndex: hasOld ? Number(oldAdd.trigger_index || 0) : 0,
                 _uidSeq: hasOld ? Number(oldAdd.uid_seq || 2) : 2,
                 formInputs: hasOld ? oldAdd.inputs : [{ _uid: 1, item_id: '' }],
                 formOutputs: hasOld ? oldAdd.outputs : [{ _uid: 2, item_id: '', usages: { 1: '1' } }],
+
+                chainOpen: false,
+                chainSelectedKey: '',
+                chainData: {
+                    columns: [],
+                    links: [],
+                    stageCount: 0,
+                    hasUpstream: false,
+                    hasDownstream: false
+                },
 
                 delOpen: false,
                 delData: {
@@ -549,6 +691,393 @@
                     outputs_summary: ''
                 },
 
+                tyClass(t) {
+                    return 'ty-' + (t === 'FG/KOMPONEN' ? 'FGK' : (t || 'RM'));
+                },
+                bomTypePillClass(bt) {
+                    if (bt === 'MULTI-INPUT') return 'pill-info';
+                    if (bt === 'MULTI-OUTPUT') return 'pill-warn';
+                    if (bt === 'KOMBINASI') return 'pill-good';
+                    return 'pill-neu';
+                },
+                get chainSelectedGroup() {
+                    return this.chainGroups.find(g => g.group_key === this.chainSelectedKey) || null;
+                },
+                openChain(groupKey) {
+                    this.selectChainGroup(groupKey);
+                    this.chainOpen = true;
+                    this.$nextTick(() => {
+                        requestAnimationFrame(() => {
+                            this.drawChainLinks();
+                            this.scrollSelectedChainIntoView();
+                        });
+                    });
+                },
+                selectChainGroup(groupKey) {
+                    this.chainSelectedKey = String(groupKey || '');
+                    this.chainData = this.buildBomChain(this.chainSelectedKey);
+                    if (this.chainOpen) {
+                        this.$nextTick(() => {
+                            requestAnimationFrame(() => this.drawChainLinks());
+                        });
+                    }
+                },
+                scrollSelectedChainIntoView() {
+                    const wrap = this.$refs.chainScroll;
+                    const stage = this.$refs.chainStage;
+                    if (!wrap || !stage) return;
+                    const selEl = stage.querySelector('[data-chain-proc][data-chain-selected="1"]');
+                    if (selEl && typeof selEl.scrollIntoView === 'function') {
+                        selEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+                    }
+                },
+                buildBomChain(selectedKey) {
+                    const groupByKey = {};
+                    const producersByItem = {};
+                    const consumersByItem = {};
+
+                    this.chainGroups.forEach(g => {
+                        groupByKey[g.group_key] = g;
+                        (g.outputs || []).forEach(o => {
+                            if (!o.item_id) return;
+                            if (!producersByItem[o.item_id]) producersByItem[o.item_id] = [];
+                            if (!producersByItem[o.item_id].includes(g.group_key)) {
+                                producersByItem[o.item_id].push(g.group_key);
+                            }
+                        });
+                        (g.inputs || []).forEach(i => {
+                            if (!i.item_id) return;
+                            if (!consumersByItem[i.item_id]) consumersByItem[i.item_id] = [];
+                            if (!consumersByItem[i.item_id].includes(g.group_key)) {
+                                consumersByItem[i.item_id].push(g.group_key);
+                            }
+                        });
+                    });
+
+                    const rootGrp = groupByKey[selectedKey];
+                    if (!rootGrp) {
+                        return { columns: [], links: [], stageCount: 0, hasUpstream: false, hasDownstream: false };
+                    }
+
+                    const MAX_DEPTH = 6;
+                    const relDepth = { [selectedKey]: 0 };
+                    const direction = { [selectedKey]: 'selected' };
+
+                    // Telusuri hulu (asal pembentuk material input)
+                    const upQueue = [selectedKey];
+                    while (upQueue.length > 0) {
+                        const gk = upQueue.shift();
+                        const d = relDepth[gk];
+                        if (d <= -MAX_DEPTH) continue;
+                        const g = groupByKey[gk];
+                        (g.inputs || []).forEach(inp => {
+                            const prods = producersByItem[inp.item_id] || [];
+                            prods.forEach(pgk => {
+                                if (pgk === selectedKey) return;
+                                if (!(pgk in relDepth)) {
+                                    relDepth[pgk] = d - 1;
+                                    direction[pgk] = 'upstream';
+                                    upQueue.push(pgk);
+                                } else if (direction[pgk] === 'upstream' && relDepth[pgk] > d - 1) {
+                                    relDepth[pgk] = d - 1;
+                                }
+                            });
+                        });
+                    }
+
+                    // Telusuri hilir (proses lanjutan yang memakai output)
+                    const downQueue = [selectedKey];
+                    while (downQueue.length > 0) {
+                        const gk = downQueue.shift();
+                        const d = relDepth[gk];
+                        if (d >= MAX_DEPTH) continue;
+                        const g = groupByKey[gk];
+                        (g.outputs || []).forEach(out => {
+                            const cons = consumersByItem[out.item_id] || [];
+                            cons.forEach(cgk => {
+                                if (cgk === selectedKey) return;
+                                if (!(cgk in relDepth)) {
+                                    relDepth[cgk] = d + 1;
+                                    direction[cgk] = 'downstream';
+                                    downQueue.push(cgk);
+                                } else if (direction[cgk] === 'downstream' && relDepth[cgk] < d + 1) {
+                                    relDepth[cgk] = d + 1;
+                                }
+                            });
+                        });
+                    }
+
+                    const includedKeys = Object.keys(relDepth);
+                    const depths = includedKeys.map(k => relDepth[k]);
+                    const minDepth = Math.min(...depths);
+                    const maxDepth = Math.max(...depths);
+                    const stageCount = maxDepth - minDepth + 1;
+
+                    const stageOfGroup = {};
+                    const groupsByStage = {};
+                    let hasUpstream = false;
+                    let hasDownstream = false;
+
+                    includedKeys.forEach(gk => {
+                        const st = relDepth[gk] - minDepth;
+                        stageOfGroup[gk] = st;
+                        if (!groupsByStage[st]) groupsByStage[st] = [];
+                        if (direction[gk] === 'upstream') hasUpstream = true;
+                        if (direction[gk] === 'downstream') hasDownstream = true;
+
+                        const rawG = groupByKey[gk];
+                        const inputNameById = {};
+                        (rawG.inputs || []).forEach(i => { inputNameById[i.item_id] = i.part_name; });
+
+                        const usageSummary = [];
+                        const seenUsage = {};
+                        (rawG.edges || []).forEach(e => {
+                            const uk = `${e.input_item_id}|${e.qty_usage_display}|${e.input_uom}`;
+                            if (seenUsage[uk]) return;
+                            seenUsage[uk] = true;
+                            usageSummary.push({
+                                input_name: inputNameById[e.input_item_id] || '-',
+                                usage_text: `${e.qty_usage_display} ${e.input_uom}`.trim()
+                            });
+                        });
+
+                        groupsByStage[st].push({
+                            ...rawG,
+                            isSelected: gk === selectedKey,
+                            direction: direction[gk],
+                            usageSummary
+                        });
+                    });
+
+                    // Kumpulkan seluruh item unik dalam rantai & tentukan kolom item masing-masing
+                    const itemMap = {};
+                    const prodStagesByItem = {};
+                    const consStagesByItem = {};
+
+                    includedKeys.forEach(gk => {
+                        const g = groupByKey[gk];
+                        const st = stageOfGroup[gk];
+                        (g.inputs || []).forEach(inp => {
+                            if (!itemMap[inp.item_id]) itemMap[inp.item_id] = { ...inp };
+                            if (!consStagesByItem[inp.item_id]) consStagesByItem[inp.item_id] = [];
+                            consStagesByItem[inp.item_id].push(st);
+                        });
+                        (g.outputs || []).forEach(out => {
+                            if (!itemMap[out.item_id]) itemMap[out.item_id] = { ...out };
+                            if (!prodStagesByItem[out.item_id]) prodStagesByItem[out.item_id] = [];
+                            prodStagesByItem[out.item_id].push(st);
+                        });
+                    });
+
+                    const selInputRole = {};
+                    (rootGrp.inputs || []).forEach(i => {
+                        selInputRole[i.item_id] = i.is_trigger ? 'TRIGGER' : 'PENDAMPING';
+                    });
+                    const selOutputSet = new Set((rootGrp.outputs || []).map(o => Number(o.item_id)));
+
+                    const itemsByCol = {};
+                    Object.values(itemMap).forEach(it => {
+                        const iid = Number(it.item_id);
+                        const pSt = prodStagesByItem[iid] || [];
+                        const cSt = consStagesByItem[iid] || [];
+                        let colIdx = pSt.length > 0 ? (Math.max(...pSt) + 1) : Math.min(...cSt);
+                        colIdx = Math.max(0, Math.min(stageCount, colIdx));
+                        if (!itemsByCol[colIdx]) itemsByCol[colIdx] = [];
+
+                        const isSelIn = Object.prototype.hasOwnProperty.call(selInputRole, iid);
+                        const isSelOut = selOutputSet.has(iid);
+
+                        itemsByCol[colIdx].push({
+                            ...it,
+                            isSelectedInput: isSelIn,
+                            isSelectedOutput: isSelOut,
+                            selectedRole: isSelIn ? selInputRole[iid] : ''
+                        });
+                    });
+
+                    // Susun kolom berselang-seling: Item[0] -> Proses[0] -> Item[1] -> ... -> Item[stageCount]
+                    const columns = [];
+                    for (let c = 0; c <= stageCount; c++) {
+                        const colItems = (itemsByCol[c] || []).sort((a, b) => {
+                            const selA = (a.isSelectedInput || a.isSelectedOutput) ? 0 : 1;
+                            const selB = (b.isSelectedInput || b.isSelectedOutput) ? 0 : 1;
+                            if (selA !== selB) return selA - selB;
+                            if (a.isSelectedInput && b.isSelectedInput) {
+                                const trA = a.selectedRole === 'TRIGGER' ? 0 : 1;
+                                const trB = b.selectedRole === 'TRIGGER' ? 0 : 1;
+                                if (trA !== trB) return trA - trB;
+                            }
+                            return String(a.part_name).localeCompare(String(b.part_name));
+                        });
+
+                        if (colItems.length > 0) {
+                            const title = c === 0
+                                ? 'Material Awal'
+                                : (c === stageCount ? 'Output Akhir' : `Tahap ${c} · Item`);
+                            columns.push({
+                                key: `icol-${c}`,
+                                kind: 'items',
+                                title,
+                                items: colItems
+                            });
+                        }
+
+                        if (c < stageCount && groupsByStage[c] && groupsByStage[c].length > 0) {
+                            const colGroups = groupsByStage[c].sort((a, b) => {
+                                if (a.isSelected !== b.isSelected) return a.isSelected ? -1 : 1;
+                                return String(a.process_name).localeCompare(String(b.process_name));
+                            });
+                            columns.push({
+                                key: `pcol-${c}`,
+                                kind: 'procs',
+                                title: stageCount === 1 ? 'Proses' : `Proses ${c + 1}`,
+                                groups: colGroups
+                            });
+                        }
+                    }
+
+                    // Bangun daftar sambungan garis SVG
+                    const links = [];
+                    includedKeys.forEach(gk => {
+                        const g = groupByKey[gk];
+                        const isSel = gk === selectedKey;
+                        (g.inputs || []).forEach(inp => {
+                            links.push({
+                                fromType: 'item',
+                                fromId: String(inp.item_id),
+                                toType: 'proc',
+                                toId: gk,
+                                isSelected: isSel,
+                                isTrigger: Boolean(inp.is_trigger)
+                            });
+                        });
+                        (g.outputs || []).forEach(out => {
+                            links.push({
+                                fromType: 'proc',
+                                fromId: gk,
+                                toType: 'item',
+                                toId: String(out.item_id),
+                                isSelected: isSel,
+                                isTrigger: true
+                            });
+                        });
+                    });
+
+                    return {
+                        columns,
+                        links,
+                        stageCount,
+                        hasUpstream,
+                        hasDownstream
+                    };
+                },
+                drawChainLinks() {
+                    const stage = this.$refs.chainStage;
+                    const svg = this.$refs.chainSvg;
+                    if (!stage || !svg || stage.offsetParent === null) return;
+
+                    const sr = stage.getBoundingClientRect();
+                    const width = Math.max(stage.scrollWidth, sr.width);
+                    const height = Math.max(stage.scrollHeight, sr.height);
+                    svg.setAttribute('width', width);
+                    svg.setAttribute('height', height);
+                    svg.replaceChildren();
+
+                    const NS = 'http://www.w3.org/2000/svg';
+                    const relRect = (el) => {
+                        const r = el.getBoundingClientRect();
+                        return {
+                            left: r.left - sr.left,
+                            right: r.right - sr.left,
+                            top: r.top - sr.top,
+                            bottom: r.bottom - sr.top,
+                            width: r.width,
+                            height: r.height
+                        };
+                    };
+
+                    // 1. Gambar kotak sorotan biru di belakang seluruh node milik BOM yang sedang dibuka
+                    const selNodes = Array.from(stage.querySelectorAll('[data-chain-selected="1"]'));
+                    if (selNodes.length > 0) {
+                        const selRects = selNodes.map(relRect);
+                        let minL = Math.min(...selRects.map(r => r.left)) - 10;
+                        let maxR = Math.max(...selRects.map(r => r.right)) + 10;
+                        let minT = Math.min(...selRects.map(r => r.top)) - 22;
+                        let maxB = Math.max(...selRects.map(r => r.bottom)) + 10;
+
+                        // Pastikan tidak menabrak node lain yang bukan bagian BOM dipilih
+                        const otherNodes = Array.from(stage.querySelectorAll('[data-chain-selected="0"]'));
+                        const overlapsOther = otherNodes.some(el => {
+                            const r = relRect(el);
+                            return !(r.right <= minL || r.left >= maxR || r.bottom <= minT || r.top >= maxB);
+                        });
+
+                        if (overlapsOther) {
+                            const selProc = stage.querySelector('[data-chain-proc][data-chain-selected="1"]');
+                            if (selProc) {
+                                const pr = relRect(selProc);
+                                minL = pr.left - 8;
+                                maxR = pr.right + 8;
+                                minT = pr.top - 22;
+                                maxB = pr.bottom + 8;
+                            }
+                        }
+
+                        const box = document.createElementNS(NS, 'rect');
+                        box.setAttribute('x', Math.max(2, minL));
+                        box.setAttribute('y', Math.max(2, minT));
+                        box.setAttribute('width', Math.max(20, maxR - Math.max(2, minL)));
+                        box.setAttribute('height', Math.max(20, maxB - Math.max(2, minT)));
+                        box.setAttribute('rx', '6');
+                        box.setAttribute('fill', 'rgba(11, 92, 173, 0.055)');
+                        box.setAttribute('stroke', '#0B5CAD');
+                        box.setAttribute('stroke-width', '1.6');
+                        box.setAttribute('stroke-dasharray', '6 4');
+                        svg.appendChild(box);
+
+                        const lbl = document.createElementNS(NS, 'text');
+                        lbl.setAttribute('x', Math.max(10, minL + 8));
+                        lbl.setAttribute('y', Math.max(14, minT + 13));
+                        lbl.setAttribute('fill', '#0B5CAD');
+                        lbl.setAttribute('font-size', '10');
+                        lbl.setAttribute('font-weight', '700');
+                        lbl.setAttribute('font-family', 'Inter, sans-serif');
+                        lbl.textContent = 'POSISI BOM DIPILIH (' + this.chainSelectedKey + ')';
+                        svg.appendChild(lbl);
+                    }
+
+                    // 2. Gambar kurva Bezier penghubung antar node (non-selected dulu, lalu selected di atas)
+                    const orderedLinks = [...(this.chainData.links || [])].sort((a, b) => Number(a.isSelected) - Number(b.isSelected));
+                    orderedLinks.forEach(lk => {
+                        const fromSel = lk.fromType === 'item'
+                            ? `[data-chain-item="${CSS.escape(lk.fromId)}"]`
+                            : `[data-chain-proc="${CSS.escape(lk.fromId)}"]`;
+                        const toSel = lk.toType === 'item'
+                            ? `[data-chain-item="${CSS.escape(lk.toId)}"]`
+                            : `[data-chain-proc="${CSS.escape(lk.toId)}"]`;
+                        const fromEl = stage.querySelector(fromSel);
+                        const toEl = stage.querySelector(toSel);
+                        if (!fromEl || !toEl) return;
+
+                        const fr = relRect(fromEl);
+                        const tr = relRect(toEl);
+                        const x1 = fr.right;
+                        const y1 = fr.top + fr.height / 2;
+                        const x2 = tr.left;
+                        const y2 = tr.top + tr.height / 2;
+                        const dx = Math.max(24, Math.abs(x2 - x1) * 0.48);
+
+                        const path = document.createElementNS(NS, 'path');
+                        path.setAttribute('d', `M${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`);
+                        path.setAttribute('fill', 'none');
+                        path.setAttribute('stroke', lk.isSelected ? '#0B5CAD' : '#94A3B8');
+                        path.setAttribute('stroke-width', lk.isSelected ? '2.2' : '1.5');
+                        if (!lk.isTrigger) {
+                            path.setAttribute('stroke-dasharray', '4 3');
+                        }
+                        svg.appendChild(path);
+                    });
+                },
                 exportData() {
                     const params = new URLSearchParams();
                     if (this.q.trim()) params.set('q', this.q.trim());
@@ -571,8 +1100,15 @@
                     if (this.addOpen) {
                         this.$nextTick(() => this.drawLinks());
                     }
-                    if (window.ResizeObserver && this.$refs.flow3) {
-                        new ResizeObserver(() => this.drawLinks()).observe(this.$refs.flow3);
+                    if (window.ResizeObserver) {
+                        if (this.$refs.flow3) {
+                            new ResizeObserver(() => this.drawLinks()).observe(this.$refs.flow3);
+                        }
+                        if (this.$refs.chainStage) {
+                            new ResizeObserver(() => {
+                                if (this.chainOpen) this.drawChainLinks();
+                            }).observe(this.$refs.chainStage);
+                        }
                     }
                 },
                 drawLinks() {

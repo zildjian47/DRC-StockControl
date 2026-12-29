@@ -1132,6 +1132,99 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* ===== Modal Detail Rantai BOM Multi-Tahap ===== */
+  .bom-chain-scroll {
+    overflow-x: auto;
+    overflow-y: auto;
+    background: var(--sunk);
+    border: 1px solid var(--line);
+    border-radius: var(--r);
+    padding: 26px 20px 22px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .bom-chain-stage {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 44px;
+    min-width: 100%;
+    padding: 14px 10px 8px;
+  }
+
+  .bom-chain-svg {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    z-index: 1;
+  }
+
+  .bom-chain-col {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: none;
+  }
+
+  .bom-chain-col-items {
+    width: 224px;
+  }
+
+  .bom-chain-col-procs {
+    width: 204px;
+  }
+
+  .bom-chain-col-head {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--mut);
+    text-align: center;
+    margin-bottom: 2px;
+  }
+
+  .bom-chain-card {
+    display: grid;
+    gap: 5px;
+    padding: 9px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line2);
+    border-radius: var(--r);
+    box-shadow: 0 1px 2px rgba(15, 30, 51, 0.04);
+  }
+
+  .bom-chain-card.is-selected {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(11, 92, 173, 0.25);
+  }
+
+  .bom-chain-proc {
+    display: grid;
+    gap: 6px;
+    padding: 10px 11px;
+    background: var(--surface);
+    border: 1px solid var(--line2);
+    border-radius: var(--r);
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+  }
+
+  .bom-chain-proc:hover {
+    border-color: var(--accent);
+    background: #F8FBFF;
+  }
+
+  .bom-chain-proc.is-selected {
+    background: #FFFFFF;
+    border: 1.5px solid var(--accent);
+    box-shadow: 0 0 0 2px rgba(11, 92, 173, 0.16);
+  }
+
   @media (max-width: 900px) {
     .flow3 {
       grid-template-columns: 1fr;

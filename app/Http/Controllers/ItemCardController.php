@@ -71,6 +71,7 @@ class ItemCardController extends Controller
     {
         $item->load([
             'company',
+            'boxType',
             'inventoryStock',
             'bomsAsOutput.inputItem.inventoryStock',
             'bomsAsOutput.process',

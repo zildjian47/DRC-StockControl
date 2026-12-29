@@ -84,6 +84,12 @@
                 <span class="text-xs font-semibold text-slate-600">{{ $info['company'] ?? 'INTERNAL' }}</span>
             </div>
 
+            @if(!empty($info['box_type']))
+                <div class="text-xs text-slate-600">
+                    Tipe Box: <b class="font-semibold text-slate-900">{{ $info['box_type'] }}</b>
+                </div>
+            @endif
+
             @if(!empty($item->image_url))
                 <div class="rounded border border-slate-200 bg-white p-2 flex items-center justify-center overflow-hidden" style="height: 160px;">
                     <img src="{{ $item->image_url }}"

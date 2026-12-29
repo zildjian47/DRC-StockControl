@@ -34,7 +34,7 @@
         </div>
 
         <div class="dlg-split dlg-split-wide" x-show="!loading && !loadError && info">
-            {{-- PANEL KIRI (ABU): IDENTITAS, FOTO VISUAL PART & STANDAR BUFFER --}}
+            {{-- PANEL KIRI (ABU): IDENTITAS, FOTO VISUAL PART, TIPE BOX & STANDAR BUFFER --}}
             <aside class="dlg-side">
                 <div>
                     <div class="dlg-code num" x-text="info?.part_no !== '-' ? info?.part_no : ''"></div>
@@ -48,6 +48,10 @@
                           x-text="info?.company_type || 'INTERNAL'"></span>
                 </div>
                 <div class="text-xs font-semibold text-slate-700" x-text="info?.company"></div>
+                <div class="text-xs text-slate-600">
+                    <span>Tipe Box:</span>
+                    <b class="font-semibold text-slate-800" x-text="info?.box_type || '-'"></b>
+                </div>
 
                 <div x-show="info?.image_url" x-cloak
                      class="rounded border border-slate-200 bg-white p-1.5 flex items-center justify-center overflow-hidden"
