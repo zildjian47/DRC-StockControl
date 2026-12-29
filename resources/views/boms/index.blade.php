@@ -307,26 +307,10 @@
                     </button>
                 </div>
 
-                <div class="dlg-main flex-1 min-h-0 space-y-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-                        <div class="flex flex-wrap items-center gap-3">
-                            <span class="inline-flex items-center gap-1.5">
-                                <span class="inline-block w-3 h-3 rounded-sm border-2 border-[#0B5CAD] bg-[#E4EEF8]"></span>
-                                <b class="text-slate-900">BOM Dipilih</b>
-                            </span>
-                            <span class="inline-flex items-center gap-1.5" x-show="chainData.hasUpstream" x-cloak>
-                                <span class="inline-block w-3 h-3 rounded-sm border border-slate-400 bg-white"></span>
-                                <span>Tahap Asal (Hulu)</span>
-                            </span>
-                            <span class="inline-flex items-center gap-1.5" x-show="chainData.hasDownstream" x-cloak>
-                                <span class="inline-block w-3 h-3 rounded-sm border border-slate-400 bg-white"></span>
-                                <span>Tahap Lanjutan (Hilir)</span>
-                            </span>
-                        </div>
-                        <span class="text-[11px] text-slate-500" x-show="chainData.stageCount > 1" x-cloak>
-                            Klik kotak proses lain pada diagram untuk memindahkan fokus BOM.
-                        </span>
-                    </div>
+                <div class="dlg-main flex-1 min-h-0 space-y-2.5">
+                    <p class="hint" style="margin: 0" x-show="chainData.stageCount > 1" x-cloak>
+                        Klik kotak proses lain pada diagram untuk memindahkan fokus BOM.
+                    </p>
 
                     <div class="bom-chain-scroll" x-ref="chainScroll">
                         <div class="bom-chain-stage" x-ref="chainStage" @resize.window="drawChainLinks()">
@@ -339,28 +323,29 @@
 
                                     {{-- KOLOM NODE ITEM --}}
                                     <template x-if="col.kind === 'items'">
-                                        <div class="flex flex-col gap-2.5">
+                                        <div class="flex flex-col gap-3 w-full min-w-0">
                                             <template x-for="it in col.items" :key="'ci-' + it.item_id">
                                                 <div class="bom-chain-card"
                                                      :data-chain-item="it.item_id"
                                                      :data-chain-selected="(it.isSelectedInput || it.isSelectedOutput) ? '1' : '0'"
                                                      :class="(it.isSelectedInput || it.isSelectedOutput) ? 'is-selected' : ''">
-                                                    <div class="flex items-center justify-between gap-1 flex-wrap">
-                                                        <span class="ty" :class="tyClass(it.type)" x-text="it.type"></span>
+                                                    <div class="flex items-center justify-between gap-1.5 flex-wrap w-full min-w-0">
+                                                        <span class="ty flex-none" :class="tyClass(it.type)" x-text="it.type"></span>
                                                         <span x-show="it.isSelectedInput && it.selectedRole"
-                                                              class="pill"
+                                                              class="pill flex-none"
                                                               :class="it.selectedRole === 'TRIGGER' ? 'pill-good' : 'pill-neu'"
                                                               x-text="it.selectedRole"></span>
                                                         <span x-show="it.isSelectedOutput"
-                                                              class="pill pill-info">OUTPUT BOM</span>
+                                                              class="pill pill-info flex-none">OUTPUT BOM</span>
                                                     </div>
-                                                    <div class="num text-[11px] font-bold text-accent truncate"
+                                                    <div class="num text-[11px] font-bold text-accent truncate w-full"
                                                          x-show="it.part_no && it.part_no !== '-'"
+                                                         :title="it.part_no"
                                                          x-text="it.part_no"></div>
-                                                    <div class="text-xs font-semibold text-slate-900 leading-snug break-words"
+                                                    <div class="text-xs font-semibold text-slate-900 leading-snug break-words w-full"
                                                          x-text="it.part_name"></div>
-                                                    <div class="flex items-center justify-between gap-1 text-[10.5px] text-slate-500 num">
-                                                        <span class="truncate" x-text="it.company_code"></span>
+                                                    <div class="flex items-center justify-between gap-2 text-[10.5px] text-slate-500 num w-full min-w-0">
+                                                        <span class="truncate min-w-0" x-text="it.company_code"></span>
                                                         <span class="font-semibold flex-none" x-text="it.uom"></span>
                                                     </div>
                                                 </div>
@@ -370,7 +355,7 @@
 
                                     {{-- KOLOM NODE PROSES (BOM GROUP) --}}
                                     <template x-if="col.kind === 'procs'">
-                                        <div class="flex flex-col gap-3">
+                                        <div class="flex flex-col gap-3 w-full min-w-0">
                                             <template x-for="pr in col.groups" :key="'cp-' + pr.group_key">
                                                 <button type="button"
                                                         class="bom-chain-proc"
@@ -378,20 +363,20 @@
                                                         :data-chain-selected="pr.isSelected ? '1' : '0'"
                                                         :class="pr.isSelected ? 'is-selected' : ''"
                                                         @click="selectChainGroup(pr.group_key)">
-                                                    <div class="flex items-center justify-between gap-1 flex-wrap">
-                                                        <span class="pill"
+                                                    <div class="flex items-center justify-between gap-1.5 flex-wrap w-full min-w-0">
+                                                        <span class="pill flex-none"
                                                               :class="pr.isSelected ? 'pill-info' : 'pill-neu'"
                                                               x-text="pr.isSelected ? 'BOM DIPILIH' : (pr.direction === 'upstream' ? 'ASAL' : 'LANJUTAN')"></span>
-                                                        <span class="pill"
+                                                        <span class="pill flex-none"
                                                               :class="bomTypePillClass(pr.bom_type)"
                                                               x-text="pr.bom_type"></span>
                                                     </div>
-                                                    <div class="text-xs font-bold text-slate-900 leading-snug" x-text="pr.process_name"></div>
-                                                    <div class="num text-[10.5px] font-semibold text-accent" x-text="pr.group_key"></div>
-                                                    <div class="pt-1.5 border-t border-slate-100 space-y-1">
+                                                    <div class="text-xs font-bold text-slate-900 leading-snug break-words w-full" x-text="pr.process_name"></div>
+                                                    <div class="num text-[10.5px] font-semibold text-accent truncate w-full" x-text="pr.group_key"></div>
+                                                    <div class="pt-1.5 border-t border-slate-100 space-y-1 w-full min-w-0">
                                                         <template x-for="(u, uIdx) in pr.usageSummary" :key="pr.group_key + '-u-' + uIdx">
-                                                            <div class="text-[10.5px] leading-tight text-slate-600 flex items-baseline justify-between gap-1.5">
-                                                                <span class="truncate" :title="u.input_name" x-text="u.input_name"></span>
+                                                            <div class="text-[10.5px] leading-tight text-slate-600 flex items-baseline justify-between gap-2 w-full min-w-0">
+                                                                <span class="truncate min-w-0 flex-1" :title="u.input_name" x-text="u.input_name"></span>
                                                                 <b class="num text-slate-900 whitespace-nowrap flex-none" x-text="u.usage_text"></b>
                                                             </div>
                                                         </template>
@@ -996,13 +981,19 @@
                         };
                     };
 
+                    // Batas bawah baris judul kolom agar kotak putus-putus tidak pernah memotong teks judul
+                    const headEls = Array.from(stage.querySelectorAll('.bom-chain-col-head'));
+                    const headerMaxBottom = headEls.length > 0
+                        ? Math.max(...headEls.map(el => relRect(el).bottom))
+                        : 0;
+
                     // 1. Gambar kotak sorotan biru di belakang seluruh node milik BOM yang sedang dibuka
                     const selNodes = Array.from(stage.querySelectorAll('[data-chain-selected="1"]'));
                     if (selNodes.length > 0) {
                         const selRects = selNodes.map(relRect);
                         let minL = Math.min(...selRects.map(r => r.left)) - 10;
                         let maxR = Math.max(...selRects.map(r => r.right)) + 10;
-                        let minT = Math.min(...selRects.map(r => r.top)) - 22;
+                        let minT = Math.max(headerMaxBottom + 6, Math.min(...selRects.map(r => r.top)) - 22);
                         let maxB = Math.max(...selRects.map(r => r.bottom)) + 10;
 
                         // Pastikan tidak menabrak node lain yang bukan bagian BOM dipilih
@@ -1016,18 +1007,23 @@
                             const selProc = stage.querySelector('[data-chain-proc][data-chain-selected="1"]');
                             if (selProc) {
                                 const pr = relRect(selProc);
-                                minL = pr.left - 8;
-                                maxR = pr.right + 8;
-                                minT = pr.top - 22;
-                                maxB = pr.bottom + 8;
+                                minL = pr.left - 10;
+                                maxR = pr.right + 10;
+                                minT = Math.max(headerMaxBottom + 6, pr.top - 22);
+                                maxB = pr.bottom + 10;
                             }
                         }
 
+                        const boxX = Math.max(2, minL);
+                        const boxY = Math.max(2, minT);
+                        const boxW = Math.max(20, maxR - boxX);
+                        const boxH = Math.max(20, maxB - boxY);
+
                         const box = document.createElementNS(NS, 'rect');
-                        box.setAttribute('x', Math.max(2, minL));
-                        box.setAttribute('y', Math.max(2, minT));
-                        box.setAttribute('width', Math.max(20, maxR - Math.max(2, minL)));
-                        box.setAttribute('height', Math.max(20, maxB - Math.max(2, minT)));
+                        box.setAttribute('x', boxX);
+                        box.setAttribute('y', boxY);
+                        box.setAttribute('width', boxW);
+                        box.setAttribute('height', boxH);
                         box.setAttribute('rx', '6');
                         box.setAttribute('fill', 'rgba(11, 92, 173, 0.055)');
                         box.setAttribute('stroke', '#0B5CAD');
@@ -1036,10 +1032,10 @@
                         svg.appendChild(box);
 
                         const lbl = document.createElementNS(NS, 'text');
-                        lbl.setAttribute('x', Math.max(10, minL + 8));
-                        lbl.setAttribute('y', Math.max(14, minT + 13));
+                        lbl.setAttribute('x', boxX + 9);
+                        lbl.setAttribute('y', boxY + 14);
                         lbl.setAttribute('fill', '#0B5CAD');
-                        lbl.setAttribute('font-size', '10');
+                        lbl.setAttribute('font-size', '9.5');
                         lbl.setAttribute('font-weight', '700');
                         lbl.setAttribute('font-family', 'Inter, sans-serif');
                         lbl.textContent = 'POSISI BOM DIPILIH (' + this.chainSelectedKey + ')';

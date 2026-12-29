@@ -90,7 +90,7 @@
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                 <input type="text" x-model="q" @input="recalc()"
-                       placeholder="Cari Part No / Part Name / Box..."
+                       placeholder="Cari Part No / Part Name..."
                        class="h-8 text-xs px-2.5 w-full sm:w-48">
 
                 <select x-model="fType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
@@ -249,13 +249,7 @@
                             </td>
                             <td class="num text-slate-700">{{ floatval($item->qty_po) }}</td>
                             <td class="num text-slate-700">{{ $item->working_days }}</td>
-                            <td class="num text-slate-700">
-                                <div>{{ floatval($item->qty_kanban) }}</div>
-                                @if($boxTypeName !== '')
-                                    <div class="text-[10.5px] font-semibold text-slate-500 truncate max-w-[110px] ml-auto"
-                                         title="Tipe Box: {{ $boxTypeName }}">{{ $boxTypeName }}</div>
-                                @endif
-                            </td>
+                            <td class="num text-slate-700">{{ floatval($item->qty_kanban) }}</td>
                             <td class="num font-bold text-slate-900">{{ floatval($std1) }}</td>
                             <td class="num text-slate-700">{{ floatval($std2) }}</td>
                             <td class="num text-slate-700">{{ floatval($std3) }}</td>

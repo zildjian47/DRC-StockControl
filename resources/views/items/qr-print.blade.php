@@ -104,7 +104,7 @@
         }
 
         /* =========================================================
-           TEMPLATE 1A: LABEL RAK NON-RM (STORE ... — 98mm x 50mm)
+           TEMPLATE 1A: LABEL RAK NON-RM (STORE ... — 98mm x 50mm · A4 ÷ 5 / 10 Label/A4)
            QR besar 19.5mm di atas kolom kanan, Visual Part tepat di bawah QR
            ========================================================= */
         .rack-card {
@@ -134,12 +134,12 @@
         .rack-banner {
             background: #2C4673;
             color: #FFFFFF;
-            height: 7.2mm;
-            flex: 0 0 7.2mm;
-            padding: 0 2mm;
+            height: 7.6mm;
+            flex: 0 0 7.6mm;
+            padding: 0 1.8mm;
             display: flex;
             align-items: center;
-            gap: 2mm;
+            gap: 1.8mm;
             overflow: hidden;
         }
         .rack-logo {
@@ -149,15 +149,16 @@
             font-style: italic;
             font-size: 8.2pt;
             line-height: 1;
-            padding: 0.8mm 1.5mm;
+            padding: 0.85mm 1.5mm;
             border-radius: 1px;
             letter-spacing: -0.02em;
             flex: none;
         }
         .rack-title {
             font-weight: 800;
-            font-size: 9.8pt;
-            letter-spacing: 0.03em;
+            font-size: 11.2pt;
+            letter-spacing: 0.02em;
+            line-height: 1;
             text-transform: uppercase;
             white-space: nowrap;
             overflow: hidden;
@@ -166,8 +167,8 @@
         .rack-party {
             background: #EDF2F8;
             border-bottom: 1pt solid #CBD5E1;
-            height: 4.3mm;
-            flex: 0 0 4.3mm;
+            height: 4.2mm;
+            flex: 0 0 4.2mm;
             padding: 0 2mm;
             display: flex;
             align-items: center;
@@ -191,9 +192,9 @@
             text-overflow: ellipsis;
         }
         .rack-info {
-            height: 26.9mm;
-            flex: 0 0 26.9mm;
-            padding: 1.1mm 2mm 1mm;
+            height: 26.6mm;
+            flex: 0 0 26.6mm;
+            padding: 1mm 2mm 0.9mm;
             display: flex;
             flex-direction: column;
             justify-content: space-between;
@@ -216,7 +217,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            margin-top: 0.35mm;
+            margin-top: 0.3mm;
         }
         .rack-partno {
             font-size: 8.2pt;
@@ -226,7 +227,7 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            margin-top: 0.3mm;
+            margin-top: 0.25mm;
         }
         .rack-qty-row {
             display: flex;
@@ -895,7 +896,7 @@
         }
 
         /* =========================================================
-           TEMPLATE 2B: PRODUCT LABEL (98mm x 60mm)
+           TEMPLATE 2B: PRODUCT LABEL (98mm x 60mm) — KOLOM TIPE BOX TERSENDIRI
            ========================================================= */
         .prod-card {
             width: 98mm;
@@ -915,12 +916,12 @@
         .prod-tbl td {
             border-right: 1pt solid #0F172A;
             border-bottom: 1pt solid #0F172A;
-            padding: 0.5mm 1mm;
+            padding: 0.5mm 0.9mm;
             vertical-align: middle;
             background: transparent;
         }
         .prod-brand {
-            font-size: 13.5pt;
+            font-size: 13pt;
             font-weight: 800;
             font-style: italic;
             text-align: center;
@@ -928,14 +929,14 @@
             line-height: 1;
         }
         .prod-title {
-            font-size: 13.5pt;
+            font-size: 13pt;
             font-weight: 800;
             text-align: center;
             letter-spacing: 0.03em;
             line-height: 1;
         }
         .prod-chk-cell {
-            padding: 0.8mm 1.4mm !important;
+            padding: 0.8mm 1.8mm !important;
             vertical-align: middle !important;
         }
         .prod-chk-title {
@@ -955,11 +956,11 @@
         .prod-chk-grid.cols-1 {
             grid-template-columns: 1fr;
             gap: 1.1mm;
-            padding: 0 2mm;
+            padding: 0 3mm;
         }
         .prod-chk-grid.cols-2 {
             grid-template-columns: repeat(2, minmax(0, 1fr));
-            gap: 1.1mm 1.8mm;
+            gap: 1.1mm 2.2mm;
         }
         .prod-chk-row {
             display: flex;
@@ -980,16 +981,16 @@
             flex: none;
         }
         .prod-col-h {
-            font-size: 5.5pt;
+            font-size: 5.4pt;
             font-weight: 800;
             text-align: center;
             text-transform: uppercase;
             background: transparent;
             line-height: 1.12;
-            padding: 0.4mm 0.6mm !important;
+            padding: 0.4mm 0.5mm !important;
         }
         .prod-val-cust {
-            font-size: 11pt;
+            font-size: 10.5pt;
             font-weight: 800;
             text-align: center;
             line-height: 1.1;
@@ -997,14 +998,14 @@
             word-break: break-word;
         }
         .prod-val-partno {
-            font-size: 8.2pt;
+            font-size: 7.8pt;
             font-weight: 800;
             text-align: center;
             line-height: 1.15;
             word-break: break-word;
         }
         .prod-val-partname {
-            font-size: 8.2pt;
+            font-size: 7.8pt;
             font-weight: 800;
             text-align: center;
             line-height: 1.15;
@@ -1012,35 +1013,38 @@
             word-break: break-word;
         }
         .prod-val-qty {
-            font-size: 13pt;
+            font-size: 11.5pt;
             font-weight: 800;
             text-align: center;
             line-height: 1;
             font-variant-numeric: tabular-nums;
         }
         .prod-val-uom {
-            font-size: 5.5pt;
+            font-size: 5.4pt;
             font-weight: 700;
             color: #475569;
-            margin-top: 0.4mm;
+            margin-top: 0.5mm;
             text-align: center;
             line-height: 1;
         }
-        .prod-val-box {
-            font-size: 5pt;
+        .prod-val-box-cell {
+            font-size: 6.4pt;
             font-weight: 800;
             color: #0F172A;
-            margin-top: 0.45mm;
             text-align: center;
             text-transform: uppercase;
-            line-height: 1.05;
-            white-space: nowrap;
+            line-height: 1.15;
+            word-break: break-word;
+        }
+        .prod-val-box-clamp {
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
             overflow: hidden;
-            text-overflow: ellipsis;
         }
         .prod-qr-img {
-            width: 18.4mm;
-            height: 18.4mm;
+            width: 18mm;
+            height: 18mm;
             margin: 0 auto;
             display: block;
             object-fit: contain;
@@ -1375,7 +1379,7 @@
                 </div>
 
                 <p class="hint" style="margin: 0">
-                    Setelan cetak: <b>A4 Portrait · Scale 100% · Background graphics aktif</b>. Template berbeda ukuran dipisah halaman otomatis (Label Rak RM = 3 baris/halaman A4 dengan jarak potong 8 mm).
+                    Setelan cetak: <b>A4 Portrait · Scale 100% · Background graphics aktif</b>. Template berbeda ukuran dipisah halaman otomatis (Label Rak Non-RM = 10 label/halaman A4; Label Rak RM = 3 baris/halaman A4 dengan jarak potong 8 mm).
                 </p>
             </div>
         </section>
@@ -1385,10 +1389,10 @@
              ===================================================================== --}}
         <template x-if="template === 'rack' && expandedCards.length > 0">
             <div>
-                {{-- GRUP 1A: LABEL RAK NON-RM (98mm x 50mm) --}}
+                {{-- GRUP 1A: LABEL RAK NON-RM (98mm x 50mm — 10 Label/A4 Portrait) --}}
                 <div class="qr-group-block" x-show="nonRmRackCards.length > 0">
                     <div class="qr-group-head no-print">
-                        <span>Label Rak · 10×5 cm</span>
+                        <span>Label Rak · 10×5 cm (10 Label/A4)</span>
                         <span class="count-chip"><span x-text="nonRmRackCards.length"></span><span>LABEL</span></span>
                     </div>
                     <div class="preview-scroll">
@@ -1579,7 +1583,7 @@
              ===================================================================== --}}
         <template x-if="template === 'label' && expandedCards.length > 0">
             <div>
-                {{-- GRUP 2A: PRODUCT LABEL (98mm x 60mm) --}}
+                {{-- GRUP 2A: PRODUCT LABEL (98mm x 60mm) — KOLOM TIPE BOX TERSENDIRI --}}
                 <div class="qr-group-block" x-show="productCards.length > 0">
                     <div class="qr-group-head no-print">
                         <span>Product Label · 10×6 cm</span>
@@ -1592,17 +1596,18 @@
                                     <article class="prod-card">
                                         <table class="prod-tbl">
                                             <colgroup>
-                                                <col style="width: 16mm;">
-                                                <col style="width: 25mm;">
-                                                <col style="width: 16mm;">
-                                                <col style="width: 16mm;">
-                                                <col style="width: 25mm;">
+                                                <col style="width: 14mm;">
+                                                <col style="width: 21mm;">
+                                                <col style="width: 15mm;">
+                                                <col style="width: 15mm;">
+                                                <col style="width: 14mm;">
+                                                <col style="width: 19mm;">
                                             </colgroup>
                                             <tbody>
                                                 <tr style="height: 24%;">
                                                     <td class="prod-brand">DRC</td>
                                                     <td class="prod-title" colspan="3">PRODUCT LABEL</td>
-                                                    <td class="prod-chk-cell">
+                                                    <td class="prod-chk-cell" colspan="2">
                                                         <div class="prod-chk-title">CEK SCAN QR</div>
                                                         <div class="prod-chk-grid" :class="card.scan_checks.length > 2 ? 'cols-2' : 'cols-1'">
                                                             <template x-for="ck in card.scan_checks" :key="'pc-' + card._key + '-' + ck">
@@ -1619,6 +1624,7 @@
                                                     <td class="prod-col-h">PART NO</td>
                                                     <td class="prod-col-h" colspan="2">PART NAME</td>
                                                     <td class="prod-col-h">QTY/KBN</td>
+                                                    <td class="prod-col-h">TIPE BOX</td>
                                                 </tr>
                                                 <tr style="height: 24%;">
                                                     <td class="prod-val-cust" x-text="card.company_short || card.company_code"></td>
@@ -1627,7 +1633,9 @@
                                                     <td>
                                                         <div class="prod-val-qty" x-text="card.qty_kanban > 0 ? card.qty_kanban : '-'"></div>
                                                         <div class="prod-val-uom" x-text="card.uom"></div>
-                                                        <div class="prod-val-box" x-show="card.box_type" x-text="card.box_type"></div>
+                                                    </td>
+                                                    <td class="prod-val-box-cell">
+                                                        <div class="prod-val-box-clamp" x-text="card.box_type || '-'"></div>
                                                     </td>
                                                 </tr>
                                                 <tr style="height: 10%;">
@@ -1635,7 +1643,7 @@
                                                     <td class="prod-col-h">QR CODE</td>
                                                     <td class="prod-col-h" x-text="card.date_col_1"></td>
                                                     <td class="prod-col-h" x-text="card.date_col_2"></td>
-                                                    <td class="prod-col-h">STATUS QC</td>
+                                                    <td class="prod-col-h" colspan="2">STATUS QC</td>
                                                 </tr>
                                                 <tr style="height: 33%;">
                                                     <td></td>
@@ -1644,7 +1652,7 @@
                                                     </td>
                                                     <td></td>
                                                     <td></td>
-                                                    <td></td>
+                                                    <td colspan="2"></td>
                                                 </tr>
                                             </tbody>
                                         </table>
@@ -1704,7 +1712,7 @@
                                                     <td class="mat-v" colspan="2">
                                                         <div class="mat-clamp-2">
                                                             <span x-text="card.material_self_display"></span>
-                                                            <span class="mat-shared-tag" x-show="card.box_type" x-text="card.box_type"></span>
+                                                            <span class="mat-shared-tag" x-show="card.box_type" x-text="'TIPE BOX: ' + card.box_type"></span>
                                                         </div>
                                                     </td>
                                                 </tr>

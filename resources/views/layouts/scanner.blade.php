@@ -115,62 +115,6 @@
             display: none !important;
         }
 
-        /* Indikator Status Pemindaian di Tepi Atas Kamera */
-        .cam-status-pill {
-            position: absolute;
-            top: 7px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 20;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            height: 20px;
-            padding: 0 9px;
-            border-radius: 999px;
-            background: rgba(11, 21, 36, 0.78);
-            border: 1px solid rgba(255, 255, 255, 0.24);
-            color: #FFFFFF;
-            font-size: 10px;
-            font-weight: 700;
-            letter-spacing: 0.05em;
-            text-transform: uppercase;
-            white-space: nowrap;
-            pointer-events: none;
-            backdrop-filter: blur(4px);
-            -webkit-backdrop-filter: blur(4px);
-            transition: background-color 0.15s ease, border-color 0.15s ease;
-        }
-        .cam-status-pill.is-detected {
-            background: rgba(21, 128, 61, 0.92);
-            border-color: rgba(134, 239, 172, 0.9);
-        }
-        .cam-status-pill.is-error {
-            background: rgba(185, 28, 28, 0.92);
-            border-color: rgba(252, 165, 165, 0.9);
-        }
-        .cam-status-dot {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #22C55E;
-            box-shadow: 0 0 6px rgba(34, 197, 94, 0.9);
-            animation: drcLiveDot 1.15s ease-in-out infinite;
-        }
-        .cam-status-pill.is-detected .cam-status-dot {
-            background: #BBF7D0;
-            animation: drcLiveDot 0.35s ease-in-out infinite;
-        }
-        .cam-status-pill.is-error .cam-status-dot {
-            background: #FECACA;
-            box-shadow: 0 0 6px rgba(239, 68, 68, 0.9);
-            animation: drcLiveDot 0.35s ease-in-out infinite;
-        }
-        @keyframes drcLiveDot {
-            0%, 100% { opacity: 1; transform: scale(1); }
-            50%      { opacity: 0.35; transform: scale(0.75); }
-        }
-
         /* Tombol Bantu Kamera (Foto QR & Ganti Lensa Multi-Kamera iPhone) */
         .cam-tools {
             position: absolute;
@@ -205,11 +149,11 @@
             background: rgba(11, 92, 173, 0.9);
         }
 
-        /* Bingkai 4 Sudut Siku-Siku 90 Derajat Lurus + Garis Scan + Kedip Hijau/Merah */
+        /* Bingkai 4 Sudut Siku-Siku 90 Derajat Putih Murni + Flash Hijau / Merah */
         .scan-scope-guide {
             --scope-color: #FFFFFF;
             position: absolute;
-            inset: 32px 26px 42px 26px;
+            inset: 26px 26px 42px 26px;
             pointer-events: none;
             z-index: 10;
             border: 1px solid rgba(255, 255, 255, 0.22);
@@ -231,28 +175,12 @@
                 linear-gradient(var(--scope-color), var(--scope-color)) 100% 100% / 24px 3px no-repeat,
                 linear-gradient(var(--scope-color), var(--scope-color)) 100% 100% / 3px 24px no-repeat;
         }
-        .scan-scope-guide::after {
-            content: '';
-            position: absolute;
-            left: 8px;
-            right: 8px;
-            top: 8px;
-            height: 2px;
-            border-radius: 2px;
-            background: linear-gradient(90deg, transparent 0%, rgba(34, 197, 94, 0.92) 50%, transparent 100%);
-            box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
-            animation: drcScanLine 2.1s ease-in-out infinite;
-        }
         .scan-scope-guide.is-detected {
             --scope-color: #22C55E;
             border-color: rgba(34, 197, 94, 0.9);
             background: rgba(34, 197, 94, 0.18);
             box-shadow: inset 0 0 18px rgba(34, 197, 94, 0.35), 0 0 0 2px rgba(34, 197, 94, 0.38);
-            animation: drcScopeBlink 0.34s ease-in-out 3;
-        }
-        .scan-scope-guide.is-detected::after {
-            opacity: 0;
-            animation: none;
+            animation: drcScopeBlink 0.32s ease-in-out 2;
         }
         .scan-scope-guide.is-error {
             --scope-color: #EF4444;
@@ -260,14 +188,6 @@
             background: rgba(239, 68, 68, 0.18);
             box-shadow: inset 0 0 16px rgba(239, 68, 68, 0.32), 0 0 0 2px rgba(239, 68, 68, 0.35);
             animation: drcScopeBlink 0.3s ease-in-out 2;
-        }
-        .scan-scope-guide.is-error::after {
-            opacity: 0;
-            animation: none;
-        }
-        @keyframes drcScanLine {
-            0%, 100% { top: 8px; opacity: 0.45; }
-            50%      { top: calc(100% - 10px); opacity: 0.95; }
         }
         @keyframes drcScopeBlink {
             0%, 100% { opacity: 1; }
@@ -445,10 +365,10 @@
             rearCameras: [],
             activeCamIndex: -1,
             toolsEl: null,
-            statusPillEl: null,
-            statusLabelEl: null,
             scopeTimer: null,
-            lastFlashAt: 0,
+            lastDecodedKey: '',
+            lastDecodedAt: 0,
+            errorLockUntil: 0,
 
             isIOS() {
                 const ua = navigator.userAgent || '';
@@ -499,18 +419,9 @@
                 if (guide) {
                     guide.classList.remove('is-detected', 'is-error');
                 }
-                if (this.statusPillEl) {
-                    this.statusPillEl.classList.remove('is-detected', 'is-error');
-                }
-                if (this.statusLabelEl) {
-                    this.statusLabelEl.textContent = 'MEMINDAI QR';
-                }
             },
             flashDetected() {
-                const now = Date.now();
-                if (now - this.lastFlashAt < 350) return;
-                this.lastFlashAt = now;
-
+                if (Date.now() < this.errorLockUntil) return;
                 if (this.scopeTimer) {
                     clearTimeout(this.scopeTimer);
                     this.scopeTimer = null;
@@ -522,22 +433,17 @@
                     void guide.offsetWidth;
                     guide.classList.add('is-detected');
                 }
-                if (this.statusPillEl) {
-                    this.statusPillEl.classList.remove('is-error');
-                    this.statusPillEl.classList.add('is-detected');
-                }
-                if (this.statusLabelEl) {
-                    this.statusLabelEl.textContent = 'QR TERDETEKSI';
-                }
 
                 try {
                     if (navigator.vibrate) navigator.vibrate(25);
                 } catch (e) {}
 
-                this.scopeTimer = setTimeout(() => this.resetScopeVisual(), 1000);
+                this.scopeTimer = setTimeout(() => this.resetScopeVisual(), 850);
             },
             flashError() {
                 if (!this.instance) return;
+                this.errorLockUntil = Date.now() + 900;
+
                 if (this.scopeTimer) {
                     clearTimeout(this.scopeTimer);
                     this.scopeTimer = null;
@@ -549,27 +455,15 @@
                     void guide.offsetWidth;
                     guide.classList.add('is-error');
                 }
-                if (this.statusPillEl) {
-                    this.statusPillEl.classList.remove('is-detected');
-                    this.statusPillEl.classList.add('is-error');
-                }
-                if (this.statusLabelEl) {
-                    this.statusLabelEl.textContent = 'KODE DITOLAK';
-                }
 
-                this.scopeTimer = setTimeout(() => this.resetScopeVisual(), 900);
+                this.scopeTimer = setTimeout(() => this.resetScopeVisual(), 850);
             },
             removeTools() {
                 this.resetScopeVisual();
                 if (this.toolsEl && this.toolsEl.parentNode) {
                     this.toolsEl.parentNode.removeChild(this.toolsEl);
                 }
-                if (this.statusPillEl && this.statusPillEl.parentNode) {
-                    this.statusPillEl.parentNode.removeChild(this.statusPillEl);
-                }
                 this.toolsEl = null;
-                this.statusPillEl = null;
-                this.statusLabelEl = null;
             },
             async detectRearCameras() {
                 try {
@@ -589,19 +483,6 @@
                 const readerEl = document.getElementById(elementId);
                 const camBox = readerEl ? readerEl.closest('.camera-box') : null;
                 if (!camBox) return;
-
-                // Indikator status pemindaian aktif (titik hijau berkedip + label)
-                const pill = document.createElement('div');
-                pill.className = 'cam-status-pill';
-                const dot = document.createElement('span');
-                dot.className = 'cam-status-dot';
-                const lbl = document.createElement('span');
-                lbl.textContent = 'MEMINDAI QR';
-                pill.appendChild(dot);
-                pill.appendChild(lbl);
-                camBox.appendChild(pill);
-                this.statusPillEl = pill;
-                this.statusLabelEl = lbl;
 
                 const bar = document.createElement('div');
                 bar.className = 'cam-tools';
@@ -703,6 +584,7 @@
                     fileScanner = new Html5Qrcode('drc-qr-file-tmp', this.buildQrConfig());
                     const decodedText = await fileScanner.scanFile(readyFile, false);
                     if (decodedText && typeof this.activeOnDecode === 'function') {
+                        this.errorLockUntil = 0;
                         this.flashDetected();
                         this.activeOnDecode(decodedText);
                     }
@@ -743,6 +625,9 @@
             },
             async stop() {
                 this.removeTools();
+                this.lastDecodedKey = '';
+                this.lastDecodedAt = 0;
+                this.errorLockUntil = 0;
                 if (this.instance) {
                     try {
                         if (this.instance.isScanning) {
@@ -779,7 +664,13 @@
                 const baseFps = isIOS ? 8 : 10;
 
                 const decodeHandler = (decodedText) => {
-                    this.flashDetected();
+                    const key = String(decodedText || '').trim().toUpperCase();
+                    const now = Date.now();
+                    if (key && !(this.lastDecodedKey === key && (now - this.lastDecodedAt) < 900) && now >= this.errorLockUntil) {
+                        this.lastDecodedKey = key;
+                        this.lastDecodedAt = now;
+                        this.flashDetected();
+                    }
                     if (typeof onDecode === 'function') {
                         onDecode(decodedText);
                     }

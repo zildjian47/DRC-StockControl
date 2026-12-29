@@ -6,7 +6,6 @@ use App\Models\Bom;
 use App\Models\BoxType;
 use App\Models\Company;
 use App\Models\Inbound;
-use App\Models\InventoryStock;
 use App\Models\Item;
 use App\Models\Process;
 use App\Models\User;
@@ -105,7 +104,7 @@ class BoxTypeAndBomChainTest extends TestCase
         $rm = Item::where('part_name', 'SHEET BOX TEST')->firstOrFail();
         $this->assertSame($boxPallet->id, (int) $rm->box_type_id);
 
-        // 4. Tampil di Master Item, Info Modal JSON, Kartu Item Mobile, & Cetak QR
+        // 4. Tampil di Master Item (modal kelola), Info Modal JSON, Kartu Item Mobile, & Cetak QR
         $this->get(route('items.index'))
             ->assertOk()
             ->assertSee('BOX BIRU M')
@@ -211,7 +210,7 @@ class BoxTypeAndBomChainTest extends TestCase
         $this->assertCount(2, $mid['edges']);
     }
 
-    public function test_03_scanner_layout_memakai_sudut_siku_lurus_dan_indikator_visual_scan(): void
+    public function test_03_scanner_layout_memakai_sudut_siku_lurus_dan_flash_hijau_merah(): void
     {
         $resp = $this->actingAs($this->ppic)
             ->get(route('inbounds.index', ['mode' => 'scanner']))
@@ -219,8 +218,10 @@ class BoxTypeAndBomChainTest extends TestCase
 
         $html = (string) $resp->getContent();
         $this->assertStringNotContainsString('clip-path: polygon(', $html);
-        $this->assertStringContainsString('cam-status-pill', $html);
-        $this->assertStringContainsString('drcScanLine', $html);
+        $this->assertStringNotContainsString('cam-status-pill', $html);
+        $this->assertStringNotContainsString('drcScanLine', $html);
+        $this->assertStringContainsString('.scan-scope-guide.is-detected', $html);
+        $this->assertStringContainsString('.scan-scope-guide.is-error', $html);
         $this->assertStringContainsString('flashDetected()', $html);
         $this->assertStringContainsString('flashError()', $html);
     }
