@@ -102,9 +102,9 @@
 
                 <select x-model="fCompType" @change="recalc()" class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0">
                     <option value="">Semua Tipe Perusahaan</option>
-                    <option value="SUPPLIER">SUPPLIER</option>
-                    <option value="INTERNAL">INTERNAL</option>
                     <option value="CUSTOMER">CUSTOMER</option>
+                    <option value="INTERNAL">INTERNAL</option>
+                    <option value="SUPPLIER">SUPPLIER</option>
                 </select>
 
                 <button type="button" x-show="q || fType || fCompType" x-cloak

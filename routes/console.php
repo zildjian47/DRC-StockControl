@@ -18,7 +18,7 @@ Artisan::command('inspire', function () {
  *   php artisan app:backup-database --keep=30
  *   php artisan app:backup-database --master-only
  */
-Artisan::command('app:backup-database {--keep=30 : Jumlah hari retensi arsip backup harian} {--master-only : Hanya cadangkan data master (users, companies, processes, items, boms)}', function () {
+Artisan::command('app:backup-database {--keep=30 : Jumlah hari retensi arsip backup harian} {--master-only : Hanya cadangkan data master (users, companies, processes, box_types, items, boms)}', function () {
     $keepDays   = max(1, (int) $this->option('keep'));
     $masterOnly = (bool) $this->option('master-only');
     $connection = DB::connection();
@@ -39,7 +39,7 @@ Artisan::command('app:backup-database {--keep=30 : Jumlah hari retensi arsip bac
     $filename = $prefix . now()->format('Y-m-d_His') . ($useGzip ? '.sql.gz' : '.sql');
     $fullPath = $backupDir . DIRECTORY_SEPARATOR . $filename;
 
-    $masterTables    = ['users', 'companies', 'processes', 'items', 'boms'];
+    $masterTables    = ['users', 'companies', 'processes', 'box_types', 'items', 'boms'];
     $skipDataTables  = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
     $isMySql         = in_array($driver, ['mysql', 'mariadb'], true);
     $quoteIdent      = fn (string $name): string => $isMySql

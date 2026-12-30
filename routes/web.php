@@ -1,7 +1,7 @@
 <?php
 
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\ProcessController;
@@ -26,13 +26,7 @@ use App\Http\Controllers\ProblemDelayController;
 use App\Http\Controllers\ScannerPortalController;
 use App\Http\Controllers\UserManagementController;
 
-Route::get('/', function () {
-    if (Auth::check()) {
-        return redirect()->route(Auth::user()->homeRouteName());
-    }
-
-    return redirect()->route('login');
-});
+Route::get('/', [AuthenticatedSessionController::class, 'redirectHome'])->name('home');
 
 Route::get('/dashboard', [DashboardController::class, 'index'])
     ->middleware(['auth', 'active', 'role:PPIC'])

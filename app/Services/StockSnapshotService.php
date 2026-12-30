@@ -1505,12 +1505,17 @@ class StockSnapshotService
         ?string $bomGroup = null,
         ?int $processId = null
     ): array {
-        $index      = Bom::buildLookupIndex($allBoms);
-        $triggerBom = null;
+        $index          = Bom::buildLookupIndex($allBoms);
+        $bomGroupClean  = trim((string) ($bomGroup ?? ''));
+        $triggerBom     = null;
+        $matchedByGroup = false;
 
-        if (!empty($bomGroup)) {
-            $entry      = $index['by_group_in_out'][$bomGroup . '|' . $materialItemId . '|' . $targetItemId] ?? null;
+        if ($bomGroupClean !== '') {
+            $entry      = $index['by_group_in_out'][$bomGroupClean . '|' . $materialItemId . '|' . $targetItemId] ?? null;
             $triggerBom = $entry ? ($entry['trigger'] ?? $entry['any']) : null;
+            if ($triggerBom !== null) {
+                $matchedByGroup = true;
+            }
         }
 
         if (!$triggerBom && $processId !== null) {
@@ -1529,10 +1534,16 @@ class StockSnapshotService
             ];
         }
 
-        $groupKey  = $bomGroup ?: $triggerBom->bom_group;
-        $groupRows = !empty($groupKey)
-            ? ($index['by_group'][(string) $groupKey] ?? [])
-            : ($index['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? []);
+        $groupKey = $matchedByGroup ? $bomGroupClean : trim((string) ($triggerBom->bom_group ?? ''));
+        if ($groupKey !== '') {
+            $groupRows = $index['by_group'][$groupKey] ?? [];
+        } else {
+            $candidates = $index['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? [];
+            $groupRows  = array_values(array_filter(
+                $candidates,
+                fn (Bom $r) => trim((string) ($r->bom_group ?? '')) === ''
+            ));
+        }
 
         $companions = [];
         foreach ($groupRows as $row) {

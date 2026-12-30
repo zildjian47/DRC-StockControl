@@ -20,7 +20,9 @@ class ItemController extends Controller
 {
     public function index(Request $request)
     {
-        $companies = Company::orderBy('company_code')->get();
+        $companies = Company::orderByRaw("CASE type_company WHEN 'CUSTOMER' THEN 1 WHEN 'INTERNAL' THEN 2 ELSE 3 END")
+            ->orderBy('company_code')
+            ->get();
         $boxTypes  = BoxType::withCount('items')->orderBy('name')->get();
         $uoms      = ['PCS', 'KG', 'SHEET', 'BATANG', 'MTR', 'LTR', 'SET'];
         $types     = ['FG', 'FG/KOMPONEN', 'KOMPONEN', 'RM', 'TRANSIT'];

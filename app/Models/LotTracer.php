@@ -369,10 +369,13 @@ class LotTracer extends Model
                 continue;
             }
 
-            $groupKey = $row->bom_group ?: $tb->bom_group;
+            $rowGrp   = trim((string) ($row->bom_group ?? ''));
+            $tbGrp    = trim((string) ($tb->bom_group ?? ''));
+            $groupKey = ($rowGrp !== '' && $rowGrp === $tbGrp) ? $rowGrp : $tbGrp;
+
             if ($bomsIndex !== null) {
-                $candidates = !empty($groupKey)
-                    ? ($bomsIndex['by_group'][(string) $groupKey] ?? [])
+                $candidates = $groupKey !== ''
+                    ? ($bomsIndex['by_group'][$groupKey] ?? [])
                     : ($bomsIndex['by_proc_out'][(int) $row->process_id . '|' . (int) $row->target_item_id] ?? []);
 
                 $compBoms = [];
@@ -381,17 +384,27 @@ class LotTracer extends Model
                         (int) $b->process_id === (int) $row->process_id
                         && (int) $b->output_item_id === (int) $row->target_item_id
                         && !(bool) $b->is_trigger
+                        && ($groupKey !== '' || trim((string) ($b->bom_group ?? '')) === '')
                     ) {
                         $compBoms[] = $b;
                     }
                 }
             } else {
-                $compBoms = Bom::withTrashed()
+                $compQuery = Bom::withTrashed()
                     ->with('inputItem')
                     ->where('process_id', $row->process_id)
                     ->where('output_item_id', $row->target_item_id)
-                    ->where('is_trigger', false)
-                    ->when($groupKey, fn ($q) => $q->where('bom_group', $groupKey))
+                    ->where('is_trigger', false);
+
+                if ($groupKey !== '') {
+                    $compQuery->where('bom_group', $groupKey);
+                } else {
+                    $compQuery->where(function ($q) {
+                        $q->whereNull('bom_group')->orWhere('bom_group', '');
+                    });
+                }
+
+                $compBoms = $compQuery
                     ->orderByRaw('deleted_at IS NULL DESC')
                     ->orderBy('id', 'asc')
                     ->get();

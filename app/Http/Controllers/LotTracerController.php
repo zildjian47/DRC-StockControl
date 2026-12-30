@@ -69,18 +69,22 @@ class LotTracerController extends Controller
 
         $groupedLots = $lotTracers->groupBy('lot_number')->map(function ($rows, $lotNo) use ($allBoms, $bomsIndex) {
             $first     = $rows->first();
-            $groupKey  = $first->bom_group;
+            $groupKey  = trim((string) ($first->bom_group ?? ''));
             $groupBoms = [];
 
-            if (!empty($groupKey)) {
-                $groupBoms = $bomsIndex['by_group'][(string) $groupKey] ?? [];
+            if ($groupKey !== '' && !empty($bomsIndex['by_group'][$groupKey])) {
+                $groupBoms = $bomsIndex['by_group'][$groupKey];
             } else {
                 $triggerBom = $first->resolveTriggerBom($allBoms);
-                $groupKey   = $triggerBom->bom_group ?? null;
-                if (!empty($groupKey)) {
-                    $groupBoms = $bomsIndex['by_group'][(string) $groupKey] ?? [];
+                $groupKey   = trim((string) ($triggerBom?->bom_group ?? ''));
+                if ($groupKey !== '') {
+                    $groupBoms = $bomsIndex['by_group'][$groupKey] ?? [];
                 } elseif ($triggerBom) {
-                    $groupBoms = $bomsIndex['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? [];
+                    $candidates = $bomsIndex['by_proc_out'][(int) $triggerBom->process_id . '|' . (int) $triggerBom->output_item_id] ?? [];
+                    $groupBoms  = array_values(array_filter(
+                        $candidates,
+                        fn (Bom $b) => trim((string) ($b->bom_group ?? '')) === ''
+                    ));
                 }
             }
 

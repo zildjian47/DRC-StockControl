@@ -666,19 +666,19 @@ class Item extends Model
                 ->orderBy('id', 'asc')
                 ->get();
 
-            $triggerByGroupProcOut = [];
-            $triggerByProcOut      = [];
+            $triggerByGroupProcOut  = [];
+            $triggerByLegacyProcOut = [];
 
             foreach ($triggerPool as $tb) {
                 $kProcOut = (int) $tb->process_id . '|' . (int) $tb->output_item_id;
-                if (!isset($triggerByProcOut[$kProcOut])) {
-                    $triggerByProcOut[$kProcOut] = $tb;
-                }
-                if (!empty($tb->bom_group)) {
-                    $kGrp = (string) $tb->bom_group . '|' . $kProcOut;
+                $tbGrp    = trim((string) ($tb->bom_group ?? ''));
+                if ($tbGrp !== '') {
+                    $kGrp = $tbGrp . '|' . $kProcOut;
                     if (!isset($triggerByGroupProcOut[$kGrp])) {
                         $triggerByGroupProcOut[$kGrp] = $tb;
                     }
+                } elseif (!isset($triggerByLegacyProcOut[$kProcOut])) {
+                    $triggerByLegacyProcOut[$kProcOut] = $tb;
                 }
             }
 
@@ -688,9 +688,10 @@ class Item extends Model
 
             foreach ($companionBoms as $cb) {
                 $kProcOut   = (int) $cb->process_id . '|' . (int) $cb->output_item_id;
-                $triggerBom = !empty($cb->bom_group)
-                    ? ($triggerByGroupProcOut[(string) $cb->bom_group . '|' . $kProcOut] ?? null)
-                    : ($triggerByProcOut[$kProcOut] ?? null);
+                $cbGrp      = trim((string) ($cb->bom_group ?? ''));
+                $triggerBom = $cbGrp !== ''
+                    ? ($triggerByGroupProcOut[$cbGrp . '|' . $kProcOut] ?? null)
+                    : ($triggerByLegacyProcOut[$kProcOut] ?? null);
 
                 if (!$triggerBom || (float) $triggerBom->qty_usage <= 0) {
                     continue;
@@ -724,11 +725,15 @@ class Item extends Model
 
                 foreach ($validPairs as [$cb, $triggerBom]) {
                     $pairKey = (int) $triggerBom->input_item_id . '|' . (int) $cb->output_item_id;
-                    $cbGroup = (string) ($cb->bom_group ?? '');
+                    $cbGroup = trim((string) ($cb->bom_group ?? ''));
 
                     $relatedMos = $relatedMosByPair->get($pairKey, collect());
                     foreach ($relatedMos as $mo) {
-                        if ($cbGroup !== '' && $mo->bom_group !== null && (string) $mo->bom_group !== $cbGroup) {
+                        $moGroup = trim((string) ($mo->bom_group ?? ''));
+                        if ($cbGroup !== '' && $moGroup !== '' && $moGroup !== $cbGroup) {
+                            continue;
+                        }
+                        if ($cbGroup === '' && $moGroup !== '') {
                             continue;
                         }
                         if (isset($processedMoIds[$mo->id])) {
@@ -802,7 +807,11 @@ class Item extends Model
 
                     $relatedMrs = $relatedMrsByPair->get($pairKey, collect());
                     foreach ($relatedMrs as $mr) {
-                        if ($cbGroup !== '' && $mr->bom_group !== null && (string) $mr->bom_group !== $cbGroup) {
+                        $mrGroup = trim((string) ($mr->bom_group ?? ''));
+                        if ($cbGroup !== '' && $mrGroup !== '' && $mrGroup !== $cbGroup) {
+                            continue;
+                        }
+                        if ($cbGroup === '' && $mrGroup !== '') {
                             continue;
                         }
                         if (isset($processedMrIds[$mr->id])) {

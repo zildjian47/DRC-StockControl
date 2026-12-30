@@ -11,6 +11,16 @@ use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
 {
+    public function redirectHome(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        if ($user) {
+            return redirect()->route($user->homeRouteName());
+        }
+
+        return redirect()->route('login');
+    }
+
     public function create(): View
     {
         return view('auth.login');
@@ -31,7 +41,7 @@ class AuthenticatedSessionController extends Controller
                 $path = (string) parse_url($intended, PHP_URL_PATH);
                 $host = parse_url($intended, PHP_URL_HOST);
 
-                $sameHost = empty($host) || strcasecmp($host, $request->getHost()) === 0;
+                $sameHost   = empty($host) || strcasecmp($host, $request->getHost()) === 0;
                 $isItemCard = preg_match('#^/item-card(?:/\d+|/scan)?/?$#', $path) === 1;
 
                 if ($sameHost && $isItemCard) {

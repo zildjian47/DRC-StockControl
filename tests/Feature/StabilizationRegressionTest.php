@@ -2689,4 +2689,103 @@ class StabilizationRegressionTest extends TestCase
         }
     }
 
+    public function test_pre_deploy_home_route_is_cacheable_and_master_backup_includes_box_types(): void
+    {
+        // 1. Seluruh route web (termasuk '/') tidak boleh memakai Closure agar php artisan route:cache berhasil di produksi
+        $homeRoute = app('router')->getRoutes()->getByName('home');
+        $this->assertNotNull($homeRoute);
+        $this->assertIsString($homeRoute->getAction('uses'), 'Route / wajib diarahkan ke controller agar route:cache lolos.');
+
+        $this->get('/')->assertRedirect(route('login'));
+        $ppic = $this->createPpic();
+        $this->actingAs($ppic)->get('/')->assertRedirect(route('dashboard'));
+
+        // 2. Backup --master-only wajib menyertakan tabel box_types agar FK items.box_type_id utuh saat restore
+        \App\Models\BoxType::create(['name' => 'BOX AUDIT PRA DEPLOY']);
+
+        $backupDir = storage_path('app/backups');
+        $before    = glob($backupDir . DIRECTORY_SEPARATOR . 'drc_master_*.sql*') ?: [];
+
+        $exitCode = \Illuminate\Support\Facades\Artisan::call('app:backup-database', ['--master-only' => true]);
+        $this->assertSame(0, $exitCode);
+
+        $after    = glob($backupDir . DIRECTORY_SEPARATOR . 'drc_master_*.sql*') ?: [];
+        $newFiles = array_values(array_diff($after, $before));
+        $this->assertNotEmpty($newFiles, 'Perintah app:backup-database --master-only wajib menghasilkan file backup.');
+
+        $backupFile = $newFiles[0];
+        try {
+            $sql = str_ends_with($backupFile, '.gz')
+                ? (string) gzdecode((string) file_get_contents($backupFile))
+                : (string) file_get_contents($backupFile);
+
+            $this->assertStringContainsString('Table: box_types', $sql);
+            $this->assertStringContainsString('BOX AUDIT PRA DEPLOY', $sql);
+        } finally {
+            @unlink($backupFile);
+        }
+    }
+
+    public function test_pre_deploy_legacy_bom_isolation_across_lot_tracer_snapshot_controller_and_item_history(): void
+    {
+        $this->withoutVite();
+
+        $ppic     = $this->createPpic();
+        $supplier = Company::create(['company_code' => 'SUP-PD', 'company_name' => 'PT Supplier PD', 'type_company' => 'SUPPLIER']);
+        $customer = Company::create(['company_code' => 'CUS-PD', 'company_name' => 'PT Customer PD', 'type_company' => 'CUSTOMER']);
+        $pAssy    = Process::create(['process_name' => 'ASSY', 'process_code' => 'A']);
+
+        $rmLegacy   = Item::create(['part_no' => 'RM-PDL', 'part_name' => 'RM LEGACY PD', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $rmModern   = Item::create(['part_no' => 'RM-PDM', 'part_name' => 'RM MODERN PD', 'type' => 'RM', 'uom' => 'SHEET', 'company_id' => $supplier->id]);
+        $compLegacy = Item::create(['part_no' => 'KM-PDL', 'part_name' => 'NUT LEGACY PD', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+        $compModern = Item::create(['part_no' => 'KM-PDM', 'part_name' => 'NUT MODERN PD', 'type' => 'KOMPONEN', 'uom' => 'PCS', 'company_id' => $supplier->id]);
+        $fg         = Item::create(['part_no' => 'FG-PD',  'part_name' => 'ASSY PD', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $customer->id]);
+
+        foreach ([$rmLegacy, $rmModern, $compLegacy, $compModern] as $it) {
+            InventoryStock::create(['item_id' => $it->id, 'current_stock' => 100, 'status_stock' => 'NORMAL STOCK']);
+        }
+        InventoryStock::create(['item_id' => $fg->id, 'current_stock' => 0, 'status_stock' => 'EMPTY STOCK']);
+
+        // BOM Legacy (bom_group = null) vs BOM Modern (MI-PD-01) pada proses & target output yang sama
+        Bom::create(['bom_group' => null,       'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $rmLegacy->id,   'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+        Bom::create(['bom_group' => null,       'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $compLegacy->id, 'qty_usage' => 2, 'qty_usage_display' => '2', 'is_trigger' => false]);
+        Bom::create(['bom_group' => 'MI-PD-01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $rmModern->id,   'qty_usage' => 1, 'qty_usage_display' => '1', 'is_trigger' => true]);
+        Bom::create(['bom_group' => 'MI-PD-01', 'process_id' => $pAssy->id, 'output_item_id' => $fg->id, 'input_item_id' => $compModern->id, 'qty_usage' => 3, 'qty_usage_display' => '3', 'is_trigger' => false]);
+
+        MaterialOut::create([
+            'date_time' => now()->subMinutes(20), 'user_id' => $ppic->id,
+            'material_item_id' => $rmLegacy->id, 'target_item_id' => $fg->id,
+            'lot_number' => '26LA9401', 'bom_group' => null, 'qty' => 10, 'qty_check' => 'TERCATAT',
+        ]);
+        $legLot = LotTracer::create([
+            'lot_number' => '26LA9401', 'bom_group' => null, 'process_id' => $pAssy->id,
+            'material_item_id' => $rmLegacy->id, 'target_item_id' => $fg->id,
+            'qty_material_out' => 10, 'qty_material_return' => 0, 'target_qty_estimasi' => 10,
+            'actual_qty_prod' => 0, 'qty_ng' => 0, 'qty_wip' => 10, 'status_lot' => 'ON PROGRESS',
+        ]);
+
+        // 1. LotTracer::companion_items (tanpa preload & dengan preload) hanya memuat compLegacy
+        $this->assertSame([$compLegacy->id], collect($legLot->companion_items)->pluck('input_item_id')->all());
+        $preloaded = LotTracer::where('id', $legLot->id)->get();
+        LotTracer::preloadForCollection($preloaded);
+        $this->assertSame([$compLegacy->id], collect($preloaded->first()->companion_items)->pluck('input_item_id')->all());
+
+        // 2. StockSnapshotService mencatat 20 PCS di mesin hanya untuk compLegacy, 0 untuk compModern
+        $built     = app(StockSnapshotService::class)->buildAll();
+        $rowLegacy = $built['items']->firstWhere('id', $compLegacy->id);
+        $rowModern = $built['items']->firstWhere('id', $compModern->id);
+        $this->assertEquals(20.0, (float) $rowLegacy['in_machine_qty']);
+        $this->assertEquals(0.0, (float) $rowModern['in_machine_qty']);
+
+        // 3. LotTracerController::index() menampilkan pendamping legacy tanpa bocor ke compModern
+        $ltResp = $this->actingAs($ppic)->get(route('lot_tracers.index'))->assertOk();
+        $grpLeg = $ltResp->viewData('groupedLots')->firstWhere('lot_number', '26LA9401');
+        $this->assertSame([$compLegacy->id], collect($grpLeg['first']->companion_details)->pluck('input_item_id')->all());
+
+        // 4. Item::getStockMutationHistory() memisahkan histori pendamping legacy vs modern
+        $this->assertCount(1, $compLegacy->fresh()->getStockMutationHistory());
+        $this->assertEquals(-20.0, (float) $compLegacy->fresh()->getStockMutationHistory()[0]['qty_change']);
+        $this->assertCount(0, $compModern->fresh()->getStockMutationHistory());
+    }
+
 }
