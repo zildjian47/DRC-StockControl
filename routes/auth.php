@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Auth\AccountSwitchController;
 use App\Http\Controllers\Auth\AuthenticatedSessionController;
 use App\Http\Controllers\Auth\ConfirmablePasswordController;
 use App\Http\Controllers\Auth\EmailVerificationNotificationController;
@@ -60,6 +61,21 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::put('password', [PasswordController::class, 'update'])
         ->middleware('throttle:6,1')
         ->name('password.update');
+
+    // Multi-Account Switching (Opsi B: verifikasi password sekali per perangkat)
+    Route::post('accounts/add', [AccountSwitchController::class, 'store'])
+        ->middleware('throttle:15,1,account-switch')
+        ->name('accounts.add');
+
+    Route::post('accounts/switch/{user}', [AccountSwitchController::class, 'switchTo'])
+        ->whereNumber('user')
+        ->middleware('throttle:30,1,account-switch')
+        ->name('accounts.switch');
+
+    Route::delete('accounts/remove/{user}', [AccountSwitchController::class, 'remove'])
+        ->whereNumber('user')
+        ->middleware('throttle:30,1,account-switch')
+        ->name('accounts.remove');
 });
 
 Route::middleware('auth')->group(function () {

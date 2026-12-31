@@ -1,7 +1,7 @@
 <section>
     <header>
         <h2 class="panel-title">Informasi Profil &amp; Identitas Petugas</h2>
-        <p class="page-sub">Perbarui nama petugas dan alamat email login Anda.</p>
+        <p class="page-sub">Perbarui nama petugas dan alamat email Anda.</p>
     </header>
 
     @if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail())
@@ -21,7 +21,7 @@
         </div>
 
         <div>
-            <x-input-label for="email" value="Alamat Email (Login)" />
+            <x-input-label for="email" value="Alamat Email" />
             <x-text-input id="email" name="email" type="email" class="mt-1 block w-full" :value="old('email', $user->email)" required autocomplete="username" />
             <x-input-error class="mt-2" :messages="$errors->get('email')" />
 

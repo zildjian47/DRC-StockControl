@@ -25,7 +25,7 @@
             <x-input-label for="email" value="Email Aktif" />
             <x-text-input id="email" class="block w-full" type="email" name="email" :value="old('email')"
                           placeholder="Contoh: andi.pratama@gmail.com" required autocomplete="email" />
-            <p class="text-[11px] mt-1" style="color:var(--mut)">Untuk verifikasi PPIC dan pemulihan password.</p>
+            <p class="text-[11px] mt-1" style="color:var(--mut)">Boleh memakai email yang sama untuk akun divisi lain (username wajib berbeda).</p>
             <x-input-error :messages="$errors->get('email')" class="mt-1" />
         </div>
 

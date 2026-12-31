@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\User;
+use App\Services\AccountSwitcherService;
 use Carbon\Carbon;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Support\Facades\Auth;
@@ -47,6 +48,15 @@ class AppServiceProvider extends ServiceProvider
             }
 
             $view->with('pendingUserBadge', $count);
+        });
+
+        View::composer(['layouts.app', 'layouts.scanner', 'scanner.portal'], function ($view) {
+            $user = Auth::user();
+            $linkedAccounts = ($user && $this->app->bound('request'))
+                ? app(AccountSwitcherService::class)->getLinkedAccounts(request(), $user)
+                : ($user ? collect([$user]) : collect());
+
+            $view->with('linkedAccounts', $linkedAccounts);
         });
 
         // Paksa HTTPS penuh bila APP_URL sudah memakai https:// (berlaku untuk HTTP, CLI, & link email)

@@ -46,10 +46,24 @@ class LoginRequest extends FormRequest
 
         $rawLogin = trim((string) $this->input('email'));
         $login    = Str::lower($rawLogin);
-        $field    = filter_var($login, FILTER_VALIDATE_EMAIL) ? 'email' : 'username';
-
-        $user     = User::whereRaw("LOWER({$field}) = ?", [$login])->first();
+        $isEmail  = filter_var($login, FILTER_VALIDATE_EMAIL) !== false;
         $password = (string) $this->input('password');
+
+        if ($isEmail) {
+            $matches = User::whereRaw('LOWER(email) = ?', [$login])->get();
+
+            if ($matches->count() > 1) {
+                RateLimiter::hit($this->throttleKey());
+
+                throw ValidationException::withMessages([
+                    'email' => 'Email ini terdaftar pada lebih dari satu akun. Silakan masuk menggunakan Username akun yang dituju.',
+                ]);
+            }
+
+            $user = $matches->first();
+        } else {
+            $user = User::whereRaw('LOWER(username) = ?', [$login])->first();
+        }
 
         if (!$user || !Hash::check($password, (string) $user->password)) {
             RateLimiter::hit($this->throttleKey());

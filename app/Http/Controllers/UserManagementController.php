@@ -3,12 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\PasswordResetService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
@@ -46,12 +46,11 @@ class UserManagementController extends Controller
         $validated = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'lowercase', 'min:3', 'max:40', 'regex:/^[a-z0-9._-]+$/', 'unique:users,username,' . $user->id],
-            'email'    => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email,' . $user->id],
+            'email'    => ['required', 'string', 'lowercase', 'email', 'max:255'],
             'role'     => ['required', 'in:' . implode(',', User::ROLES)],
         ], [
             'username.regex'  => 'Username hanya boleh berisi huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).',
             'username.unique' => 'Username sudah dipakai akun lain.',
-            'email.unique'    => 'Email sudah dipakai akun lain.',
         ]);
 
         try {
@@ -91,7 +90,7 @@ class UserManagementController extends Controller
             ->with('success', "Akun {$user->name} ({$user->role_label}) berhasil di-ACC dan diaktifkan.");
     }
 
-    public function update(Request $request, User $user): RedirectResponse
+    public function update(Request $request, User $user, PasswordResetService $resetService): RedirectResponse
     {
         if ($user->isPending()) {
             return back()->with('error', 'Akun masih berstatus Menunggu ACC. Gunakan tombol ACC untuk memverifikasi dan mengaktifkannya.');
@@ -108,13 +107,12 @@ class UserManagementController extends Controller
         $validated = $request->validate([
             'name'     => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'lowercase', 'min:3', 'max:40', 'regex:/^[a-z0-9._-]+$/', 'unique:users,username,' . $user->id],
-            'email'    => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:users,email,' . $user->id],
+            'email'    => ['required', 'string', 'lowercase', 'email', 'max:255'],
             'role'     => ['required', 'in:' . implode(',', User::ROLES)],
             'status'   => ['required', 'in:' . User::STATUS_ACTIVE . ',' . User::STATUS_INACTIVE],
         ], [
             'username.regex'  => 'Username hanya boleh berisi huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).',
             'username.unique' => 'Username sudah dipakai akun lain.',
-            'email.unique'    => 'Email sudah dipakai akun lain.',
         ]);
 
         // Guardrail anti self-lockout PPIC
@@ -128,7 +126,7 @@ class UserManagementController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($user, $validated) {
+            DB::transaction(function () use ($user, $validated, $resetService) {
                 $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
 
                 // Guardrail atomik: wajib minimal 1 akun PPIC aktif di sistem
@@ -157,17 +155,21 @@ class UserManagementController extends Controller
                     $lockedUser->email_verified_at = now();
                 }
 
-                // Cabut remember_token dan hapus sesi aktif secara proaktif saat akun dinonaktifkan
+                // Cabut remember_token, token reset, & sesi aktif secara proaktif saat akun dinonaktifkan
                 if ($validated['status'] === User::STATUS_INACTIVE) {
                     $lockedUser->remember_token = Str::random(60);
                 }
 
                 $lockedUser->save();
 
-                if ($validated['status'] === User::STATUS_INACTIVE && Schema::hasTable((string) config('session.table', 'sessions'))) {
-                    DB::table((string) config('session.table', 'sessions'))
-                        ->where('user_id', $lockedUser->id)
-                        ->delete();
+                if ($validated['status'] === User::STATUS_INACTIVE) {
+                    $resetService->deleteTokensForUser((int) $lockedUser->id);
+
+                    if (Schema::hasTable((string) config('session.table', 'sessions'))) {
+                        DB::table((string) config('session.table', 'sessions'))
+                            ->where('user_id', $lockedUser->id)
+                            ->delete();
+                    }
                 }
             }, 3);
         } catch (\RuntimeException $e) {
@@ -219,14 +221,19 @@ class UserManagementController extends Controller
             ->with('success', "Pendaftaran akun {$name} telah ditolak dan dihapus.");
     }
 
-    public function sendResetLink(User $user): RedirectResponse
+    public function sendResetLink(User $user, PasswordResetService $resetService): RedirectResponse
     {
         if (!$user->isActive()) {
             return back()->with('error', 'Tautan reset password hanya dapat dikirim ke akun yang berstatus AKTIF.');
         }
 
+        if ($resetService->isThrottled($user)) {
+            return back()->with('error', 'Tautan reset baru saja dikirim. Mohon tunggu sebentar sebelum mengirim ulang.');
+        }
+
         try {
-            $status = Password::broker()->sendResetLink(['email' => $user->email]);
+            $token = $resetService->issueTokenForUser($user);
+            $user->sendPasswordResetNotification($token);
         } catch (\Throwable $e) {
             Log::error('Gagal mengirim tautan reset password dari Manajemen User.', [
                 'target_user_id' => $user->id,
@@ -238,15 +245,9 @@ class UserManagementController extends Controller
             return back()->with('error', 'Gagal mengirim email reset password. Periksa koneksi internet dan konfigurasi SMTP pada server.');
         }
 
-        if ($status === Password::RESET_LINK_SENT) {
-            return redirect()->route('users.index')
-                ->with('success', "Tautan reset password telah dikirim ke {$user->email}.");
-        }
+        $usernameTag = $user->username ? " (@{$user->username})" : '';
 
-        if ($status === Password::RESET_THROTTLED) {
-            return back()->with('error', 'Tautan reset baru saja dikirim. Mohon tunggu sebentar sebelum mengirim ulang.');
-        }
-
-        return back()->with('error', 'Gagal mengirim tautan reset password (' . __($status) . ').');
+        return redirect()->route('users.index')
+            ->with('success', "Tautan reset password untuk {$user->name}{$usernameTag} telah dikirim ke {$user->email}.");
     }
 }

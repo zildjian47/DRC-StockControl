@@ -1,12 +1,32 @@
+@php
+    $resolvedUsername = old('username', $request->query('username', $targetAccount['username'] ?? ''));
+@endphp
 <x-guest-layout>
     <div class="mb-4">
         <h2 class="panel-title">Atur Ulang Password</h2>
         <p class="page-sub">Masukkan password baru untuk akun Anda.</p>
     </div>
 
+    @if (!empty($targetAccount))
+        <div class="mb-4 p-3 rounded bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="min-w-0 leading-tight">
+                <div class="font-semibold text-slate-900 truncate">{{ $targetAccount['name'] }}</div>
+                @if (!empty($targetAccount['username']))
+                    <div class="num text-slate-500 mt-0.5">{{ '@' . $targetAccount['username'] }}</div>
+                @endif
+            </div>
+            @if (!empty($targetAccount['role_label']))
+                <span class="pill pill-info flex-none">{{ strtoupper($targetAccount['role_label']) }}</span>
+            @endif
+        </div>
+    @endif
+
     <form method="POST" action="{{ route('password.store') }}" class="space-y-4">
         @csrf
         <input type="hidden" name="token" value="{{ $request->route('token') }}">
+        @if ($resolvedUsername !== '')
+            <input type="hidden" name="username" value="{{ $resolvedUsername }}">
+        @endif
 
         <div>
             <x-input-label for="email" value="Email" />

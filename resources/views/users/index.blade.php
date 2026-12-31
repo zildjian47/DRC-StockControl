@@ -179,7 +179,7 @@
 
                                         @if($status === 'ACTIVE')
                                             <form action="{{ route('users.send_reset_link', $usr->id) }}" method="POST" class="inline"
-                                                  @submit.prevent="$dispatch('open-confirm', { form: $el, title: 'Kirim Tautan Reset Password', message: {{ Js::from('Kirim email tautan reset password ke ' . $usr->email . ' atas nama ' . $usr->name . '?') }} })">
+                                                  @submit.prevent="$dispatch('open-confirm', { form: $el, title: 'Kirim Tautan Reset Password', message: {{ Js::from('Kirim email tautan reset password ke ' . $usr->email . ' untuk akun ' . $usr->name . ($usr->username ? ' (@' . $usr->username . ')' : '') . '?') }} })">
                                                 @csrf
                                                 <button type="submit" class="act-btn" title="Kirim Tautan Reset Password" aria-label="Kirim Tautan Reset Password">
                                                     <x-icon name="mail" />

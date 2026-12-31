@@ -1,7 +1,7 @@
 <x-guest-layout>
     <div class="mb-4">
         <h2 class="panel-title">Lupa Password</h2>
-        <p class="page-sub">Masukkan email akun Anda untuk menerima tautan reset password.</p>
+        <p class="page-sub">Masukkan email akun Anda. Jika email dipakai lebih dari satu akun aktif, semua tautan reset dikirim dalam satu email.</p>
     </div>
 
     <x-auth-session-status class="mb-4" :status="session('status')" />

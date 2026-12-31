@@ -27,10 +27,17 @@ class ResetPasswordNotification
             ? $notifiable->getEmailForPasswordReset()
             : (string) ($notifiable->email ?? '');
 
-        $url = url(route('password.reset', [
+        $username = trim((string) ($notifiable->username ?? ''));
+
+        $params = [
             'token' => $token,
             'email' => $email,
-        ], false));
+        ];
+        if ($username !== '') {
+            $params['username'] = $username;
+        }
+
+        $url = url(route('password.reset', $params, false));
 
         $broker = (string) config('auth.defaults.passwords', 'users');
         $expire = (int) config("auth.passwords.{$broker}.expire", 60);
@@ -40,6 +47,17 @@ class ResetPasswordNotification
             $userName = 'Pengguna';
         }
 
+        $roleLabel = trim((string) ($notifiable->role_label ?? ''));
+
+        $accounts = [
+            [
+                'name'       => $userName,
+                'username'   => $username,
+                'role_label' => $roleLabel,
+                'url'        => $url,
+            ],
+        ];
+
         return (new MailMessage())
             ->subject('Atur Ulang Password — DRC Stock Control')
             ->view(
@@ -48,10 +66,12 @@ class ResetPasswordNotification
                     'text' => 'emails.reset-password-text',
                 ],
                 [
-                    'url'      => $url,
-                    'userName' => $userName,
-                    'email'    => $email,
-                    'expire'   => $expire,
+                    'url'             => $url,
+                    'userName'        => $userName,
+                    'email'           => $email,
+                    'expire'          => $expire,
+                    'isMultiAccount'  => false,
+                    'accounts'        => $accounts,
                 ]
             );
     }

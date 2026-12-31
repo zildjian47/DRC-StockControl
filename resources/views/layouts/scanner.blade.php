@@ -4,6 +4,12 @@
     $isPpicUser        = $scanUser && $scanUser->isPpic();
     $resolvedBackUrl   = $isPpicUser ? ($backUrl ?: route('dashboard')) : route('scanner.portal');
     $resolvedBackLabel = $isPpicUser ? 'Desktop' : 'Portal Scanner';
+    $scanLinkedList    = isset($linkedAccounts) && $linkedAccounts instanceof \Illuminate\Support\Collection
+        ? $linkedAccounts
+        : collect($scanUser ? [$scanUser] : []);
+    $scanOtherCount    = $scanUser
+        ? $scanLinkedList->reject(fn ($a) => (int) $a->id === (int) $scanUser->id)->count()
+        : 0;
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
@@ -766,7 +772,21 @@
         <a href="{{ $resolvedBackUrl }}">
             <x-icon name="chevron-left" /> {{ $resolvedBackLabel }}
         </a>
-        <div class="ttl">{{ $header ?? 'Mobile Scanner' }}</div>
+        <div class="flex items-center gap-1.5 min-w-0">
+            <div class="ttl">{{ $header ?? 'Mobile Scanner' }}</div>
+            @if ($scanUser)
+                <button type="button"
+                        onclick="window.dispatchEvent(new CustomEvent('open-account-switcher'))"
+                        class="relative inline-flex items-center justify-center w-8 h-8 rounded bg-white/10 text-slate-100 hover:bg-white/20 flex-none"
+                        title="Ganti Akun ({{ $scanUser->role_label }})"
+                        aria-label="Ganti Akun">
+                    <x-icon name="switch" />
+                    @if ($scanOtherCount > 0)
+                        <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9.5px] font-bold grid place-items-center num">{{ $scanLinkedList->count() }}</span>
+                    @endif
+                </button>
+            @endif
+        </div>
     </header>
 
     {{-- SINGLE-SLOT FLOATING TOAST ATAS (WARNING & SUKSES) --}}
@@ -1152,5 +1172,9 @@
             }, true);
         })();
     </script>
+
+    @if ($scanUser)
+        <x-account-switcher-modal :linkedAccounts="$scanLinkedList" />
+    @endif
 </body>
 </html>

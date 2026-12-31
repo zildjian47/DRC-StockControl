@@ -142,7 +142,13 @@ Berlaku pada setiap pembuatan, perubahan, maupun audit kode PHP, Blade, CSS, dan
    - Perubahan filter atau kolom tampilan -> pastikan sinkron dengan `ExportController` (Excel & PDF).
    - Penambahan class CSS atau utility Tailwind baru di Blade -> wajib tutup dengan `npm run build`.
 4. **Konfirmasi Desain & Aturan Bisnis yang Ambigu:** Jika ada perubahan logika hitung (mis. BOM, konversi satuan, status stok, hak akses) atau perubahan layout besar, diskusikan dan kunci pilihannya dulu sebelum menulis kode.
-5. **Kirim File Utuh, Terstruktur per Batch, Tanpa Merusak Fitur Lain:** Saat menulis ulang file, pertahankan fungsi, route, dan endpoint lain yang tidak termasuk cakupan revisi agar tetap utuh; bagi pengiriman ke beberapa batch jika perubahan menyentuh banyak file besar supaya tidak terpotong.
+5. **WAJIB Kirim File Utuh 100% (Dilarang Potongan / Find & Replace):**
+   - **Tanpa Pengecualian:** Setiap file yang diubah (meskipun hanya 1 baris) **WAJIB dikirim ulang secara utuh dari baris pertama sampai baris terakhir** agar pengguna cukup *Select All -> Paste* tanpa risiko salah tempel atau kode terpotong.
+   - **Dilarang Keras:** Jangan pernah mengirim instruksi potongan parsial seperti *"Ubah baris X menjadi Y"*, *"Bagian A / Bagian B"*, *diff*, atau placeholder seperti `// ... kode lama tetap ...`.
+   - **Manajemen Batch:** Pertahankan seluruh fungsi, route, dan endpoint lain yang tidak termasuk cakupan revisi agar tetap utuh. Jika total file utuh dalam satu respons berisiko terlalu panjang/terpotong, wajib pecah pengiriman ke beberapa batch lebih kecil (mis. 2–4 file utuh per batch), **bukan** meringkas isi file menjadi potongan.
+6. **Aturan Pemecahan & Format Plain Text GitIngest (Anti-Terpotong & Siap Copy-Paste):**
+   - **Pecah Paket Ingest:** Jangan menggabungkan terlalu banyak file dalam satu kali GitIngest. Batasi maksimal **15–20 file** per paket (atau bagi menjadi Paket 1, Paket 2, dst.), serta pisahkan file berukuran besar (`resources/css/app.css`, `dashboard.blade.php`, `StabilizationRegressionTest.php`) agar isi lampiran tidak pernah terpotong di tengah jalan.
+   - **Wajib Format Plain Text Siap Tempel:** Setiap kali meminta file proyek (baik paket awal maupun file susulan meskipun hanya 1–3 file), daftar path wajib diberikan langsung dalam blok kode *plain text* (dipisah koma sesuai format kolom *Include* GitIngest) agar pengguna tinggal *copy-paste* tanpa mengetik ulang dari paragraf teks.
 
 ---
 

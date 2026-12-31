@@ -37,14 +37,13 @@ class RegisteredUserController extends Controller
 
         $validated = $request->validate([
             'name'           => ['required', 'string', 'max:255'],
-            'username'       => ['required', 'string', 'lowercase', 'min:3', 'max:40', 'regex:/^[a-z0-9._-]+$/', 'unique:'.User::class],
-            'email'          => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
-            'requested_role' => ['required', 'in:'.implode(',', User::STAFF_ROLES)],
+            'username'       => ['required', 'string', 'lowercase', 'min:3', 'max:40', 'regex:/^[a-z0-9._-]+$/', 'unique:' . User::class],
+            'email'          => ['required', 'string', 'lowercase', 'email', 'max:255'],
+            'requested_role' => ['required', 'in:' . implode(',', User::STAFF_ROLES)],
             'password'       => ['required', 'confirmed', Rules\Password::defaults()],
         ], [
             'username.regex'    => 'Username hanya boleh berisi huruf kecil, angka, titik (.), garis bawah (_), atau tanda hubung (-).',
             'username.unique'   => 'Username sudah digunakan, silakan pilih username lain.',
-            'email.unique'      => 'Email sudah terdaftar di sistem.',
             'requested_role.in' => 'Pilih divisi pengajuan yang valid (Staff Material, Staff FG, atau Staff QC).',
         ]);
 

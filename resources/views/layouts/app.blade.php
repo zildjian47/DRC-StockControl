@@ -6,6 +6,11 @@
         ? strtoupper(substr($words[0], 0, 1) . substr($words[1], 0, 1))
         : strtoupper(substr((string) $displayName, 0, 2));
 
+    $linkedList    = isset($linkedAccounts) && $linkedAccounts instanceof \Illuminate\Support\Collection
+        ? $linkedAccounts
+        : collect([$u]);
+    $otherAccounts = $linkedList->reject(fn ($a) => (int) $a->id === (int) $u->id)->values();
+
     $current = collect(config('plantline_menu'))->flatMap(fn ($g) => $g['items'])
                 ->first(fn ($i) => request()->routeIs($i['match']));
     $pageLabel = $current['label'] ?? (request()->routeIs('profile.*') ? 'Profil' : 'Halaman');
@@ -116,13 +121,104 @@
                 <span class="hidden sm:inline">PT. Dian Raya Cipta</span><span class="hidden sm:inline">/</span><b>{{ $pageLabel }}</b>
             </div>
 
-            <a href="{{ route('profile.edit') }}" class="user-chip" title="Profil saya">
-                <span class="avatar">{{ $initials }}</span>
-                <span class="hidden sm:flex flex-col leading-tight text-left">
-                    <b class="text-[12.5px] font-semibold" style="color:var(--ink)">{{ $displayName }}</b>
-                    <small class="text-[11px] font-semibold uppercase" style="color:var(--mut)">{{ $u->role_label }}</small>
-                </span>
-            </a>
+            {{-- MENU PROFIL & GANTI AKUN --}}
+            <div class="relative flex-none" x-data="{ accOpen: false }" @click.outside="accOpen = false" @keydown.escape.window="accOpen = false">
+                <button type="button"
+                        class="user-chip"
+                        @click="accOpen = !accOpen"
+                        :aria-expanded="accOpen"
+                        title="Profil & Ganti Akun">
+                    <span class="avatar">{{ $initials }}</span>
+                    <span class="hidden sm:flex flex-col leading-tight text-left">
+                        <b class="text-[12.5px] font-semibold" style="color:var(--ink)">{{ $displayName }}</b>
+                        <small class="text-[11px] font-semibold uppercase" style="color:var(--mut)">{{ $u->role_label }}</small>
+                    </span>
+                    @if ($otherAccounts->isNotEmpty())
+                        <span class="count-chip hidden sm:inline-flex" title="{{ $linkedList->count() }} akun tertaut">{{ $linkedList->count() }}</span>
+                    @endif
+                    <x-icon name="chevron-down" class="w-3.5 h-3.5 text-slate-400" />
+                </button>
+
+                <div x-show="accOpen"
+                     x-cloak
+                     x-transition.opacity.duration.120ms
+                     class="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-24px)] bg-white border border-slate-200 rounded shadow-lg z-50 overflow-hidden">
+                    <div class="px-3 py-2.5 bg-slate-50 border-b border-slate-200">
+                        <div class="text-xs font-semibold text-slate-900 truncate">{{ $displayName }}</div>
+                        <div class="flex items-center justify-between gap-2 mt-0.5">
+                            <span class="text-[11px] text-slate-500 truncate num">{{ $u->username ? '@' . $u->username : $u->email }}</span>
+                            <span class="pill pill-info">{{ strtoupper($u->role_label) }}</span>
+                        </div>
+                    </div>
+
+                    @if ($otherAccounts->isNotEmpty())
+                        <div class="py-1.5 border-b border-slate-200">
+                            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">Beralih Cepat</div>
+                            @foreach ($otherAccounts as $acc)
+                                <form method="POST" action="{{ route('accounts.switch', $acc->id) }}">
+                                    @csrf
+                                    <button type="submit"
+                                            class="w-full px-3 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-50 transition-colors">
+                                        <span class="min-w-0 leading-tight">
+                                            <span class="block text-xs font-semibold text-slate-800 truncate">{{ $acc->name }}</span>
+                                            <span class="block text-[11px] text-slate-500 truncate num">{{ $acc->username ? '@' . $acc->username : $acc->email }}</span>
+                                        </span>
+                                        <span class="pill {{ $acc->isPpic() ? 'pill-info' : ($acc->isStaffMaterial() ? 'pill-warn' : ($acc->isStaffQc() ? 'pill-neu' : 'pill-good')) }} flex-none">
+                                            {{ strtoupper($acc->role_label) }}
+                                        </span>
+                                    </button>
+                                </form>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <div class="py-1">
+                        <button type="button"
+                                @click="accOpen = false; $dispatch('open-account-switcher', { mode: 'add' })"
+                                class="w-full px-3 py-2 flex items-center gap-2 text-xs font-medium text-slate-700 hover:bg-slate-50 text-left">
+                            <x-icon name="user-plus" />
+                            <span>Tautkan Akun Lain</span>
+                        </button>
+
+                        @if ($otherAccounts->isNotEmpty())
+                            <button type="button"
+                                    @click="accOpen = false; $dispatch('open-account-switcher', { mode: 'list' })"
+                                    class="w-full px-3 py-2 flex items-center gap-2 text-xs font-medium text-slate-700 hover:bg-slate-50 text-left">
+                                <x-icon name="switch" />
+                                <span>Kelola Akun Tertaut</span>
+                            </button>
+                        @endif
+
+                        <a href="{{ route('profile.edit') }}"
+                           class="w-full px-3 py-2 flex items-center gap-2 text-xs font-medium text-slate-700 hover:bg-slate-50">
+                            <x-icon name="user" />
+                            <span>Profil Saya</span>
+                        </a>
+                    </div>
+
+                    <div class="py-1 border-t border-slate-200 bg-slate-50/70">
+                        <form method="POST" action="{{ route('logout') }}">
+                            @csrf
+                            <input type="hidden" name="scope" value="{{ $otherAccounts->isNotEmpty() ? 'single' : 'all' }}">
+                            <button type="submit"
+                                    class="w-full px-3 py-2 flex items-center gap-2 text-xs font-semibold text-red-700 hover:bg-red-50 text-left">
+                                <x-icon name="logout" />
+                                <span>{{ $otherAccounts->isNotEmpty() ? 'Keluar Akun Ini' : 'Keluar' }}</span>
+                            </button>
+                        </form>
+                        @if ($otherAccounts->isNotEmpty())
+                            <form method="POST" action="{{ route('logout') }}">
+                                @csrf
+                                <input type="hidden" name="scope" value="all">
+                                <button type="submit"
+                                        class="w-full px-3 py-1.5 flex items-center gap-2 text-[11.5px] font-medium text-slate-600 hover:bg-red-50 hover:text-red-700 text-left">
+                                    <span>Keluar Semua Akun</span>
+                                </button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+            </div>
         </header>
 
         <main class="flex-1 overflow-y-auto overflow-x-hidden">
@@ -135,6 +231,9 @@
         </main>
     </div>
 </div>
+
+{{-- MODAL GANTI / TAUTKAN AKUN GLOBAL --}}
+<x-account-switcher-modal :linkedAccounts="$linkedList" />
 
 {{-- MODAL KONFIRMASI SISTEM GLOBAL --}}
 <div x-data="{
