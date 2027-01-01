@@ -102,7 +102,8 @@
         <div class="sb-foot">
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
-                <button type="submit" class="sb-item" title="Keluar">
+                <input type="hidden" name="scope" value="all">
+                <button type="submit" class="sb-item" title="Keluar Semua Akun">
                     <x-icon name="logout" />
                     <span>Keluar</span>
                 </button>

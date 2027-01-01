@@ -103,12 +103,19 @@ class AccountSwitchController extends Controller
 
         RateLimiter::clear($throttleKey);
 
+        $remember = $switcher->isDeviceRemembered($request);
+
         // Simpan akun aktif saat ini + akun target ke cookie terenkripsi perangkat
         $usersToRemember = $currentUser ? [$currentUser, $target] : [$target];
-        $switcher->rememberAccounts($request, $usersToRemember);
+        $switcher->rememberAccounts($request, $usersToRemember, $remember);
 
-        Auth::login($target);
+        Auth::login($target, $remember);
+        if (!$remember) {
+            $switcher->forgetRecallerCookie();
+        }
+
         $request->session()->regenerate();
+        $switcher->setDeviceRemembered($request, $remember);
         $request->session()->forget('url.intended');
 
         return redirect()
@@ -127,10 +134,11 @@ class AccountSwitchController extends Controller
             return redirect()->route($user->homeRouteName());
         }
 
-        $target = $switcher->findSwitchableTarget($request, (int) $user->id);
+        $remember = $switcher->isDeviceRemembered($request);
+        $target   = $switcher->findSwitchableTarget($request, (int) $user->id);
 
         if (!$target) {
-            $switcher->removeAccount($request, (int) $user->id);
+            $switcher->removeAccount($request, (int) $user->id, $remember);
 
             return back()->with(
                 'error',
@@ -140,10 +148,15 @@ class AccountSwitchController extends Controller
 
         // Segarkan tanda tangan cookie akun saat ini & target (termasuk bila password akun aktif baru saja diperbarui)
         $usersToRemember = $currentUser ? [$currentUser, $target] : [$target];
-        $switcher->rememberAccounts($request, $usersToRemember);
+        $switcher->rememberAccounts($request, $usersToRemember, $remember);
 
-        Auth::login($target);
+        Auth::login($target, $remember);
+        if (!$remember) {
+            $switcher->forgetRecallerCookie();
+        }
+
         $request->session()->regenerate();
+        $switcher->setDeviceRemembered($request, $remember);
         $request->session()->forget('url.intended');
 
         return redirect()

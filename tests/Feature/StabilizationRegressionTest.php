@@ -837,14 +837,20 @@ class StabilizationRegressionTest extends TestCase
 
     public function test_dashboard_tidak_memakai_simbol_karakter_dekoratif(): void
     {
-        $blade = file_get_contents(resource_path('views/dashboard.blade.php')) ?: '';
+        $targets = [
+            'views/dashboard.blade.php'                       => resource_path('views/dashboard.blade.php'),
+            'views/dashboard/partials/activity-recap.blade.php' => resource_path('views/dashboard/partials/activity-recap.blade.php'),
+        ];
 
-        foreach (['→', '←', '›', '»', '•', '·', '✓', '✗', '▲', '▼'] as $glyph) {
-            $this->assertStringNotContainsString(
-                $glyph,
-                $blade,
-                "dashboard.blade.php memakai simbol karakter '{$glyph}'. Pakai ikon SVG, garis pemisah, atau jarak."
-            );
+        foreach ($targets as $label => $path) {
+            $blade = file_get_contents($path) ?: '';
+            foreach (['→', '←', '›', '»', '•', '·', '✓', '✗', '▲', '▼'] as $glyph) {
+                $this->assertStringNotContainsString(
+                    $glyph,
+                    $blade,
+                    "{$label} memakai simbol karakter '{$glyph}'. Pakai ikon SVG, garis pemisah, atau jarak."
+                );
+            }
         }
     }
 
@@ -1499,7 +1505,7 @@ class StabilizationRegressionTest extends TestCase
         ]);
 
         // 1. ItemController::index -> loadUsedItemIds() akurat termasuk item yang hanya terikat BOM arsip
-        $itemResp = $this->actingAs($ppic)->get(route('items.index'))->assertOk();
+        $itemResp  = $this->actingAs($ppic)->get(route('items.index'))->assertOk();
         $viewItems = $itemResp->viewData('items')->keyBy('id');
         $this->assertTrue($viewItems->get($rmUsed->id)->hasTransactionHistory());
         $this->assertTrue($viewItems->get($fgTrashedBom->id)->hasTransactionHistory());
@@ -2644,7 +2650,7 @@ class StabilizationRegressionTest extends TestCase
             };
 
             // Export Lot Tracer period=30d hanya memuat ON PROGRESS + FINISH 30 hari terakhir
-            $exp30 = $this->actingAs($ppic)->get(route('exports.lot_tracers', ['period' => '30d']))->assertOk();
+            $exp30  = $this->actingAs($ppic)->get(route('exports.lot_tracers', ['period' => '30d']))->assertOk();
             $lots30 = $readLotCol($exp30);
             $this->assertContains('26LS9301', $lots30);
             $this->assertContains('26LS9302', $lots30);
@@ -2786,6 +2792,63 @@ class StabilizationRegressionTest extends TestCase
         $this->assertCount(1, $compLegacy->fresh()->getStockMutationHistory());
         $this->assertEquals(-20.0, (float) $compLegacy->fresh()->getStockMutationHistory()[0]['qty_change']);
         $this->assertCount(0, $compModern->fresh()->getStockMutationHistory());
+    }
+
+    public function test_audit_wave3_error_pages_stock_adj_submit_guard_logging_default_and_backup_skips_reset_tokens(): void
+    {
+        // 1. Halaman error 419 & 500 bebas window.location.reload() (anti loop POST / double submit)
+        $err419 = file_get_contents(resource_path('views/errors/419.blade.php')) ?: '';
+        $err500 = file_get_contents(resource_path('views/errors/500.blade.php')) ?: '';
+        $this->assertStringNotContainsString('window.location.reload()', $err419);
+        $this->assertStringNotContainsString('window.location.reload()', $err500);
+        $this->assertStringContainsString('drcRefreshPageGet()', $err419);
+        $this->assertStringContainsString('drcGoBackSafe()', $err500);
+
+        // 2. Stock Adjustment desktop punya guard anti double-click (isSubmitting) & sinkronisasi resolveDisplayPeriod;
+        //    scanner punya maxlength="500"
+        $adjIndex   = file_get_contents(resource_path('views/stock_adjustments/index.blade.php')) ?: '';
+        $adjScanner = file_get_contents(resource_path('views/stock_adjustments/scanner.blade.php')) ?: '';
+        $this->assertStringContainsString('isSubmitting: false', $adjIndex);
+        $this->assertStringContainsString('if (this.isSubmitting) return;', $adjIndex);
+        $this->assertStringContainsString('resolveDisplayPeriod(', $adjIndex);
+        $this->assertStringContainsString('id="sc_adj_notes" type="text" name="notes" maxlength="500"', $adjScanner);
+
+        // 3. Konfigurasi logging default stack ke daily & retensi daily berupa integer
+        $loggingCfg = file_get_contents(config_path('logging.php')) ?: '';
+        $this->assertStringContainsString("env('LOG_STACK', 'daily')", $loggingCfg);
+        $this->assertStringContainsString("(int) env('LOG_DAILY_DAYS', 30)", $loggingCfg);
+        $this->assertIsInt(config('logging.channels.daily.days'));
+
+        // 4. Backup penuh (app:backup-database) wajib menyertakan struktur password_reset_tokens tanpa menyalin isi tokennya
+        $ppic = $this->createPpic();
+        DB::table('password_reset_tokens')->insert([
+            'user_id'    => $ppic->id,
+            'email'      => $ppic->email,
+            'token'      => 'SENSITIVE_RESET_TOKEN_HASH_WAVE3',
+            'created_at' => now(),
+        ]);
+
+        $backupDir = storage_path('app/backups');
+        $before    = glob($backupDir . DIRECTORY_SEPARATOR . 'drc_backup_*.sql*') ?: [];
+
+        $exitCode = \Illuminate\Support\Facades\Artisan::call('app:backup-database');
+        $this->assertSame(0, $exitCode);
+
+        $after    = glob($backupDir . DIRECTORY_SEPARATOR . 'drc_backup_*.sql*') ?: [];
+        $newFiles = array_values(array_diff($after, $before));
+        $this->assertNotEmpty($newFiles, 'Perintah app:backup-database wajib menghasilkan file backup.');
+
+        $backupFile = $newFiles[0];
+        try {
+            $sql = str_ends_with($backupFile, '.gz')
+                ? (string) gzdecode((string) file_get_contents($backupFile))
+                : (string) file_get_contents($backupFile);
+
+            $this->assertStringContainsString('Table: password_reset_tokens', $sql);
+            $this->assertStringNotContainsString('SENSITIVE_RESET_TOKEN_HASH_WAVE3', $sql);
+        } finally {
+            @unlink($backupFile);
+        }
     }
 
 }

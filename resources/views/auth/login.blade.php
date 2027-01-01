@@ -1,3 +1,6 @@
+@php
+    $rememberChecked = old('email') !== null ? (bool) old('remember') : true;
+@endphp
 <x-guest-layout variant="split">
     <div class="mb-6">
         <h2 class="page-title" style="font-size:26px">Masuk</h2>
@@ -30,7 +33,7 @@
 
         <div class="flex flex-wrap items-center justify-between gap-2 text-[13px]">
             <label for="remember_me" class="inline-flex items-center gap-2 cursor-pointer">
-                <input id="remember_me" type="checkbox" name="remember"> Ingat perangkat ini
+                <input id="remember_me" type="checkbox" name="remember" value="1" {{ $rememberChecked ? 'checked' : '' }}> Ingat perangkat ini
             </label>
             @if (Route::has('password.request'))
                 <a class="link-act" href="{{ route('password.request') }}">Lupa password?</a>

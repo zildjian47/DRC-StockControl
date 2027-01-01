@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\User;
 use App\Notifications\MultiAccountResetPasswordNotification;
 use App\Services\AccountSwitcherService;
+use App\Services\PasswordResetService;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
@@ -154,9 +156,9 @@ class MultiAccountAndDuplicateEmailTest extends TestCase
             function (MultiAccountResetPasswordNotification $notif) use (&$capturedAccounts) {
                 $capturedAccounts = $notif->accounts;
 
-                $mail    = $notif->toMail($this->weldMat);
-                $html    = view($mail->view['html'], $mail->viewData)->render();
-                $txt     = view($mail->view['text'], $mail->viewData)->render();
+                $mail = $notif->toMail($this->weldMat);
+                $html = view($mail->view['html'], $mail->viewData)->render();
+                $txt  = view($mail->view['text'], $mail->viewData)->render();
 
                 $this->assertStringContainsString('@budi.rm', $html);
                 $this->assertStringContainsString('@budi.fg', $html);
@@ -268,7 +270,7 @@ class MultiAccountAndDuplicateEmailTest extends TestCase
         $this->assertAuthenticatedAs($this->weldMat);
 
         // 3. Tautkan akun FG dengan password benar -> langsung beralih ke budi.fg
-        $addResp = $this->post(route('accounts.add'), [
+        $this->post(route('accounts.add'), [
             'login'    => 'budi.fg',
             'password' => 'FgPass123!',
         ])->assertRedirect(route('scanner.portal'))
@@ -335,6 +337,96 @@ class MultiAccountAndDuplicateEmailTest extends TestCase
         $this->withCookie(AccountSwitcherService::COOKIE_NAME, $freshCookieValue)
             ->post(route('logout'), ['scope' => 'all'])
             ->assertRedirect(route('login'));
+        $this->assertGuest();
+    }
+
+    public function test_06_audit_wave1_isolasi_browser_bersama_remember_me_switch_update_sandi_dan_middleware_nonaktif(): void
+    {
+        $switcher     = app(AccountSwitcherService::class);
+        $recallerName = Auth::guard('web')->getRecallerName();
+
+        // 1. Halaman login mencentang "Ingat perangkat ini" secara default
+        $this->get(route('login'))
+            ->assertOk()
+            ->assertSee('id="remember_me" type="checkbox" name="remember" value="1" checked', false);
+
+        // 2. Simulasikan PC bersama: cookie switcher lama milik PPIC masih tertinggal, lalu operator login baru di /login
+        //    Login baru WAJIB menghapus cookie switcher lama agar operator tidak mewarisi sesi PPIC
+        $stalePpicCookie = json_encode([
+            ['id' => $this->ppic->id, 'sig' => $switcher->signatureFor($this->ppic)],
+        ]);
+
+        $loginResp = $this->withCookie(AccountSwitcherService::COOKIE_NAME, $stalePpicCookie)
+            ->post(route('login'), [
+                'email'    => 'budi.rm',
+                'password' => 'MatPass123!',
+                'remember' => '1',
+            ]);
+
+        $loginResp->assertRedirect(route('scanner.portal', absolute: false))
+            ->assertCookieExpired(AccountSwitcherService::COOKIE_NAME)
+            ->assertCookie($recallerName);
+        $this->assertAuthenticatedAs($this->weldMat);
+        $this->assertTrue((bool) session(AccountSwitcherService::SESSION_REMEMBER_KEY));
+
+        // 3. Tautkan akun FG pada perangkat yang diingat -> cookie recaller otomatis diperbarui untuk akun tujuan
+        $addResp = $this->post(route('accounts.add'), [
+            'login'    => 'budi.fg',
+            'password' => 'FgPass123!',
+        ]);
+        $addResp->assertRedirect(route('scanner.portal'))
+            ->assertCookie(AccountSwitcherService::COOKIE_NAME)
+            ->assertCookie($recallerName);
+        $this->assertAuthenticatedAs($this->weldFg);
+        $this->assertTrue((bool) session(AccountSwitcherService::SESSION_REMEMBER_KEY));
+
+        // 4. Switch kembali ke budi.rm -> cookie recaller ikut menimpa ke budi.rm
+        $linkedCookieValue = json_encode([
+            ['id' => $this->weldMat->id, 'sig' => $switcher->signatureFor($this->weldMat->fresh())],
+            ['id' => $this->weldFg->id,  'sig' => $switcher->signatureFor($this->weldFg->fresh())],
+        ]);
+        $switchResp = $this->withCookie(AccountSwitcherService::COOKIE_NAME, $linkedCookieValue)
+            ->post(route('accounts.switch', $this->weldMat->id));
+        $switchResp->assertRedirect(route('scanner.portal'))
+            ->assertCookie($recallerName);
+        $this->assertAuthenticatedAs($this->weldMat);
+
+        // 5. Ganti password di Profil: hapus token reset lama + segarkan recaller & cookie switcher di perangkat aktif
+        $resetService = app(PasswordResetService::class);
+        $resetService->issueTokenForUser($this->weldMat);
+        $this->assertDatabaseHas('password_reset_tokens', ['user_id' => $this->weldMat->id]);
+
+        $pwResp = $this->withCookie(AccountSwitcherService::COOKIE_NAME, $linkedCookieValue)
+            ->put(route('password.update'), [
+                'current_password'      => 'MatPass123!',
+                'password'              => 'MatPassBaru1!',
+                'password_confirmation' => 'MatPassBaru1!',
+            ]);
+        $pwResp->assertSessionHas('status', 'password-updated')
+            ->assertCookie($recallerName)
+            ->assertCookie(AccountSwitcherService::COOKIE_NAME);
+        $this->assertDatabaseMissing('password_reset_tokens', ['user_id' => $this->weldMat->id]);
+        $this->assertTrue(Hash::check('MatPassBaru1!', $this->weldMat->fresh()->password));
+
+        // 6. Login TANPA remember (PC bersama) -> menghapus recaller cookie
+        $this->post(route('logout'), ['scope' => 'all']);
+        $noRemResp = $this->post(route('login'), [
+            'email'    => 'budi.rm',
+            'password' => 'MatPassBaru1!',
+        ]);
+        $noRemResp->assertRedirect(route('scanner.portal', absolute: false))
+            ->assertCookieExpired($recallerName);
+        $this->assertFalse((bool) session(AccountSwitcherService::SESSION_REMEMBER_KEY));
+
+        // 7. Jika akun dinonaktifkan PPIC -> middleware EnsureUserIsActive wajib auto-logout & hapus cookie switcher
+        $this->weldMat->update(['status' => User::STATUS_INACTIVE]);
+        Auth::forgetGuards();
+
+        $this->withCookie(AccountSwitcherService::COOKIE_NAME, $linkedCookieValue)
+            ->get(route('scanner.portal'))
+            ->assertRedirect(route('login'))
+            ->assertCookieExpired(AccountSwitcherService::COOKIE_NAME)
+            ->assertCookieExpired($recallerName);
         $this->assertGuest();
     }
 }

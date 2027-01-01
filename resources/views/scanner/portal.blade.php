@@ -167,7 +167,7 @@
                         <x-icon name="user-plus" />
                     </button>
                 @else
-                    <span class="text-xs text-slate-600">Punya dua akun divisi di HP ini?</span>
+                    <span class="text-xs text-slate-600">Beralih cepat antar akun divisi</span>
                     <button type="button"
                             onclick="window.dispatchEvent(new CustomEvent('open-account-switcher', { detail: { mode: 'add' } }))"
                             class="btn btn-sm">

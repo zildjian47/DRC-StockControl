@@ -11,6 +11,8 @@ use App\Services\StockSnapshotService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Log;
 
 class DashboardController extends Controller
 {
@@ -148,11 +150,25 @@ class DashboardController extends Controller
      */
     public function activityRecap(Request $request): JsonResponse
     {
-        $data = $this->activityRecap->build($request->query(), false);
+        try {
+            $data = $this->activityRecap->build($request->query(), false);
 
-        return response()->json([
-            'ok'   => true,
-            'data' => $data,
-        ]);
+            return response()->json([
+                'ok'   => true,
+                'data' => $data,
+            ]);
+        } catch (\Throwable $e) {
+            Log::error('Gagal memuat data Rekap Aktivitas Dashboard.', [
+                'user_id' => Auth::id(),
+                'module'  => $request->query('module'),
+                'year'    => $request->query('year'),
+                'error'   => $e->getMessage(),
+            ]);
+
+            return response()->json([
+                'ok'      => false,
+                'message' => 'Terjadi kesalahan sistem saat memuat data rekap aktivitas. Silakan coba lagi.',
+            ], 500);
+        }
     }
 }

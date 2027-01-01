@@ -358,4 +358,71 @@ class ActivityRecapTest extends TestCase
         $this->assertEquals(60.0, (float) $s3->getCell('H6')->getValue());
         $this->assertSame('TOTAL', (string) $s3->getCell('B7')->getValue());
     }
+
+    public function test_05_audit_wave2_tahun_kosong_arsip_item_skala_grafik_dan_guardrail_layout(): void
+    {
+        $cus = Company::create(['company_code' => 'CUS-ARC', 'company_name' => 'PT Customer Arsip', 'type_company' => 'CUSTOMER']);
+        $fg  = Item::create([
+            'part_no' => 'FG-ARC-01', 'part_name' => 'PART ARSIP HISTORI', 'type' => 'FG', 'uom' => 'PCS', 'company_id' => $cus->id,
+        ]);
+
+        Production::create([
+            'date_time'  => Carbon::create(2027, 4, 10, 9, 15, 0, config('app.timezone')),
+            'item_id'    => $fg->id,
+            'user_id'    => $this->staffFg->id,
+            'lot_number' => '27DS0009',
+            'qty'        => 75,
+            'qty_check'  => 'TERCATAT',
+        ]);
+
+        // Arsipkan (soft-delete) item -> Query Builder fetchNormalizedRows wajib tetap memuat histori & identitasnya
+        $fg->delete();
+
+        $resArc = $this->actingAs($this->ppic)->getJson(route('dashboard.activity_recap', [
+            'module' => 'production',
+            'year'   => 2027,
+            'date'   => '2027-04-10',
+        ]))->assertOk();
+
+        $this->assertSame(1, $resArc->json('data.year_summary.scans'));
+        $this->assertEquals(75.0, (float) $resArc->json('data.year_summary.qty'));
+        $this->assertSame('PART ARSIP HISTORI', $resArc->json('data.detail_scans.0.part_name'));
+        $this->assertSame('CUS-ARC', $resArc->json('data.detail_scans.0.company_code'));
+
+        // Tahun kosong tanpa transaksi -> metric_unit kosong (tidak memaksa PCS) & header Excel bersih ("Total Qty")
+        $resEmpty = $this->actingAs($this->ppic)->getJson(route('dashboard.activity_recap', [
+            'module' => 'inbound',
+            'year'   => 2028,
+        ]))->assertOk();
+
+        $this->assertSame('', $resEmpty->json('data.meta.metric_unit'));
+
+        $expEmpty = $this->actingAs($this->ppic)->get(route('exports.activity_recap', [
+            'module' => 'inbound',
+            'year'   => 2028,
+        ]))->assertOk();
+
+        $wbEmpty = $this->readXlsx($expEmpty);
+        $this->assertSame('Total Qty', (string) $wbEmpty->getSheet(0)->getCell('D5')->getValue());
+        $this->assertSame('Total Qty', (string) $wbEmpty->getSheet(1)->getCell('G5')->getValue());
+
+        // Guardrail UI Gelombang 2: skala grafik presisi (160px & 140px), x-ref modul, logout sidebar scope=all, badge kotak
+        $recapBlade   = file_get_contents(resource_path('views/dashboard/partials/activity-recap.blade.php')) ?: '';
+        $appLayout    = file_get_contents(resource_path('views/layouts/app.blade.php')) ?: '';
+        $scannerBlade = file_get_contents(resource_path('views/layouts/scanner.blade.php')) ?: '';
+
+        $this->assertStringContainsString('tk.ratio * 160', $recapBlade);
+        $this->assertStringContainsString('tk.ratio * 140', $recapBlade);
+        $this->assertStringContainsString('x-ref="recapModuleSelect"', $recapBlade);
+        $this->assertStringNotContainsString('tk.ratio * 185', $recapBlade);
+        $this->assertStringNotContainsString('tk.ratio * 165', $recapBlade);
+
+        $sbFootPos = strpos($appLayout, 'class="sb-foot"');
+        $this->assertNotFalse($sbFootPos);
+        $sbFootHtml = substr($appLayout, $sbFootPos, 400);
+        $this->assertStringContainsString('name="scope" value="all"', $sbFootHtml);
+
+        $this->assertStringContainsString('rounded-[3px]', $scannerBlade);
+        $this->assertStringNotContainsString('rounded-full bg-emerald-500', $scannerBlade);
+    }
 }

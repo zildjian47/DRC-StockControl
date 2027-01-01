@@ -728,7 +728,8 @@ class ExportController extends Controller
         $year          = (int) $meta['year'];
         $selectedMonth = $meta['month'];
         $isMixedUom    = (bool) $meta['is_mixed_uom'];
-        $unit          = (string) $meta['metric_unit'];
+        $unit          = trim((string) $meta['metric_unit']);
+        $qtyColLabel   = $unit !== '' ? "Total Qty ({$unit})" : 'Total Qty';
         $hasLot        = (bool) $meta['has_lot'];
         $extraColLabel = $meta['extra_col_label'];
         $sourceLabel   = 'Dashboard — Rekap Aktivitas (' . $meta['module_label'] . ')';
@@ -745,7 +746,7 @@ class ExportController extends Controller
             ['label' => 'Jumlah Scan', 'type' => 'int', 'width' => 14],
             $isMixedUom
                 ? ['label' => 'Rincian Qty per Satuan', 'type' => 'text', 'width' => 32]
-                : ['label' => "Total Qty ({$unit})", 'type' => 'number', 'width' => 18],
+                : ['label' => $qtyColLabel, 'type' => 'number', 'width' => 18],
             ['label' => 'Part Unik', 'type' => 'int', 'width' => 12],
         ];
 
@@ -780,7 +781,7 @@ class ExportController extends Controller
             ['label' => 'Jumlah Scan', 'type' => 'int', 'width' => 14],
             $isMixedUom
                 ? ['label' => 'Rincian Qty per Satuan', 'type' => 'text', 'width' => 32]
-                : ['label' => "Total Qty ({$unit})", 'type' => 'number', 'width' => 18],
+                : ['label' => $qtyColLabel, 'type' => 'number', 'width' => 18],
             ['label' => 'Part Unik', 'type' => 'int', 'width' => 12],
         ];
 
@@ -885,7 +886,7 @@ class ExportController extends Controller
                 $detailTotals[] = '';
             }
             $detailTotals[] = $isMixedUom ? '-' : (float) $detailSum['qty'];
-            $detailTotals[] = $isMixedUom ? 'CAMPURAN' : $unit;
+            $detailTotals[] = $isMixedUom ? 'CAMPURAN' : ($unit !== '' ? $unit : '-');
             $detailTotals[] = $isMixedUom ? ($detailSum['uom_summary_text'] ?? '-') : '';
             $detailTotals[] = '';
             $detailTotals[] = '';

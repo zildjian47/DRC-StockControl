@@ -20,8 +20,8 @@
             </div>
 
             <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
-                <select x-model="fModule" @change="onModuleChange()"
-                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                <select x-ref="recapModuleSelect" x-model="fModule" @change="onModuleChange()"
+                        class="h-8 text-xs py-0 pl-2 pr-7 w-full sm:w-auto max-w-full min-w-0"
                         title="Pilih Modul Transaksi">
                     <template x-for="m in modules" :key="'mod-' + m.key">
                         <option :value="m.key"
@@ -31,7 +31,7 @@
                 </select>
 
                 <select x-ref="recapYearSelect" x-model="fYear" @change="onYearChange()"
-                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                        class="h-8 text-xs py-0 pl-2 pr-7 w-full sm:w-auto max-w-full min-w-0"
                         title="Pilih Tahun">
                     <template x-for="yr in availableYears" :key="'yr-' + yr">
                         <option :value="String(yr)"
@@ -41,7 +41,7 @@
                 </select>
 
                 <select x-ref="recapCompanySelect" x-model="fCompany" @change="onFilterChange()"
-                        class="h-8 text-xs py-0 pl-2 pr-7 max-w-full min-w-0"
+                        class="h-8 text-xs py-0 pl-2 pr-7 w-full sm:w-auto max-w-full min-w-0"
                         title="Filter Perusahaan">
                     <option value="">Semua Perusahaan</option>
                     <template x-for="c in filteredCompanies" :key="'rc-' + c.id">
@@ -119,11 +119,11 @@
 
                 <div class="rounded border border-slate-200 bg-slate-50 px-3 py-2.5">
                     <div class="text-[10.5px] font-semibold uppercase tracking-wide text-slate-500"
-                         x-text="meta.is_mixed_uom ? 'Rincian per Satuan' : ('Total Qty (' + (meta.metric_unit || 'PCS') + ')')"></div>
+                         x-text="meta.is_mixed_uom ? 'Rincian per Satuan' : (meta.metric_unit ? ('Total Qty (' + meta.metric_unit + ')') : 'Total Qty')"></div>
                     <template x-if="!meta.is_mixed_uom">
                         <div class="num text-lg font-bold text-accent mt-0.5">
                             <span x-text="formatQty(yearSummary.qty)"></span>
-                            <span class="text-xs font-medium text-slate-500" x-text="meta.metric_unit || 'PCS'"></span>
+                            <span class="text-xs font-medium text-slate-500" x-show="meta.metric_unit" x-text="meta.metric_unit"></span>
                         </div>
                     </template>
                     <template x-if="meta.is_mixed_uom">
@@ -149,7 +149,7 @@
                 </div>
             </div>
 
-            {{-- TINGKAT 1: GRAFIK BULANAN (JANUARI - DESEMBER) --}}
+            {{-- TINGKAT 1: GRAFIK BULANAN (JANUARI - DESEMBER, SKALA 160PX PRESISI) --}}
             <div class="space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <div class="font-semibold text-slate-700">
@@ -162,10 +162,10 @@
                 <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto">
                     <div class="min-w-[660px]">
                         <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-2 px-3 pt-6"
-                             style="height: 235px;">
+                             style="height: 215px;">
                             <template x-for="tk in monthAxis.ticks" :key="'mtk-' + tk.value">
                                 <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                     :style="'bottom:' + Math.round(tk.ratio * 185) + 'px'">
+                                     :style="'bottom:' + Math.round(tk.ratio * 160) + 'px'">
                                     <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
                                           x-text="formatNiceAxisNumber(tk.value)"></span>
                                 </div>
@@ -177,7 +177,7 @@
                                         @click="selectMonth(m.month)"
                                         class="relative flex flex-col items-center justify-end flex-1 rounded-t transition-colors focus:outline-none"
                                         :class="selectedMonth === m.month ? 'bg-blue-50/70' : 'hover:bg-slate-50'"
-                                        style="height: 205px; min-width: 44px; padding: 0 3px;"
+                                        style="height: 185px; min-width: 44px; padding: 0 3px;"
                                         :title="monthTooltip(m)">
                                     <div class="relative flex flex-col items-center justify-end w-full" style="height: 185px;">
                                         <span class="num text-[11px] font-semibold mb-1 whitespace-nowrap"
@@ -214,7 +214,7 @@
         </div>
     </section>
 
-    {{-- TINGKAT 2: GRAFIK MINGGUAN (MUNCUL SAAT BULAN DIPILIH) --}}
+    {{-- TINGKAT 2: GRAFIK MINGGUAN (MUNCUL SAAT BULAN DIPILIH, SKALA 140PX PRESISI) --}}
     <section class="panel" x-show="selectedMonth !== null" x-cloak>
         <div class="panel-head" style="position: static;">
             <div class="panel-title">
@@ -246,7 +246,7 @@
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                 <div>
                     <span class="font-semibold text-slate-800"
-                          x-text="meta.is_mixed_uom ? ('Rincian: ' + (selectedMonthObj?.uom_summary_text || '-')) : ('Total: ' + formatQty(selectedMonthObj?.qty || 0) + ' ' + (meta.metric_unit || 'PCS'))"></span>
+                          x-text="meta.is_mixed_uom ? ('Rincian: ' + (selectedMonthObj?.uom_summary_text || '-')) : ('Total: ' + formatQty(selectedMonthObj?.qty || 0) + (meta.metric_unit ? (' ' + meta.metric_unit) : ''))"></span>
                     <span class="text-slate-400 ml-2">Klik minggu untuk melihat grafik harian</span>
                 </div>
                 <span class="text-[11px] text-slate-500">Pembagian blok tanggal tetap (1-7, 8-14, 15-21, 22-28, 29-31)</span>
@@ -255,10 +255,10 @@
             <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto">
                 <div class="min-w-[460px]">
                     <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-4 px-4 pt-6"
-                         style="height: 215px;">
+                         style="height: 195px;">
                         <template x-for="tk in weekAxis.ticks" :key="'wtk-' + tk.value">
                             <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                 :style="'bottom:' + Math.round(tk.ratio * 165) + 'px'">
+                                 :style="'bottom:' + Math.round(tk.ratio * 140) + 'px'">
                                 <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
                                       x-text="formatNiceAxisNumber(tk.value)"></span>
                             </div>
@@ -270,7 +270,7 @@
                                     @click="selectWeek(w.week)"
                                     class="relative flex flex-col items-center justify-end flex-1 rounded-t transition-colors focus:outline-none"
                                     :class="selectedWeek === w.week ? 'bg-blue-50/70' : 'hover:bg-slate-50'"
-                                    style="height: 185px; min-width: 72px; max-width: 140px; padding: 0 6px;"
+                                    style="height: 165px; min-width: 72px; max-width: 140px; padding: 0 6px;"
                                     :title="weekTooltip(w)">
                                 <div class="relative flex flex-col items-center justify-end w-full" style="height: 165px;">
                                     <span class="num text-[11px] font-semibold mb-1 whitespace-nowrap"
@@ -307,7 +307,7 @@
         </div>
     </section>
 
-    {{-- TINGKAT 3: GRAFIK HARIAN (MUNCUL SAAT MINGGU ATAU SEMUA HARI DIPILIH) --}}
+    {{-- TINGKAT 3: GRAFIK HARIAN (MUNCUL SAAT MINGGU ATAU SEMUA HARI DIPILIH, SKALA 140PX PRESISI) --}}
     <section class="panel" x-show="selectedMonth !== null && selectedWeek !== null" x-cloak>
         <div class="panel-head" style="position: static;">
             <div class="panel-title">
@@ -334,16 +334,16 @@
                 <span class="text-slate-500">Klik tanggal untuk membuka tabel detail data scan</span>
                 <span class="num font-semibold text-slate-800"
                       x-show="!meta.is_mixed_uom"
-                      x-text="'Subtotal: ' + formatQty(visibleDaysSummary.qty) + ' ' + (meta.metric_unit || 'PCS')"></span>
+                      x-text="'Subtotal: ' + formatQty(visibleDaysSummary.qty) + (meta.metric_unit ? (' ' + meta.metric_unit) : '')"></span>
             </div>
 
             <div class="border border-slate-200 rounded bg-white p-4 overflow-x-auto">
                 <div :style="'min-width:' + Math.max(460, visibleDays.length * 44) + 'px;'">
                     <div class="relative border-b border-l border-slate-300 ml-16 mr-2 flex items-end justify-around gap-1.5 px-3 pt-6"
-                         style="height: 215px;">
+                         style="height: 195px;">
                         <template x-for="tk in dayAxis.ticks" :key="'dtk-' + tk.value">
                             <div class="absolute left-0 right-0 border-t border-slate-100 pointer-events-none"
-                                 :style="'bottom:' + Math.round(tk.ratio * 165) + 'px'">
+                                 :style="'bottom:' + Math.round(tk.ratio * 140) + 'px'">
                                 <span class="num text-[10.5px] text-slate-400 absolute -left-16 -top-2 w-14 text-right whitespace-nowrap"
                                       x-text="formatNiceAxisNumber(tk.value)"></span>
                             </div>
@@ -355,7 +355,7 @@
                                     @click="selectDate(d.date)"
                                     class="relative flex flex-col items-center justify-end flex-1 rounded-t transition-colors focus:outline-none"
                                     :class="selectedDate === d.date ? 'bg-blue-50/70' : 'hover:bg-slate-50'"
-                                    style="height: 185px; min-width: 34px; padding: 0 2px;"
+                                    style="height: 165px; min-width: 34px; padding: 0 2px;"
                                     :title="dayTooltip(d)">
                                 <div class="relative flex flex-col items-center justify-end w-full" style="height: 165px;">
                                     <span class="num text-[10.5px] font-semibold mb-1 whitespace-nowrap"
@@ -528,7 +528,7 @@
                 active_uom: '',
                 is_mixed_uom: false,
                 metric_mode: 'qty',
-                metric_unit: 'PCS'
+                metric_unit: ''
             },
             yearSummary: {
                 scans: 0,
@@ -549,11 +549,20 @@
             detailSummary: null,
 
             init() {
+                this.syncSelectRefs();
                 if (location.hash === '#aktivitas') {
                     this.fetchRecap();
                 }
             },
+            syncSelectRefs() {
+                this.$nextTick(() => {
+                    if (this.$refs.recapModuleSelect) this.$refs.recapModuleSelect.value = String(this.fModule || 'production');
+                    if (this.$refs.recapYearSelect) this.$refs.recapYearSelect.value = String(this.fYear || this.defaultYear);
+                    if (this.$refs.recapCompanySelect) this.$refs.recapCompanySelect.value = String(this.fCompany || '');
+                });
+            },
             onTabActivated() {
+                this.syncSelectRefs();
                 if (!this.loaded && !this.loading) {
                     this.fetchRecap();
                 }
@@ -657,11 +666,7 @@
                 if (this.fCompany !== '' && !this.filteredCompanies.some(c => String(c.id) === String(this.fCompany))) {
                     this.fCompany = '';
                 }
-                this.$nextTick(() => {
-                    if (this.$refs.recapCompanySelect) {
-                        this.$refs.recapCompanySelect.value = String(this.fCompany || '');
-                    }
-                });
+                this.syncSelectRefs();
                 this.fetchRecap();
             },
             onYearChange() {
@@ -765,10 +770,7 @@
                 this.days = [];
                 this.detailScans = [];
                 this.detailSummary = null;
-                this.$nextTick(() => {
-                    if (this.$refs.recapYearSelect) this.$refs.recapYearSelect.value = String(this.fYear);
-                    if (this.$refs.recapCompanySelect) this.$refs.recapCompanySelect.value = '';
-                });
+                this.syncSelectRefs();
                 this.fetchRecap();
             },
             buildQueryParams(extra = {}) {
@@ -805,11 +807,14 @@
                         signal: this.abortCtrl.signal
                     });
 
-                    if (!res.ok) {
-                        throw new Error('Gagal memuat data rekap aktivitas.');
+                    if (res.redirected || res.status === 401 || res.status === 419) {
+                        throw new Error('Sesi habis, silakan muat ulang halaman untuk masuk kembali.');
                     }
 
-                    const json = await res.json();
+                    const json = await res.json().catch(() => null);
+                    if (!res.ok) {
+                        throw new Error((json && json.message) ? json.message : 'Gagal memuat data rekap aktivitas.');
+                    }
                     if (!json || !json.ok || !json.data) {
                         throw new Error('Respons server tidak valid.');
                     }
@@ -829,11 +834,7 @@
                     this.detailDateLabel = this.meta.date_label || '';
                     this.loaded = true;
 
-                    this.$nextTick(() => {
-                        if (this.$refs.recapYearSelect) {
-                            this.$refs.recapYearSelect.value = String(this.fYear);
-                        }
-                    });
+                    this.syncSelectRefs();
                 } catch (e) {
                     if (e && e.name === 'AbortError') return;
                     this.errorMsg = e && e.message ? e.message : 'Gagal memuat rekap aktivitas.';
@@ -858,11 +859,14 @@
                         signal: this.detailAbortCtrl.signal
                     });
 
-                    if (!res.ok) {
-                        throw new Error('Gagal memuat detail data scan.');
+                    if (res.redirected || res.status === 401 || res.status === 419) {
+                        throw new Error('Sesi habis, silakan muat ulang halaman untuk masuk kembali.');
                     }
 
-                    const json = await res.json();
+                    const json = await res.json().catch(() => null);
+                    if (!res.ok) {
+                        throw new Error((json && json.message) ? json.message : 'Gagal memuat detail data scan.');
+                    }
                     if (!json || !json.ok || !json.data) {
                         throw new Error('Respons detail scan tidak valid.');
                     }

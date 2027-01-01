@@ -32,13 +32,19 @@ class AuthenticatedSessionController extends Controller
     {
         $request->authenticate();
 
-        $request->session()->regenerate();
+        $remember = $request->boolean('remember');
 
-        $user = $request->user();
-        if ($user) {
-            $switcher->rememberAccounts($request, [$user]);
+        $request->session()->regenerate();
+        $switcher->setDeviceRemembered($request, $remember);
+
+        // Login baru di /login wajib membersihkan sisa cookie multi-akun perangkat sebelumnya
+        // agar pengguna pada browser bersama tidak mewarisi sesi akun lama.
+        $switcher->forgetAll();
+        if (!$remember) {
+            $switcher->forgetRecallerCookie();
         }
 
+        $user       = $request->user();
         $defaultUrl = route($user->homeRouteName(), absolute: false);
 
         if (!$user->isPpic()) {
@@ -67,15 +73,21 @@ class AuthenticatedSessionController extends Controller
     {
         $scope       = strtolower(trim((string) $request->input('scope', 'single')));
         $currentUser = $request->user();
+        $remember    = $switcher->isDeviceRemembered($request);
 
         if ($scope !== 'all' && $currentUser) {
-            $remaining = $switcher->removeAccount($request, (int) $currentUser->id);
+            $remaining = $switcher->removeAccount($request, (int) $currentUser->id, $remember);
 
             /** @var User|null $nextUser */
             $nextUser = $remaining->first();
             if ($nextUser) {
-                Auth::login($nextUser);
+                Auth::login($nextUser, $remember);
+                if (!$remember) {
+                    $switcher->forgetRecallerCookie();
+                }
+
                 $request->session()->regenerate();
+                $switcher->setDeviceRemembered($request, $remember);
                 $request->session()->forget('url.intended');
 
                 return redirect()
@@ -84,13 +96,15 @@ class AuthenticatedSessionController extends Controller
             }
         }
 
-        $switcher->forgetAll();
-
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();
 
         $request->session()->regenerateToken();
+
+        // Panggil setelah logout() agar tidak dibatalkan oleh unqueue() internal SessionGuard
+        $switcher->forgetAll();
+        $switcher->forgetRecallerCookie();
 
         return redirect()->route('login');
     }

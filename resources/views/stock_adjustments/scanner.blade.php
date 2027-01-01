@@ -176,7 +176,7 @@
 
                         <div>
                             <label class="lbl" for="sc_adj_notes">Catatan (Opsional)</label>
-                            <input id="sc_adj_notes" type="text" name="notes" placeholder="Keterangan penyesuaian..." class="w-full h-10 text-xs">
+                            <input id="sc_adj_notes" type="text" name="notes" maxlength="500" placeholder="Keterangan penyesuaian..." class="w-full h-10 text-xs">
                         </div>
 
                         <button type="submit" :disabled="isSubmitting" class="btn btn-primary btn-lg w-full">

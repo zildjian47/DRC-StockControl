@@ -782,7 +782,7 @@
                         aria-label="Ganti Akun">
                     <x-icon name="switch" />
                     @if ($scanOtherCount > 0)
-                        <span class="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-white text-[9.5px] font-bold grid place-items-center num">{{ $scanLinkedList->count() }}</span>
+                        <span class="absolute -top-1 -right-1 w-4 h-4 rounded-[3px] bg-emerald-500 text-white text-[9.5px] font-bold grid place-items-center num">{{ $scanLinkedList->count() }}</span>
                     @endif
                 </button>
             @endif

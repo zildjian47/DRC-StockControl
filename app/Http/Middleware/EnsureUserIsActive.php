@@ -24,11 +24,13 @@ class EnsureUserIsActive
                 ? 'Akun Anda masih menunggu persetujuan (ACC) dari PPIC.'
                 : 'Akun Anda telah dinonaktifkan oleh PPIC. Silakan hubungi PPIC untuk informasi lebih lanjut.';
 
-            $this->switcher->removeAccount($request, (int) $user->id);
-
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
+
+            // Panggil setelah logout() agar tidak dibatalkan oleh unqueue() internal SessionGuard
+            $this->switcher->forgetAll();
+            $this->switcher->forgetRecallerCookie();
 
             if ($request->expectsJson()) {
                 return response()->json([

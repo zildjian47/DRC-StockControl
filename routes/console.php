@@ -39,10 +39,10 @@ Artisan::command('app:backup-database {--keep=30 : Jumlah hari retensi arsip bac
     $filename = $prefix . now()->format('Y-m-d_His') . ($useGzip ? '.sql.gz' : '.sql');
     $fullPath = $backupDir . DIRECTORY_SEPARATOR . $filename;
 
-    $masterTables    = ['users', 'companies', 'processes', 'box_types', 'items', 'boms'];
-    $skipDataTables  = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs'];
-    $isMySql         = in_array($driver, ['mysql', 'mariadb'], true);
-    $quoteIdent      = fn (string $name): string => $isMySql
+    $masterTables   = ['users', 'companies', 'processes', 'box_types', 'items', 'boms'];
+    $skipDataTables = ['sessions', 'cache', 'cache_locks', 'jobs', 'job_batches', 'failed_jobs', 'password_reset_tokens'];
+    $isMySql        = in_array($driver, ['mysql', 'mariadb'], true);
+    $quoteIdent     = fn (string $name): string => $isMySql
         ? '`' . str_replace('`', '``', $name) . '`'
         : '"' . str_replace('"', '""', $name) . '"';
 

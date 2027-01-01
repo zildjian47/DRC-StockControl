@@ -12,11 +12,13 @@ use App\Models\ProductionNg;
 use App\Models\ReturnToSupplier;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 
 class ActivityRecapService
 {
-    public const DEFAULT_MODULE = 'production';
+    public const DEFAULT_MODULE            = 'production';
+    public const AVAILABLE_YEARS_CACHE_KEY = 'drc_activity_recap_available_years';
 
     public const MONTH_NAMES_SHORT = [
         1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
@@ -175,45 +177,60 @@ class ActivityRecapService
 
     /**
      * Ambil daftar tahun yang tersedia di seluruh 7 tabel transaksi (minimal berisi tahun berjalan).
+     * Di-cache ringan selama 10 menit di luar pengujian otomatis untuk menghemat 7 query per request.
      *
      * @return array<int, int>
      */
     public function availableYears(?string $moduleKey = null): array
     {
-        $defs        = $this->moduleDefinitions();
-        $currentYear = (int) Carbon::now()->format('Y');
-        $minYear     = $currentYear;
-        $maxYear     = $currentYear;
+        $defs     = $this->moduleDefinitions();
+        $validKey = ($moduleKey !== null && isset($defs[$moduleKey])) ? $moduleKey : 'all';
 
-        $tables = ($moduleKey !== null && isset($defs[$moduleKey]))
-            ? [$defs[$moduleKey]['table']]
-            : array_column($defs, 'table');
+        $compute = function () use ($defs, $validKey): array {
+            $currentYear = (int) Carbon::now()->format('Y');
+            $minYear     = $currentYear;
+            $maxYear     = $currentYear;
 
-        foreach ($tables as $table) {
-            $bounds = DB::table($table)
-                ->selectRaw('MIN(date_time) as min_dt, MAX(date_time) as max_dt')
-                ->first();
+            $tables = $validKey !== 'all'
+                ? [$defs[$validKey]['table']]
+                : array_column($defs, 'table');
 
-            if ($bounds && !empty($bounds->min_dt)) {
-                $yMin = (int) Carbon::parse($bounds->min_dt)->format('Y');
-                if ($yMin >= 2000 && $yMin < $minYear) {
-                    $minYear = $yMin;
+            foreach ($tables as $table) {
+                $bounds = DB::table($table)
+                    ->selectRaw('MIN(date_time) as min_dt, MAX(date_time) as max_dt')
+                    ->first();
+
+                if ($bounds && !empty($bounds->min_dt)) {
+                    $yMin = (int) Carbon::parse($bounds->min_dt)->format('Y');
+                    if ($yMin >= 2000 && $yMin < $minYear) {
+                        $minYear = $yMin;
+                    }
+                }
+                if ($bounds && !empty($bounds->max_dt)) {
+                    $yMax = (int) Carbon::parse($bounds->max_dt)->format('Y');
+                    if ($yMax <= 2100 && $yMax > $maxYear) {
+                        $maxYear = $yMax;
+                    }
                 }
             }
-            if ($bounds && !empty($bounds->max_dt)) {
-                $yMax = (int) Carbon::parse($bounds->max_dt)->format('Y');
-                if ($yMax <= 2100 && $yMax > $maxYear) {
-                    $maxYear = $yMax;
-                }
+
+            $years = [];
+            for ($y = $maxYear; $y >= $minYear; $y--) {
+                $years[] = $y;
             }
+
+            return $years;
+        };
+
+        if (app()->runningUnitTests()) {
+            return $compute();
         }
 
-        $years = [];
-        for ($y = $maxYear; $y >= $minYear; $y--) {
-            $years[] = $y;
-        }
-
-        return $years;
+        return Cache::remember(
+            self::AVAILABLE_YEARS_CACHE_KEY . ':' . $validKey,
+            600,
+            $compute
+        );
     }
 
     /**
@@ -319,7 +336,7 @@ class ActivityRecapService
         $metricMode = $isMixedUom ? 'scans' : 'qty';
         $metricUnit = $isMixedUom
             ? 'Scan'
-            : ($activeUom !== '' ? $activeUom : ($availableUoms[0] ?? 'PCS'));
+            : ($activeUom !== '' ? $activeUom : ($availableUoms[0] ?? ''));
 
         $yearSummary = $this->summarizeBucket($rows);
 
@@ -473,7 +490,8 @@ class ActivityRecapService
     }
 
     /**
-     * Ambil & normalisasi baris transaksi untuk modul dan tahun (atau 1 tanggal) tertentu.
+     * Ambil & normalisasi baris transaksi untuk modul dan tahun (atau 1 tanggal) tertentu
+     * menggunakan Query Builder ringan (bebas hidrasi model Eloquent penuh, tetap mencakup item arsip).
      * Material Out & Material Return otomatis dideduplikasi per Lot / Batch agar Multi-Output tidak dihitung ganda.
      *
      * @param  array<string, mixed>  $def
@@ -486,19 +504,50 @@ class ActivityRecapService
         string $q,
         ?string $onlyDate
     ): Collection {
+        $table   = $def['table'];
         $startDt = $onlyDate !== null ? ($onlyDate . ' 00:00:00') : sprintf('%04d-01-01 00:00:00', $year);
         $endDt   = $onlyDate !== null ? ($onlyDate . ' 23:59:59') : sprintf('%04d-12-31 23:59:59', $year);
         $qLower  = mb_strtolower(trim($q), 'UTF-8');
 
         if (!empty($def['is_material_lot'])) {
-            $modelClass = $def['model'];
-            $raw        = $modelClass::with(['materialItem.company', 'targetItem.company', 'user'])
-                ->whereBetween('date_time', [$startDt, $endDt])
-                ->orderByDesc('date_time')
-                ->orderByDesc('id')
-                ->get();
-
             $isReturn = $def['key'] === 'material_return';
+
+            $selects = [
+                "{$table}.id",
+                "{$table}.date_time",
+                "{$table}.material_item_id",
+                "{$table}.target_item_id",
+                "{$table}.lot_number",
+                "{$table}.qty",
+                "{$table}.qty_check",
+                "{$table}.qty_original",
+                "{$table}.correction_notes",
+                'mi.part_no as mat_part_no',
+                'mi.part_name as mat_part_name',
+                'mi.type as mat_type',
+                'mi.uom as mat_uom',
+                'mi.company_id as mat_company_id',
+                'mc.company_code as mat_company_code',
+                'mc.company_name as mat_company_name',
+                'ti.part_no as tgt_part_no',
+                'ti.part_name as tgt_part_name',
+                'ti.company_id as tgt_company_id',
+                'u.name as user_name',
+            ];
+            if ($isReturn) {
+                $selects[] = "{$table}.return_batch";
+            }
+
+            $raw = DB::table($table)
+                ->leftJoin('items as mi', 'mi.id', '=', "{$table}.material_item_id")
+                ->leftJoin('companies as mc', 'mc.id', '=', 'mi.company_id')
+                ->leftJoin('items as ti', 'ti.id', '=', "{$table}.target_item_id")
+                ->leftJoin('users as u', 'u.id', '=', "{$table}.user_id")
+                ->whereBetween("{$table}.date_time", [$startDt, $endDt])
+                ->orderByDesc("{$table}.date_time")
+                ->orderByDesc("{$table}.id")
+                ->select($selects)
+                ->get();
 
             $grouped = $raw->groupBy(function ($r) use ($isReturn) {
                 if ($isReturn) {
@@ -517,10 +566,9 @@ class ActivityRecapService
             foreach ($grouped as $grp) {
                 $orderedGrp = $grp->sortBy('id')->values();
                 $first      = $orderedGrp->first();
-                $mat        = $first->materialItem;
                 $dt         = Carbon::parse($first->date_time);
                 $dayNum     = (int) $dt->format('j');
-                $uom        = strtoupper(trim((string) ($mat?->uom ?? 'PCS')));
+                $uom        = strtoupper(trim((string) ($first->mat_uom ?? 'PCS')));
                 if ($uom === '') {
                     $uom = 'PCS';
                 }
@@ -530,22 +578,24 @@ class ActivityRecapService
                 $targetCompanyIds = [];
 
                 foreach ($orderedGrp as $row) {
-                    $tgt = $row->targetItem;
-                    if ($tgt) {
-                        $tLabel = $tgt->part_name ?: ($tgt->part_no ?: '-');
+                    if ($row->target_item_id !== null && ($row->tgt_part_name !== null || $row->tgt_part_no !== null)) {
+                        $tLabel = ($row->tgt_part_name !== null && $row->tgt_part_name !== '')
+                            ? (string) $row->tgt_part_name
+                            : (($row->tgt_part_no !== null && $row->tgt_part_no !== '') ? (string) $row->tgt_part_no : '-');
+
                         if (!in_array($tLabel, $targetNames, true)) {
                             $targetNames[] = $tLabel;
                         }
-                        if (!empty($tgt->part_no) && !in_array($tgt->part_no, $targetPartNos, true)) {
-                            $targetPartNos[] = $tgt->part_no;
+                        if (!empty($row->tgt_part_no) && !in_array($row->tgt_part_no, $targetPartNos, true)) {
+                            $targetPartNos[] = $row->tgt_part_no;
                         }
-                        if ($tgt->company_id) {
-                            $targetCompanyIds[] = (int) $tgt->company_id;
+                        if ($row->tgt_company_id) {
+                            $targetCompanyIds[] = (int) $row->tgt_company_id;
                         }
                     }
                 }
 
-                $matCompanyId = $mat?->company_id ? (int) $mat->company_id : null;
+                $matCompanyId = $first->mat_company_id ? (int) $first->mat_company_id : null;
 
                 if ($companyId !== null) {
                     $matchCompany = ($matCompanyId === $companyId)
@@ -559,15 +609,15 @@ class ActivityRecapService
 
                 if ($qLower !== '') {
                     $haystack = mb_strtolower(implode(' ', [
-                        $mat?->part_no ?? '',
-                        $mat?->part_name ?? '',
-                        $mat?->company?->company_code ?? '',
-                        $mat?->company?->company_name ?? '',
+                        $first->mat_part_no ?? '',
+                        $first->mat_part_name ?? '',
+                        $first->mat_company_code ?? '',
+                        $first->mat_company_name ?? '',
                         $first->lot_number ?? '',
                         $isReturn ? ($first->return_batch ?? '') : '',
                         implode(' ', $targetPartNos),
                         $targetSummary,
-                        $first->user?->name ?? '',
+                        $first->user_name ?? '',
                     ]), 'UTF-8');
 
                     if (!str_contains($haystack, $qLower)) {
@@ -583,18 +633,18 @@ class ActivityRecapService
                     'month'            => (int) $dt->format('n'),
                     'day'              => $dayNum,
                     'week'             => min(5, (int) ceil($dayNum / 7)),
-                    'item_id'          => (int) ($mat?->id ?? $first->material_item_id ?? 0),
-                    'part_no'          => $mat?->part_no ?: '-',
-                    'part_name'        => $mat?->part_name ?? '-',
-                    'item_type'        => $mat?->type ?? '-',
+                    'item_id'          => (int) ($first->material_item_id ?? 0),
+                    'part_no'          => ($first->mat_part_no !== null && $first->mat_part_no !== '') ? (string) $first->mat_part_no : '-',
+                    'part_name'        => ($first->mat_part_name !== null && $first->mat_part_name !== '') ? (string) $first->mat_part_name : '-',
+                    'item_type'        => ($first->mat_type !== null && $first->mat_type !== '') ? (string) $first->mat_type : '-',
                     'uom'              => $uom,
                     'company_id'       => $matCompanyId,
-                    'company_code'     => $mat?->company?->company_code ?? 'INTERNAL',
-                    'company_name'     => $mat?->company?->company_name ?? '-',
-                    'lot_number'       => $first->lot_number ?: '-',
+                    'company_code'     => ($first->mat_company_code !== null && $first->mat_company_code !== '') ? (string) $first->mat_company_code : 'INTERNAL',
+                    'company_name'     => ($first->mat_company_name !== null && $first->mat_company_name !== '') ? (string) $first->mat_company_name : '-',
+                    'lot_number'       => !empty($first->lot_number) ? (string) $first->lot_number : '-',
                     'extra_info'       => $targetSummary,
                     'qty'              => round((float) $first->qty, 2),
-                    'user_name'        => $first->user?->name ?? '-',
+                    'user_name'        => ($first->user_name !== null && $first->user_name !== '') ? (string) $first->user_name : '-',
                     'qty_check'        => $first->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT',
                     'qty_original'     => $first->qty_original !== null ? round((float) $first->qty_original, 2) : null,
                     'correction_notes' => (string) ($first->correction_notes ?? ''),
@@ -605,36 +655,58 @@ class ActivityRecapService
         }
 
         // 5 Modul standar (1 baris = 1 item transaksi)
-        $modelClass = $def['model'];
-        $qtyCol     = $def['qty_col'];
-        $hasLot     = !empty($def['has_lot']);
-        $hasReason  = !empty($def['has_reason']);
+        $qtyCol    = $def['qty_col'];
+        $hasLot    = !empty($def['has_lot']);
+        $hasReason = !empty($def['has_reason']);
 
-        $query = $modelClass::with(['item.company', 'user'])
-            ->whereBetween('date_time', [$startDt, $endDt])
-            ->orderByDesc('date_time')
-            ->orderByDesc('id');
+        $selects = [
+            "{$table}.id",
+            "{$table}.date_time",
+            "{$table}.item_id",
+            "{$table}.{$qtyCol} as qty_val",
+            "{$table}.qty_check",
+            "{$table}.qty_original",
+            "{$table}.correction_notes",
+            'i.part_no as item_part_no',
+            'i.part_name as item_part_name',
+            'i.type as item_type',
+            'i.uom as item_uom',
+            'i.company_id as item_company_id',
+            'c.company_code',
+            'c.company_name',
+            'u.name as user_name',
+        ];
+        if ($hasLot) {
+            $selects[] = "{$table}.lot_number";
+        }
+        if ($hasReason) {
+            $selects[] = "{$table}.problem_reason";
+        }
+
+        $query = DB::table($table)
+            ->leftJoin('items as i', 'i.id', '=', "{$table}.item_id")
+            ->leftJoin('companies as c', 'c.id', '=', 'i.company_id')
+            ->leftJoin('users as u', 'u.id', '=', "{$table}.user_id")
+            ->whereBetween("{$table}.date_time", [$startDt, $endDt])
+            ->orderByDesc("{$table}.date_time")
+            ->orderByDesc("{$table}.id")
+            ->select($selects);
 
         if ($companyId !== null) {
-            $query->whereHas('item', function ($iq) use ($companyId) {
-                $iq->withTrashed()->where('company_id', $companyId);
-            });
+            $query->where('i.company_id', $companyId);
         }
 
         $raw        = $query->get();
         $normalized = collect();
 
         foreach ($raw as $r) {
-            $item = $r->item;
-            $dt   = Carbon::parse($r->date_time);
-
             if ($qLower !== '') {
                 $hayParts = [
-                    $item?->part_no ?? '',
-                    $item?->part_name ?? '',
-                    $item?->company?->company_code ?? '',
-                    $item?->company?->company_name ?? '',
-                    $r->user?->name ?? '',
+                    $r->item_part_no ?? '',
+                    $r->item_part_name ?? '',
+                    $r->company_code ?? '',
+                    $r->company_name ?? '',
+                    $r->user_name ?? '',
                 ];
                 if ($hasLot) {
                     $hayParts[] = (string) ($r->lot_number ?? '');
@@ -648,8 +720,9 @@ class ActivityRecapService
                 }
             }
 
+            $dt     = Carbon::parse($r->date_time);
             $dayNum = (int) $dt->format('j');
-            $uom    = strtoupper(trim((string) ($item?->uom ?? 'PCS')));
+            $uom    = strtoupper(trim((string) ($r->item_uom ?? 'PCS')));
             if ($uom === '') {
                 $uom = 'PCS';
             }
@@ -662,18 +735,18 @@ class ActivityRecapService
                 'month'            => (int) $dt->format('n'),
                 'day'              => $dayNum,
                 'week'             => min(5, (int) ceil($dayNum / 7)),
-                'item_id'          => (int) ($item?->id ?? $r->item_id ?? 0),
-                'part_no'          => $item?->part_no ?: '-',
-                'part_name'        => $item?->part_name ?? '-',
-                'item_type'        => $item?->type ?? '-',
+                'item_id'          => (int) ($r->item_id ?? 0),
+                'part_no'          => ($r->item_part_no !== null && $r->item_part_no !== '') ? (string) $r->item_part_no : '-',
+                'part_name'        => ($r->item_part_name !== null && $r->item_part_name !== '') ? (string) $r->item_part_name : '-',
+                'item_type'        => ($r->item_type !== null && $r->item_type !== '') ? (string) $r->item_type : '-',
                 'uom'              => $uom,
-                'company_id'       => $item?->company_id ? (int) $item->company_id : null,
-                'company_code'     => $item?->company?->company_code ?? 'INTERNAL',
-                'company_name'     => $item?->company?->company_name ?? '-',
-                'lot_number'       => $hasLot ? ((string) ($r->lot_number ?: '-')) : '-',
-                'extra_info'       => $hasReason ? ((string) ($r->problem_reason ?: '-')) : '-',
-                'qty'              => round((float) ($r->{$qtyCol} ?? 0), 2),
-                'user_name'        => $r->user?->name ?? '-',
+                'company_id'       => $r->item_company_id ? (int) $r->item_company_id : null,
+                'company_code'     => ($r->company_code !== null && $r->company_code !== '') ? (string) $r->company_code : 'INTERNAL',
+                'company_name'     => ($r->company_name !== null && $r->company_name !== '') ? (string) $r->company_name : '-',
+                'lot_number'       => $hasLot ? (!empty($r->lot_number) ? (string) $r->lot_number : '-') : '-',
+                'extra_info'       => $hasReason ? (!empty($r->problem_reason) ? (string) $r->problem_reason : '-') : '-',
+                'qty'              => round((float) ($r->qty_val ?? 0), 2),
+                'user_name'        => ($r->user_name !== null && $r->user_name !== '') ? (string) $r->user_name : '-',
                 'qty_check'        => $r->qty_check === 'DIKOREKSI' ? 'DIKOREKSI' : 'TERCATAT',
                 'qty_original'     => $r->qty_original !== null ? round((float) $r->qty_original, 2) : null,
                 'correction_notes' => (string) ($r->correction_notes ?? ''),

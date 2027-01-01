@@ -85,7 +85,8 @@
 
     <div class="panel"
          x-data="stockAdjPage({{ $adjustments->count() }}, {{ Js::from($itemsJs) }}, {{ Js::from($adjustmentsJs) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.stock_adjustments')) }}, {{ Js::from(route('stock_adjustments.index')) }}, {{ Js::from($hpMeta) }})"
-         @open-add-adj.window="addOpen = true; addError = ''"
+         @open-add-adj.window="addOpen = true; addError = ''; isSubmitting = false"
+         @pageshow.window="isSubmitting = false"
          @export-stock-adj.window="exportData($event.detail)"
          x-init="initOld(); recalc()"
          @table-refreshed.window="onTableRefreshed()">
@@ -471,11 +472,11 @@
         </div>
 
         {{-- POP-UP MODAL INPUT STOCK ADJUSTMENT (2 Panel Abu) --}}
-        <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="addOpen = false" @keydown.escape.window="addOpen = false">
+        <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="if (!isSubmitting) addOpen = false" @keydown.escape.window="if (!isSubmitting) addOpen = false">
             <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Input Stock Adjustment">
                 <div class="panel-head">
                     <h3 class="panel-title">Input Stock Adjustment</h3>
-                    <button type="button" class="act-btn" @click="addOpen = false" aria-label="Tutup">
+                    <button type="button" class="act-btn" :disabled="isSubmitting" @click="addOpen = false" aria-label="Tutup">
                         <x-icon name="x" />
                     </button>
                 </div>
@@ -602,8 +603,10 @@
                     </div>
 
                     <div class="panel-foot">
-                        <button type="button" class="btn" @click="addOpen = false">Batal</button>
-                        <button type="submit" class="btn btn-primary">Simpan Adjustment</button>
+                        <button type="button" class="btn" :disabled="isSubmitting" @click="addOpen = false">Batal</button>
+                        <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+                            <span x-text="isSubmitting ? 'Menyimpan...' : 'Simpan Adjustment'"></span>
+                        </button>
                     </div>
                 </form>
             </div>
@@ -654,6 +657,7 @@
                 },
                 addOpen: openInitially,
                 addError: '',
+                isSubmitting: false,
                 selectedItemId: (oldAdd && oldAdd.item_id) ? String(oldAdd.item_id) : '',
                 adjType: (oldAdd && oldAdd.adjustment_type) ? oldAdd.adjustment_type : 'STOCK OPNAME',
                 qtySystem: 0,
@@ -713,6 +717,12 @@
                 },
                 changePeriod() {
                     if (this.period === 'custom') return;
+                    if (this.period === this.loadedPeriod) {
+                        this.startDate = '';
+                        this.endDate = '';
+                        this.recalc();
+                        return;
+                    }
                     const p = this.period === '30d' ? {} : { period: this.period };
                     window.location.href = this.buildPageUrl(p);
                 },
@@ -745,7 +755,16 @@
                         return;
                     }
 
-                    this.recalc();
+                    this.period = window.DRCFilter
+                        ? window.DRCFilter.resolveDisplayPeriod(this.loadedPeriod, this.startDate, this.endDate)
+                        : ((this.startDate || this.endDate) ? 'custom' : this.loadedPeriod);
+
+                    this.$nextTick(() => {
+                        if (this.$refs.periodSelect) {
+                            this.$refs.periodSelect.value = this.period;
+                        }
+                        this.recalc();
+                    });
                 },
                 exportData(format) {
                     const params = new URLSearchParams();
@@ -783,6 +802,11 @@
                     if (this.selectedItem) {
                         this.qtySystem = Number(this.selectedItem.stock) || 0;
                     }
+                    this.$nextTick(() => {
+                        if (this.$refs.periodSelect) {
+                            this.$refs.periodSelect.value = this.period;
+                        }
+                    });
                 },
                 onItemChange() {
                     if (this.selectedItem) {
@@ -849,6 +873,7 @@
                     }
                 },
                 submitAdd(formEl) {
+                    if (this.isSubmitting) return;
                     this.addError = '';
                     if (!this.selectedItemId || !this.selectedItem) {
                         this.addError = 'Item wajib dipilih terlebih dahulu.';
@@ -907,6 +932,7 @@
                         return;
                     }
 
+                    this.isSubmitting = true;
                     formEl.submit();
                 },
                 resetFilter() {

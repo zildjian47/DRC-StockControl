@@ -5,13 +5,15 @@ namespace App\Services;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 
 class AccountSwitcherService
 {
-    public const COOKIE_NAME     = 'drc_linked_accounts';
-    public const COOKIE_MINUTES  = 43200; // 30 hari
-    public const MAX_ACCOUNTS    = 5;
+    public const COOKIE_NAME          = 'drc_linked_accounts';
+    public const COOKIE_MINUTES       = 43200; // 30 hari (khusus perangkat yang diingat)
+    public const MAX_ACCOUNTS         = 5;
+    public const SESSION_REMEMBER_KEY = 'drc_remember_device';
 
     /**
      * Buat tanda tangan HMAC terikat ke ID dan hash password terkini.
@@ -22,6 +24,64 @@ class AccountSwitcherService
         $payload = $user->id . '|' . (string) $user->getAuthPassword();
 
         return substr(hash_hmac('sha256', $payload, (string) config('app.key')), 0, 32);
+    }
+
+    /**
+     * Nama cookie remember_web_* aktif milik guard web.
+     */
+    public function recallerCookieName(): ?string
+    {
+        $guard = Auth::guard('web');
+
+        return method_exists($guard, 'getRecallerName')
+            ? (string) $guard->getRecallerName()
+            : null;
+    }
+
+    /**
+     * Cek apakah perangkat saat ini menggunakan mode "Ingat perangkat ini".
+     */
+    public function isDeviceRemembered(Request $request): bool
+    {
+        if ($request->hasSession() && $request->session()->has(self::SESSION_REMEMBER_KEY)) {
+            return (bool) $request->session()->get(self::SESSION_REMEMBER_KEY);
+        }
+
+        $guard = Auth::guard('web');
+        if (method_exists($guard, 'viaRemember') && $guard->viaRemember()) {
+            return true;
+        }
+
+        $recaller = $this->recallerCookieName();
+
+        return $recaller !== null && $recaller !== '' && $request->cookies->has($recaller);
+    }
+
+    /**
+     * Simpan preferensi "Ingat perangkat ini" pada sesi aktif.
+     */
+    public function setDeviceRemembered(Request $request, bool $remember): void
+    {
+        if ($request->hasSession()) {
+            $request->session()->put(self::SESSION_REMEMBER_KEY, $remember);
+        }
+    }
+
+    /**
+     * Hapus cookie remember_web_* yang tersisa agar akun sebelumnya tidak aktif kembali.
+     */
+    public function forgetRecallerCookie(): void
+    {
+        $name = $this->recallerCookieName();
+        if ($name === null || $name === '') {
+            return;
+        }
+
+        Cookie::queue(Cookie::forget(
+            $name,
+            (string) config('session.path', '/'),
+            config('session.domain')
+        ));
     }
 
     /**
@@ -153,10 +213,11 @@ class AccountSwitcherService
 
     /**
      * Tambahkan atau perbarui satu atau lebih akun ke cookie terenkripsi perangkat ini.
+     * Bila perangkat tidak diingat ($persistent = false), cookie berlaku khusus sesi browser aktif (0 menit).
      *
      * @param  array<int, User>  $usersToEnsure
      */
-    public function rememberAccounts(Request $request, array $usersToEnsure): void
+    public function rememberAccounts(Request $request, array $usersToEnsure, ?bool $persistent = null): void
     {
         $entries = $this->readRawEntries($request);
         $byId    = [];
@@ -175,25 +236,27 @@ class AccountSwitcherService
             ];
         }
 
-        $final = array_slice(array_values($byId), -self::MAX_ACCOUNTS);
-        $this->queueCookie($final);
+        $final      = array_slice(array_values($byId), -self::MAX_ACCOUNTS);
+        $isPersist  = $persistent ?? $this->isDeviceRemembered($request);
+        $this->queueCookie($final, $isPersist);
     }
 
     /**
      * Hapus 1 akun dari cookie perangkat ini, lalu kembalikan koleksi akun valid yang tersisa.
+     * Jika sisa akun <= 1, cookie tautan langsung dihapus agar tidak meninggalkan sisa di browser.
      *
      * @return Collection<int, User>
      */
-    public function removeAccount(Request $request, int $userIdToRemove): Collection
+    public function removeAccount(Request $request, int $userIdToRemove, ?bool $persistent = null): Collection
     {
         $remaining = $this->getLinkedAccounts($request)
             ->reject(fn (User $u) => (int) $u->id === $userIdToRemove)
             ->values();
 
-        if ($remaining->isEmpty()) {
+        if ($remaining->count() <= 1) {
             $this->forgetAll();
 
-            return collect();
+            return $remaining;
         }
 
         $entries = $remaining->map(fn (User $u) => [
@@ -201,13 +264,14 @@ class AccountSwitcherService
             'sig' => $this->signatureFor($u),
         ])->all();
 
-        $this->queueCookie($entries);
+        $isPersist = $persistent ?? $this->isDeviceRemembered($request);
+        $this->queueCookie($entries, $isPersist);
 
         return $remaining;
     }
 
     /**
-     * Hapus seluruh akun tertaut pada perangkat ini (Keluar Semua Akun).
+     * Hapus seluruh akun tertaut pada perangkat ini (Keluar Semua Akun / Login Baru).
      */
     public function forgetAll(): void
     {
@@ -221,12 +285,14 @@ class AccountSwitcherService
     /**
      * @param  array<int, array{id: int, sig: string}>  $entries
      */
-    private function queueCookie(array $entries): void
+    private function queueCookie(array $entries, bool $persistent = true): void
     {
+        $minutes = $persistent ? self::COOKIE_MINUTES : 0;
+
         Cookie::queue(cookie(
             self::COOKIE_NAME,
             json_encode($entries, JSON_UNESCAPED_SLASHES),
-            self::COOKIE_MINUTES,
+            $minutes,
             (string) config('session.path', '/'),
             config('session.domain'),
             (bool) config('session.secure', false),
