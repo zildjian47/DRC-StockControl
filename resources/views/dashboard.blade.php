@@ -81,10 +81,16 @@
 
     {{-- TAB HALAMAN --}}
     <div x-data="{
-            tab: ['ringkasan', 'stok', 'delay'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ringkasan',
-            setTab(t) { this.tab = t; history.replaceState(null, '', '#' + t); }
+            tab: ['ringkasan', 'stok', 'delay', 'aktivitas'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'ringkasan',
+            setTab(t) {
+                this.tab = t;
+                history.replaceState(null, '', '#' + t);
+                if (t === 'aktivitas') {
+                    this.$dispatch('activity-recap-open');
+                }
+            }
          }"
-         @hashchange.window="if (['ringkasan', 'stok', 'delay'].includes(location.hash.slice(1))) tab = location.hash.slice(1)"
+         @hashchange.window="if (['ringkasan', 'stok', 'delay', 'aktivitas'].includes(location.hash.slice(1))) { tab = location.hash.slice(1); if (tab === 'aktivitas') $dispatch('activity-recap-open'); }"
          class="space-y-[18px]">
 
         <div class="ptabs" role="tablist" aria-label="Bagian dashboard">
@@ -101,6 +107,10 @@
                     :aria-selected="tab === 'delay'" @click="setTab('delay')">
                 Delay Delivery
                 @if($delayCount > 0)<span class="ptab-n num">{{ $delayCount }}</span>@endif
+            </button>
+            <button type="button" role="tab" id="tab-aktivitas" aria-controls="pane-aktivitas"
+                    :aria-selected="tab === 'aktivitas'" @click="setTab('aktivitas')">
+                Rekap Aktivitas
             </button>
         </div>
 
@@ -1606,6 +1616,12 @@
                     </section>
                 </div>
             </div>
+        </div>
+
+        {{-- TAB 4: REKAP AKTIVITAS (TAHUN / BULAN / MINGGU / HARI / DETAIL SCAN) --}}
+        <div id="pane-aktivitas" role="tabpanel" aria-labelledby="tab-aktivitas"
+             x-show="tab === 'aktivitas'" x-cloak class="space-y-[18px]">
+            @include('dashboard.partials.activity-recap')
         </div>
     </div>
 

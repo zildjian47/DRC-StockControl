@@ -6,13 +6,17 @@ use App\Models\Company;
 use App\Models\Inbound;
 use App\Models\ProblemDelay;
 use App\Models\Production;
+use App\Services\ActivityRecapService;
 use App\Services\StockSnapshotService;
 use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class DashboardController extends Controller
 {
     public function __construct(
-        private readonly StockSnapshotService $snapshot
+        private readonly StockSnapshotService $snapshot,
+        private readonly ActivityRecapService $activityRecap
     ) {
     }
 
@@ -112,6 +116,9 @@ class DashboardController extends Controller
         }
         $delayReasonsList = ProblemDelayController::REASONS;
 
+        $activityModules = $this->activityRecap->moduleOptions();
+        $activityYears   = $this->activityRecap->availableYears();
+
         return view('dashboard', compact(
             'outputToday',
             'totalStock',
@@ -130,7 +137,22 @@ class DashboardController extends Controller
             'defaultStockCompanyId',
             'allDelays',
             'delayYears',
-            'delayReasonsList'
+            'delayReasonsList',
+            'activityModules',
+            'activityYears'
         ));
+    }
+
+    /**
+     * Endpoint AJAX on-demand Tab Rekap Aktivitas (Tahun -> Bulan -> Minggu -> Hari -> Detail Scan).
+     */
+    public function activityRecap(Request $request): JsonResponse
+    {
+        $data = $this->activityRecap->build($request->query(), false);
+
+        return response()->json([
+            'ok'   => true,
+            'data' => $data,
+        ]);
     }
 }

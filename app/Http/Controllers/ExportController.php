@@ -18,6 +18,7 @@ use App\Models\Production;
 use App\Models\ProductionNg;
 use App\Models\ReturnToSupplier;
 use App\Models\StockAdjustment;
+use App\Services\ActivityRecapService;
 use App\Services\ExcelExportService;
 use App\Services\PdfExportService;
 use App\Services\StockSnapshotService;
@@ -32,7 +33,8 @@ class ExportController extends Controller
     public function __construct(
         private readonly ExcelExportService $excel,
         private readonly PdfExportService $pdf,
-        private readonly StockSnapshotService $snapshot
+        private readonly StockSnapshotService $snapshot,
+        private readonly ActivityRecapService $activityRecap
     ) {
     }
 
@@ -705,6 +707,217 @@ class ExportController extends Controller
                 'columns'        => $traceCols,
                 'rows'           => $traceRows,
                 'totals_row'     => null,
+            ],
+        ]);
+    }
+
+    /**
+     * 1C. Export Dashboard Rekap Aktivitas — .xlsx (3 Sheet: Rekap Bulanan, Mingguan & Harian, Detail Data Scan)
+     */
+    public function activityRecap(Request $request)
+    {
+        $data          = $this->activityRecap->build($request->query(), true);
+        $meta          = $data['meta'];
+        $yearSummary   = $data['year_summary'];
+        $months        = $data['months'];
+        $dailyRowsSrc  = $data['export_daily_rows'] ?? [];
+        $detailRowsSrc = $data['export_detail_rows'] ?? [];
+        $detailSum     = $data['export_detail_sum'] ?? ['scans' => 0, 'qty' => 0.0, 'unique_parts' => 0, 'uom_summary_text' => '-'];
+        $scopeLabel    = (string) ($data['export_scope_label'] ?? ('Tahun ' . $meta['year']));
+
+        $year          = (int) $meta['year'];
+        $selectedMonth = $meta['month'];
+        $isMixedUom    = (bool) $meta['is_mixed_uom'];
+        $unit          = (string) $meta['metric_unit'];
+        $hasLot        = (bool) $meta['has_lot'];
+        $extraColLabel = $meta['extra_col_label'];
+        $sourceLabel   = 'Dashboard — Rekap Aktivitas (' . $meta['module_label'] . ')';
+        $filterSummary = (string) $meta['filter_summary'];
+        $stamp         = Carbon::now()->format('d-m-Y_Hi');
+        $moduleSlug    = str_replace(' ', '', ucwords(str_replace('_', ' ', (string) $meta['module'])));
+
+        // =====================================================================
+        // SHEET 1: REKAP BULANAN (12 BULAN PENUH JANUARI - DESEMBER)
+        // =====================================================================
+        $monthlyCols = [
+            ['label' => 'No', 'type' => 'center', 'width' => 6],
+            ['label' => 'Bulan', 'type' => 'text', 'width' => 18],
+            ['label' => 'Jumlah Scan', 'type' => 'int', 'width' => 14],
+            $isMixedUom
+                ? ['label' => 'Rincian Qty per Satuan', 'type' => 'text', 'width' => 32]
+                : ['label' => "Total Qty ({$unit})", 'type' => 'number', 'width' => 18],
+            ['label' => 'Part Unik', 'type' => 'int', 'width' => 12],
+        ];
+
+        $monthlyRows = [];
+        foreach ($months as $m) {
+            $monthlyRows[] = [
+                (int) $m['month'],
+                $m['full'] . ' ' . $year,
+                (int) $m['scans'],
+                $isMixedUom ? $m['uom_summary_text'] : (float) ($m['qty'] ?? 0),
+                (int) $m['unique_parts'],
+            ];
+        }
+
+        $monthlyTotals = [
+            '',
+            'TOTAL ' . $year,
+            (int) $yearSummary['scans'],
+            $isMixedUom ? $yearSummary['uom_summary_text'] : (float) $yearSummary['qty'],
+            (int) $yearSummary['unique_parts'],
+        ];
+
+        // =====================================================================
+        // SHEET 2: REKAP MINGGUAN & HARIAN
+        // =====================================================================
+        $dailyCols = [
+            ['label' => 'No', 'type' => 'center', 'width' => 6],
+            ['label' => 'Bulan', 'type' => 'text', 'width' => 14],
+            ['label' => 'Minggu', 'type' => 'center', 'width' => 12],
+            ['label' => 'Tanggal', 'type' => 'center', 'width' => 13],
+            ['label' => 'Hari', 'type' => 'center', 'width' => 8],
+            ['label' => 'Jumlah Scan', 'type' => 'int', 'width' => 14],
+            $isMixedUom
+                ? ['label' => 'Rincian Qty per Satuan', 'type' => 'text', 'width' => 32]
+                : ['label' => "Total Qty ({$unit})", 'type' => 'number', 'width' => 18],
+            ['label' => 'Part Unik', 'type' => 'int', 'width' => 12],
+        ];
+
+        $dailyRows      = [];
+        $dailyScanTotal = 0;
+        $dailyQtyTotal  = 0.0;
+
+        foreach ($dailyRowsSrc as $idx => $d) {
+            $dailyScanTotal += (int) $d['scans'];
+            if (!$isMixedUom) {
+                $dailyQtyTotal = round($dailyQtyTotal + (float) ($d['qty'] ?? 0), 2);
+            }
+
+            $dailyRows[] = [
+                $idx + 1,
+                $d['month_label'],
+                $d['week_label'],
+                $d['date'],
+                $d['day_short'],
+                (int) $d['scans'],
+                $isMixedUom ? $d['uom_summary_text'] : (float) ($d['qty'] ?? 0),
+                (int) $d['unique_parts'],
+            ];
+        }
+
+        $dailyRefSummary = ($selectedMonth !== null && isset($months[$selectedMonth - 1]))
+            ? $months[$selectedMonth - 1]
+            : $yearSummary;
+
+        $dailyTotals = !empty($dailyRows) ? [
+            '',
+            'TOTAL',
+            count($dailyRows) . ' Hari Aktif',
+            '',
+            '',
+            $dailyScanTotal,
+            $isMixedUom ? ($dailyRefSummary['uom_summary_text'] ?? '-') : $dailyQtyTotal,
+            (int) ($dailyRefSummary['unique_parts'] ?? 0),
+        ] : null;
+
+        $dailyTitle = $selectedMonth !== null
+            ? ('Rekap Mingguan & Harian ' . $meta['module_label'] . ' — ' . $meta['month_label'])
+            : ('Rekap Mingguan & Harian ' . $meta['module_label'] . ' — Tahun ' . $year);
+
+        // =====================================================================
+        // SHEET 3: DETAIL DATA SCAN (SESUAI LEVEL DRILL-DOWN TERDALAM)
+        // =====================================================================
+        $detailCols = [
+            ['label' => 'No', 'type' => 'center', 'width' => 6],
+            ['label' => 'Tanggal', 'type' => 'center', 'width' => 13],
+            ['label' => 'Jam', 'type' => 'center', 'width' => 9],
+            ['label' => 'Part No', 'type' => 'text', 'width' => 18],
+            ['label' => 'Part Name', 'type' => 'text', 'width' => 28],
+            ['label' => 'Tipe', 'type' => 'center', 'width' => 12],
+            ['label' => 'Perusahaan', 'type' => 'text', 'width' => 16],
+        ];
+        if ($hasLot) {
+            $detailCols[] = ['label' => 'Nomor Lot', 'type' => 'center', 'width' => 14];
+        }
+        if ($extraColLabel !== null) {
+            $detailCols[] = ['label' => $extraColLabel, 'type' => 'text', 'width' => 24];
+        }
+        $detailCols[] = ['label' => 'Qty', 'type' => 'number', 'width' => 13];
+        $detailCols[] = ['label' => 'UOM', 'type' => 'center', 'width' => 9];
+        $detailCols[] = ['label' => 'Petugas', 'type' => 'text', 'width' => 18];
+        $detailCols[] = ['label' => 'Status Check', 'type' => 'center', 'width' => 14];
+        $detailCols[] = ['label' => 'Alasan Koreksi', 'type' => 'text', 'width' => 26];
+
+        $detailRows = [];
+        foreach ($detailRowsSrc as $idx => $s) {
+            $row = [
+                $idx + 1,
+                $s['date'],
+                $s['time'],
+                $s['part_no'],
+                $s['part_name'],
+                $s['item_type'],
+                $s['company_code'],
+            ];
+            if ($hasLot) {
+                $row[] = $s['lot_number'];
+            }
+            if ($extraColLabel !== null) {
+                $row[] = $s['extra_info'];
+            }
+            $row[] = (float) $s['qty'];
+            $row[] = $s['uom'];
+            $row[] = $s['user_name'];
+            $row[] = $s['qty_check'];
+            $row[] = $s['correction_notes'] !== '' ? $s['correction_notes'] : '-';
+
+            $detailRows[] = $row;
+        }
+
+        $detailTotals = null;
+        if (!empty($detailRows)) {
+            $detailTotals = ['', 'TOTAL', (int) $detailSum['scans'] . ' Data', '', '', '', ''];
+            if ($hasLot) {
+                $detailTotals[] = '';
+            }
+            if ($extraColLabel !== null) {
+                $detailTotals[] = '';
+            }
+            $detailTotals[] = $isMixedUom ? '-' : (float) $detailSum['qty'];
+            $detailTotals[] = $isMixedUom ? 'CAMPURAN' : $unit;
+            $detailTotals[] = $isMixedUom ? ($detailSum['uom_summary_text'] ?? '-') : '';
+            $detailTotals[] = '';
+            $detailTotals[] = '';
+        }
+
+        return $this->excel->downloadMultiSheet("DRC_RekapAktivitas_{$moduleSlug}_{$year}_{$stamp}.xlsx", [
+            [
+                'sheet_title'    => 'Rekap Bulanan',
+                'report_title'   => "Rekap Aktivitas Bulanan {$meta['module_label']} — Tahun {$year}",
+                'source_feature' => $sourceLabel,
+                'filter_summary' => $filterSummary,
+                'columns'        => $monthlyCols,
+                'rows'           => $monthlyRows,
+                'totals_row'     => $monthlyTotals,
+            ],
+            [
+                'sheet_title'    => 'Mingguan & Harian',
+                'report_title'   => $dailyTitle,
+                'source_feature' => $sourceLabel,
+                'filter_summary' => $filterSummary,
+                'columns'        => $dailyCols,
+                'rows'           => $dailyRows,
+                'totals_row'     => $dailyTotals,
+            ],
+            [
+                'sheet_title'    => 'Detail Data Scan',
+                'report_title'   => "Detail Data Scan {$meta['module_label']} — {$scopeLabel}",
+                'source_feature' => $sourceLabel,
+                'filter_summary' => $filterSummary,
+                'columns'        => $detailCols,
+                'rows'           => $detailRows,
+                'totals_row'     => $detailTotals,
             ],
         ]);
     }

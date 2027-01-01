@@ -32,6 +32,10 @@ Route::get('/dashboard', [DashboardController::class, 'index'])
     ->middleware(['auth', 'active', 'role:PPIC'])
     ->name('dashboard');
 
+Route::get('/dashboard/activity-recap', [DashboardController::class, 'activityRecap'])
+    ->middleware(['auth', 'active', 'role:PPIC', 'throttle:120,1,lookup'])
+    ->name('dashboard.activity_recap');
+
 Route::middleware(['auth', 'active'])->group(function () {
     // Portal Scanner (Halaman Utama STAFF_MATERIAL, STAFF_FG, & STAFF_QC; juga dapat diakses PPIC)
     Route::get('/scanner-portal', [ScannerPortalController::class, 'index'])->name('scanner.portal');
@@ -189,6 +193,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::prefix('exports')->name('exports.')->middleware('throttle:30,1,exports')->group(function () {
             Route::get('/stock', [ExportController::class, 'stock'])->name('stock');
             Route::get('/material-distribution', [ExportController::class, 'materialDistribution'])->name('material_distribution');
+            Route::get('/activity-recap', [ExportController::class, 'activityRecap'])->name('activity_recap');
             Route::get('/lot-tracers', [ExportController::class, 'lotTracers'])->name('lot_tracers');
             Route::get('/inbounds', [ExportController::class, 'inbounds'])->name('inbounds');
             Route::get('/material-outs', [ExportController::class, 'materialOuts'])->name('material_outs');
