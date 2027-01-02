@@ -353,12 +353,26 @@
                     <tbody>
                         @foreach($trace as $tr)
                             @php
-                                $nq = $is07 ? ($tr['node_qty_07'] ?? null) : ($tr['node_qty_live'] ?? null);
-                                $cq = (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0));
+                                $isWipGroup = !empty($tr['is_wip_group']);
+                                $nq         = $is07 ? ($tr['node_qty_07'] ?? null) : ($tr['node_qty_live'] ?? null);
+                                $cq         = (float) ($is07 ? ($tr['contrib_07'] ?? 0) : ($tr['contrib_live'] ?? 0));
+                                $activeLots = [];
+                                if ($isWipGroup && !empty($tr['lots'])) {
+                                    foreach ($tr['lots'] as $lot) {
+                                        $lcq = (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0));
+                                        if ($lcq > 0) {
+                                            $activeLots[] = $lot;
+                                        }
+                                    }
+                                }
+                                if ($isWipGroup && ($cq <= 0 || empty($activeLots))) {
+                                    continue;
+                                }
+                                $partNoDisplay = $isWipGroup ? (count($activeLots) . ' LOT') : ($tr['part_no'] ?? '-');
                             @endphp
                             <tr>
                                 <td class="bold">{{ $tr['stage_label'] ?? '-' }}</td>
-                                <td class="num">{{ $tr['part_no'] ?? '-' }}</td>
+                                <td class="num">{{ $partNoDisplay }}</td>
                                 <td>
                                     <div class="bold" style="color:#0F1E33;">{{ $tr['part_name'] ?? '-' }}</div>
                                     <div class="muted" style="font-size:6.8pt;">{{ $tr['process_path'] ?? '-' }}</div>
@@ -369,8 +383,8 @@
                                 <td class="text-center num">{{ $tr['ratio_text'] ?? ('1 ' . $r['uom']) }}</td>
                                 <td class="text-right num bold">{{ $fmtNum($cq) }} {{ $r['uom'] }}</td>
                             </tr>
-                            @if(!empty($tr['is_wip_group']) && !empty($tr['lots']))
-                                @foreach($tr['lots'] as $lot)
+                            @if($isWipGroup && !empty($activeLots))
+                                @foreach($activeLots as $lot)
                                     @php
                                         $lnq = (float) ($is07 ? ($lot['node_qty_07'] ?? 0) : ($lot['node_qty_live'] ?? 0));
                                         $lcq = (float) ($is07 ? ($lot['contrib_07'] ?? 0) : ($lot['contrib_live'] ?? 0));

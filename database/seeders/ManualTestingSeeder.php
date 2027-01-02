@@ -38,20 +38,53 @@ class ManualTestingSeeder extends Seeder
             return;
         }
 
-        // Pastikan 4 akun default (ppic, material, fg, qc) tersedia
+        // Pastikan akun PPIC default tersedia, lalu lengkapi 3 akun staff uji khusus development
         $this->call(DatabaseSeeder::class);
 
-        $ppic     = User::where('username', 'ppic')->firstOrFail();
-        $staffMat = User::where('username', 'material')->firstOrFail();
-        $staffFg  = User::where('username', 'fg')->firstOrFail();
-        $staffQc  = User::where('username', 'qc')->firstOrFail();
+        $ppic = User::where('username', 'ppic')->firstOrFail();
+
+        $staffMat = User::firstOrCreate(
+            ['username' => 'material'],
+            [
+                'name'              => 'Andi Material',
+                'email'             => 'material@drc.co.id',
+                'role'              => User::ROLE_STAFF_MATERIAL,
+                'status'            => User::STATUS_ACTIVE,
+                'password'          => Hash::make('password'),
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $staffFg = User::firstOrCreate(
+            ['username' => 'fg'],
+            [
+                'name'              => 'Rina FG',
+                'email'             => 'fg@drc.co.id',
+                'role'              => User::ROLE_STAFF_FG,
+                'status'            => User::STATUS_ACTIVE,
+                'password'          => Hash::make('password'),
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $staffQc = User::firstOrCreate(
+            ['username' => 'qc'],
+            [
+                'name'              => 'Dedi QC',
+                'email'             => 'qc@drc.co.id',
+                'role'              => User::ROLE_STAFF_QC,
+                'status'            => User::STATUS_ACTIVE,
+                'password'          => Hash::make('password'),
+                'email_verified_at' => now(),
+            ]
+        );
 
         // Tambah 1 pendaftar PENDING untuk uji menu Manajemen User (ACC Pendaftar)
         User::firstOrCreate(
-            ['email' => 'calon.operator@drc.co.id'],
+            ['username' => 'dimas.op'],
             [
                 'name'           => 'Dimas Pratama (Pendaftar)',
-                'username'       => 'dimas.op',
+                'email'          => 'calon.operator@drc.co.id',
                 'role'           => User::ROLE_STAFF_MATERIAL,
                 'requested_role' => User::ROLE_STAFF_MATERIAL,
                 'status'         => User::STATUS_PENDING,

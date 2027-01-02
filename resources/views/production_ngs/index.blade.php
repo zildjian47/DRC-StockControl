@@ -62,7 +62,8 @@
 
     <div class="panel"
          x-data="prodNgPage({{ $ngs->count() }}, {{ Js::from($lotsJs) }}, {{ Js::from($defaultReason) }}, {{ $reopenAdd ? 'true' : 'false' }}, {{ Js::from($oldAddPayload) }}, {{ Js::from(route('exports.production_ngs')) }}, {{ Js::from(route('production_ngs.index')) }}, {{ Js::from($hpMeta) }})"
-         @open-add-ng.window="addOpen = true; addError = ''"
+         @open-add-ng.window="addOpen = true; addError = ''; isSubmitting = false"
+         @pageshow.window="isSubmitting = false"
          @export-prod-ng.window="exportData($event.detail)"
          x-init="recalc()"
          @table-refreshed.window="recalc()">
@@ -233,11 +234,11 @@
         </div>
 
         {{-- POP-UP MODAL INPUT NG (dua panel, panel kiri abu) --}}
-        <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="addOpen = false" @keydown.escape.window="addOpen = false">
+        <div x-show="addOpen" x-cloak class="modal-backdrop" @click.self="if (!isSubmitting) addOpen = false" @keydown.escape.window="if (!isSubmitting) addOpen = false">
             <div class="panel dlg w-full max-w-3xl" role="dialog" aria-label="Input Production NG">
                 <div class="panel-head">
                     <h3 class="panel-title">Input Production NG (Reject QC)</h3>
-                    <button type="button" class="act-btn" @click="addOpen = false" aria-label="Tutup">
+                    <button type="button" class="act-btn" :disabled="isSubmitting" @click="addOpen = false" aria-label="Tutup">
                         <x-icon name="x" />
                     </button>
                 </div>
@@ -324,8 +325,10 @@
                     </div>
 
                     <div class="panel-foot">
-                        <button type="button" class="btn" @click="addOpen = false">Batal</button>
-                        <button type="submit" class="btn btn-primary">Simpan Data NG</button>
+                        <button type="button" class="btn" :disabled="isSubmitting" @click="addOpen = false">Batal</button>
+                        <button type="submit" class="btn btn-primary" :disabled="isSubmitting">
+                            <span x-text="isSubmitting ? 'Menyimpan...' : 'Simpan Data NG'"></span>
+                        </button>
                     </div>
                 </form>
             </div>
@@ -474,6 +477,7 @@
                 lotsList: lotsList,
                 addOpen: openInitially,
                 addError: '',
+                isSubmitting: false,
                 selectedLotId: (oldAdd && oldAdd.lot_tracer_id) ? String(oldAdd.lot_tracer_id) : '',
                 selectedReason: (oldAdd && oldAdd.problem_reason) ? oldAdd.problem_reason : (defaultReason || 'MATERIAL'),
                 qtyNg: (oldAdd && oldAdd.qty_ng !== undefined) ? String(oldAdd.qty_ng) : '',
@@ -552,6 +556,7 @@
                     return window.DRCCalc ? window.DRCCalc.eval(raw, 2) : null;
                 },
                 submitAdd(formEl) {
+                    if (this.isSubmitting) return;
                     this.addError = '';
                     if (!this.selectedLotId || !this.selectedLot) {
                         this.addError = 'Nomor Lot wajib dipilih terlebih dahulu.';
@@ -586,6 +591,7 @@
                         this.addError = 'Stok gudang ' + this.selectedLot.part_name + ' kurang (tersedia ' + this.selectedLot.stock + ' ' + this.selectedLot.uom + ').';
                         return;
                     }
+                    this.isSubmitting = true;
                     formEl.submit();
                 },
                 submitEdit(formEl) {

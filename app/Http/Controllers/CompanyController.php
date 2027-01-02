@@ -130,7 +130,7 @@ class CompanyController extends Controller
         }
 
         try {
-            $company->delete();
+            $company->forceDelete();
         } catch (\Throwable $e) {
             Log::error('Gagal menghapus perusahaan.', [
                 'user_id'    => Auth::id(),

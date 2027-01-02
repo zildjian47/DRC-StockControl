@@ -128,7 +128,9 @@
                 $incZeroChecked = !empty($bulkApplied['include_zero_po']);
             @endphp
 
-            <section class="panel" x-data="{ showUnchanged: false, ignoreErrors: false }">
+            <section class="panel"
+                     x-data="{ showUnchanged: false, ignoreErrors: false, isCommitting: false }"
+                     @pageshow.window="isCommitting = false">
                 <div class="panel-head" style="position: static;">
                     <div class="min-w-0 flex-1">
                         <div class="panel-title">
@@ -141,7 +143,7 @@
                     </div>
                     <form action="{{ route('items.po_import.cancel') }}" method="POST" class="flex-none">
                         @csrf
-                        <button type="submit" class="act-btn" title="Batalkan Pratinjau" aria-label="Batalkan Pratinjau">
+                        <button type="submit" :disabled="isCommitting" class="act-btn" title="Batalkan Pratinjau" aria-label="Batalkan Pratinjau">
                             <x-icon name="x" />
                         </button>
                     </form>
@@ -167,7 +169,7 @@
                             <input id="preview_bulk_wd" type="number" name="bulk_wd" min="1" max="366"
                                    value="{{ $defaultWdVal }}" required
                                    class="num h-8 w-20 text-center font-bold bg-white">
-                            <button type="submit" class="btn btn-sm btn-primary">Terapkan</button>
+                            <button type="submit" :disabled="isCommitting" class="btn btn-sm btn-primary">Terapkan</button>
                         </div>
                     </form>
 
@@ -344,22 +346,23 @@
                 </div>
 
                 @if(count($changes) > 0)
-                    <form action="{{ route('items.po_import.commit') }}" method="POST">
+                    <form action="{{ route('items.po_import.commit') }}" method="POST"
+                          @submit="if (isCommitting) { $event.preventDefault(); return; } isCommitting = true;">
                         @csrf
                         <input type="hidden" name="preview_token" value="{{ $preview['token'] }}">
 
                         <div class="panel-foot flex-wrap gap-3">
                             @if(count($parseErrors) > 0)
                                 <label class="inline-flex items-center gap-2 text-xs text-slate-700 mr-auto cursor-pointer">
-                                    <input type="checkbox" name="ignore_errors" value="1" x-model="ignoreErrors">
+                                    <input type="checkbox" name="ignore_errors" value="1" x-model="ignoreErrors" :disabled="isCommitting">
                                     <span>Lewati {{ count($parseErrors) }} baris error dan simpan {{ count($changes) }} item valid</span>
                                 </label>
                             @endif
 
                             <button type="submit"
                                     class="btn btn-primary"
-                                    :disabled="{{ count($parseErrors) > 0 ? '!ignoreErrors' : 'false' }}">
-                                Simpan Perubahan ({{ count($changes) }})
+                                    :disabled="isCommitting || {{ count($parseErrors) > 0 ? '!ignoreErrors' : 'false' }}">
+                                <span x-text="isCommitting ? 'Menyimpan...' : 'Simpan Perubahan ({{ count($changes) }})'">Simpan Perubahan ({{ count($changes) }})</span>
                             </button>
                         </div>
                     </form>

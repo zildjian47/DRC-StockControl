@@ -18,6 +18,8 @@ use Throwable;
 
 class ItemController extends Controller
 {
+    private const MAX_GD_IMAGE_PIXELS = 20000000;
+
     public function index(Request $request)
     {
         $companies = Company::orderByRaw("CASE type_company WHEN 'CUSTOMER' THEN 1 WHEN 'INTERNAL' THEN 2 ELSE 3 END")
@@ -559,12 +561,14 @@ class ItemController extends Controller
             );
         }
 
-        $uploadedImagePath = $request->hasFile('image')
-            ? $this->storeOptimizedItemImage($request->file('image'))
-            : null;
-        $boxTypeId = $request->filled('box_type_id') ? (int) $request->box_type_id : null;
+        $uploadedImagePath = null;
+        $boxTypeId         = $request->filled('box_type_id') ? (int) $request->box_type_id : null;
 
         try {
+            if ($request->hasFile('image')) {
+                $uploadedImagePath = $this->storeOptimizedItemImage($request->file('image'));
+            }
+
             DB::transaction(function () use ($request, $allowsPo, $allowsKanban, $uploadedImagePath, $boxTypeId) {
                 $qtyPo       = ($allowsPo && $request->filled('qty_po')) ? round((float) $request->qty_po, 2) : 0;
                 $workingDays = ($allowsPo && $request->filled('working_days')) ? (int) $request->working_days : 0;
@@ -690,16 +694,16 @@ class ItemController extends Controller
             $uploadedPath   = null;
             $shouldCleanOld = false;
 
-            if ($request->hasFile('image')) {
-                $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
-                $newImagePath   = $uploadedPath;
-                $shouldCleanOld = !empty($oldImage);
-            } elseif ($request->boolean('remove_image')) {
-                $newImagePath   = null;
-                $shouldCleanOld = !empty($oldImage);
-            }
-
             try {
+                if ($request->hasFile('image')) {
+                    $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                    $newImagePath   = $uploadedPath;
+                    $shouldCleanOld = !empty($oldImage);
+                } elseif ($request->boolean('remove_image')) {
+                    $newImagePath   = null;
+                    $shouldCleanOld = !empty($oldImage);
+                }
+
                 DB::transaction(function () use ($item, $request, $type, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath, $boxTypeId) {
                     $item->update([
                         'part_no'         => $request->part_no,
@@ -769,16 +773,16 @@ class ItemController extends Controller
                 $uploadedPath   = null;
                 $shouldCleanOld = false;
 
-                if ($request->hasFile('image')) {
-                    $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
-                    $newImagePath   = $uploadedPath;
-                    $shouldCleanOld = !empty($oldImage);
-                } elseif ($request->boolean('remove_image')) {
-                    $newImagePath   = null;
-                    $shouldCleanOld = !empty($oldImage);
-                }
-
                 try {
+                    if ($request->hasFile('image')) {
+                        $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                        $newImagePath   = $uploadedPath;
+                        $shouldCleanOld = !empty($oldImage);
+                    } elseif ($request->boolean('remove_image')) {
+                        $newImagePath   = null;
+                        $shouldCleanOld = !empty($oldImage);
+                    }
+
                     DB::transaction(function () use ($item, $qtyKanban, $newImagePath, $boxTypeId) {
                         $item->update([
                             'image_path'  => $newImagePath,
@@ -817,16 +821,16 @@ class ItemController extends Controller
             $uploadedPath   = null;
             $shouldCleanOld = false;
 
-            if ($request->hasFile('image')) {
-                $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
-                $newImagePath   = $uploadedPath;
-                $shouldCleanOld = !empty($oldImage);
-            } elseif ($request->boolean('remove_image')) {
-                $newImagePath   = null;
-                $shouldCleanOld = !empty($oldImage);
-            }
-
             try {
+                if ($request->hasFile('image')) {
+                    $uploadedPath   = $this->storeOptimizedItemImage($request->file('image'));
+                    $newImagePath   = $uploadedPath;
+                    $shouldCleanOld = !empty($oldImage);
+                } elseif ($request->boolean('remove_image')) {
+                    $newImagePath   = null;
+                    $shouldCleanOld = !empty($oldImage);
+                }
+
                 DB::transaction(function () use ($item, $qtyPo, $workingDays, $qtyKanban, $calc, $newImagePath, $boxTypeId) {
                     $item->update([
                         'image_path'      => $newImagePath,
@@ -985,67 +989,76 @@ class ItemController extends Controller
 
     /**
      * Resize & kompres otomatis foto part (maks sisi 600px, JPEG kualitas 75%) ke storage/app/public/items/.
+     * Melewati dekompresi GD bila dimensi piksel melebihi 20 MP untuk mencegah Out-of-Memory di shared hosting.
      */
     private function storeOptimizedItemImage(UploadedFile $file): string
     {
         $filename = 'items/' . Str::uuid()->toString() . '.jpg';
+        $realPath = $file->getRealPath();
 
-        if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
-            $raw = @file_get_contents($file->getRealPath());
-            if ($raw !== false) {
-                $src = @imagecreatefromstring($raw);
-                if ($src !== false) {
-                    // Perbaiki rotasi foto HP dari EXIF JPEG jika tersedia (aman jika imagerotate mengembalikan false)
-                    if (function_exists('exif_read_data') && str_contains(strtolower((string) $file->getMimeType()), 'jpeg')) {
-                        $exif  = @exif_read_data($file->getRealPath());
-                        $ori   = (int) ($exif['Orientation'] ?? 1);
-                        $angle = match ($ori) {
-                            3       => 180,
-                            6       => -90,
-                            8       => 90,
-                            default => 0,
-                        };
-                        if ($angle !== 0) {
-                            $rotated = @imagerotate($src, $angle, 0);
-                            if ($rotated !== false) {
-                                imagedestroy($src);
-                                $src = $rotated;
+        if ($realPath && function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+            $imgInfo    = @getimagesize($realPath);
+            $pixelCount = (is_array($imgInfo) && isset($imgInfo[0], $imgInfo[1]))
+                ? ((int) $imgInfo[0] * (int) $imgInfo[1])
+                : 0;
+
+            if ($pixelCount > 0 && $pixelCount <= self::MAX_GD_IMAGE_PIXELS) {
+                $raw = @file_get_contents($realPath);
+                if ($raw !== false) {
+                    $src = @imagecreatefromstring($raw);
+                    if ($src !== false) {
+                        // Perbaiki rotasi foto HP dari EXIF JPEG jika tersedia (aman jika imagerotate mengembalikan false)
+                        if (function_exists('exif_read_data') && str_contains(strtolower((string) $file->getMimeType()), 'jpeg')) {
+                            $exif  = @exif_read_data($realPath);
+                            $ori   = (int) ($exif['Orientation'] ?? 1);
+                            $angle = match ($ori) {
+                                3       => 180,
+                                6       => -90,
+                                8       => 90,
+                                default => 0,
+                            };
+                            if ($angle !== 0) {
+                                $rotated = @imagerotate($src, $angle, 0);
+                                if ($rotated !== false) {
+                                    imagedestroy($src);
+                                    $src = $rotated;
+                                }
                             }
                         }
-                    }
 
-                    $srcW = imagesx($src);
-                    $srcH = imagesy($src);
-                    $max  = 600;
+                        $srcW = imagesx($src);
+                        $srcH = imagesy($src);
+                        $max  = 600;
 
-                    if ($srcW > $max || $srcH > $max) {
-                        $scale = min($max / max(1, $srcW), $max / max(1, $srcH));
-                        $dstW  = max(1, (int) round($srcW * $scale));
-                        $dstH  = max(1, (int) round($srcH * $scale));
-                    } else {
-                        $dstW = max(1, $srcW);
-                        $dstH = max(1, $srcH);
-                    }
-
-                    $dst = imagecreatetruecolor($dstW, $dstH);
-                    if ($dst !== false) {
-                        $white = imagecolorallocate($dst, 255, 255, 255);
-                        imagefill($dst, 0, 0, $white);
-                        imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
-
-                        ob_start();
-                        imagejpeg($dst, null, 75);
-                        $binary = ob_get_clean();
-
-                        imagedestroy($src);
-                        imagedestroy($dst);
-
-                        if (is_string($binary) && $binary !== '') {
-                            Storage::disk('public')->put($filename, $binary);
-                            return $filename;
+                        if ($srcW > $max || $srcH > $max) {
+                            $scale = min($max / max(1, $srcW), $max / max(1, $srcH));
+                            $dstW  = max(1, (int) round($srcW * $scale));
+                            $dstH  = max(1, (int) round($srcH * $scale));
+                        } else {
+                            $dstW = max(1, $srcW);
+                            $dstH = max(1, $srcH);
                         }
-                    } else {
-                        imagedestroy($src);
+
+                        $dst = imagecreatetruecolor($dstW, $dstH);
+                        if ($dst !== false) {
+                            $white = imagecolorallocate($dst, 255, 255, 255);
+                            imagefill($dst, 0, 0, $white);
+                            imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+                            ob_start();
+                            imagejpeg($dst, null, 75);
+                            $binary = ob_get_clean();
+
+                            imagedestroy($src);
+                            imagedestroy($dst);
+
+                            if (is_string($binary) && $binary !== '') {
+                                Storage::disk('public')->put($filename, $binary);
+                                return $filename;
+                            }
+                        } else {
+                            imagedestroy($src);
+                        }
                     }
                 }
             }

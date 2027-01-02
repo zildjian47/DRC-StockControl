@@ -124,6 +124,7 @@
                             $tyCls         = 'ty-' . ($itemType === 'FG/KOMPONEN' ? 'FGK' : $itemType);
                             $currStock     = floatval($stockMap[$prod->item_id] ?? 0);
                             $lotRow        = $lotMap[$prod->lot_number . '|' . $prod->item_id] ?? null;
+                            $lotTargetEst  = $lotRow ? floatval($lotRow->target_qty_estimasi) : floatval($prod->qty);
                             $lotActualProd = $lotRow ? floatval($lotRow->actual_qty_prod) : floatval($prod->qty);
                             $lotQtyNg      = $lotRow ? floatval($lotRow->qty_ng) : 0;
                             $lotIsFinish   = $lotRow && $lotRow->status_lot === 'FINISH';
@@ -137,6 +138,7 @@
                                 'qty'              => floatval($prod->qty),
                                 'uom'              => $uom,
                                 'stock'            => $currStock,
+                                'lot_target_est'   => $lotTargetEst,
                                 'lot_actual'       => $lotActualProd,
                                 'lot_ng'           => $lotQtyNg,
                                 'lot_is_finish'    => $lotIsFinish,
@@ -224,6 +226,7 @@
                             <div class="dlg-list">
                                 <div><span>Qty Tercatat</span><b class="num" x-text="editOldQty + ' ' + editUom"></b></div>
                                 <div><span>Qty Koreksi</span><b class="num text-accent" x-text="(evalCalc(editNewQty) ?? editOldQty) + ' ' + editUom"></b></div>
+                                <div><span>Target Est Lot</span><b class="num text-slate-700" x-text="editLotTargetEst + ' ' + editUom"></b></div>
                             </div>
 
                             <div x-show="editStatus === 'DIKOREKSI'" x-cloak class="sumc text-xs space-y-1">
@@ -250,6 +253,11 @@
                             <div x-show="editError && !editLotIsFinish" x-cloak class="alert alert-crit text-xs" role="alert">
                                 <x-icon name="alert" />
                                 <span x-text="editError"></span>
+                            </div>
+
+                            <div x-show="isOverYieldPreview && !editLotIsFinish && !editError" x-cloak class="alert alert-warn text-xs">
+                                <x-icon name="alert" />
+                                <span>Qty melebihi target estimasi Lot (over-yield). Pastikan angka sudah benar; sisa WIP Lot akan otomatis menjadi 0.</span>
                             </div>
 
                             <input type="hidden" :name="'items[' + editId + '][qty_check]'" value="DIKOREKSI">
@@ -328,6 +336,7 @@
                 editNewQty: '',
                 editUom: '',
                 editStock: 0,
+                editLotTargetEst: 0,
                 editLotActual: 0,
                 editLotNg: 0,
                 editLotIsFinish: false,
@@ -338,6 +347,13 @@
                 editSavedNotes: null,
                 editNotes: '',
 
+                get isOverYieldPreview() {
+                    const val = this.evalCalc(this.editNewQty);
+                    if (val === null || val <= 0 || this.editLotTargetEst <= 0) return false;
+                    const diff = Math.round((val - this.editOldQty) * 100) / 100;
+                    const nextLotActual = Math.round((this.editLotActual + diff) * 100) / 100;
+                    return nextLotActual > this.editLotTargetEst + 0.0001;
+                },
                 changePeriod() {
                     if (window.DRCFilter) {
                         window.DRCFilter.handlePeriodChange(this);
@@ -378,6 +394,7 @@
                     this.editNewQty = String(p.qty);
                     this.editUom = p.uom;
                     this.editStock = Number(p.stock) || 0;
+                    this.editLotTargetEst = Number(p.lot_target_est) || 0;
                     this.editLotActual = Number(p.lot_actual) || 0;
                     this.editLotNg = Number(p.lot_ng) || 0;
                     this.editLotIsFinish = Boolean(p.lot_is_finish);

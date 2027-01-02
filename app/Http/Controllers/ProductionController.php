@@ -331,6 +331,8 @@ class ProductionController extends Controller
                     $diff     = round($newQty - $oldQty, 2);
                     $partName = $prod->item?->part_name ?? 'Item';
 
+                    // PPIC diizinkan melakukan override over-yield (actual_qty_prod > target_qty_estimasi, mis. coil lebih panjang);
+                    // sisa WIP otomatis dikunci ke 0 saat penyimpanan di bawah.
                     $newActualLot = round((float) $lot->actual_qty_prod + $diff, 2);
                     if ($newActualLot < (float) $lot->qty_ng) {
                         throw new \RuntimeException('Qty koreksi tidak boleh lebih kecil dari Qty NG (' . floatval($lot->qty_ng) . ').');
